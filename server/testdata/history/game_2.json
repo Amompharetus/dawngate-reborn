@@ -1,0 +1,317 @@
+{
+  "version": 1,
+  "serverTime": 1793124000,
+  "names": true,
+  "match": {
+    "id": 2,
+    "mode": "pvp",
+    "kind": "pvp",
+    "kindName": "PvP match",
+    "map": "Anshavar Pass",
+    "level": "MM_Map_v3",
+    "winner": 2,
+    "reason": "surrender",
+    "started": 1793116800,
+    "ended": 1793118300,
+    "durationSec": 1501,
+    "type": "standard",
+    "seats": [
+      {
+        "seat": 0,
+        "team": 1,
+        "name": "Alpha",
+        "bot": false,
+        "you": true,
+        "shaper": "Ember",
+        "noun": 3289851332,
+        "role": 2,
+        "roleName": "Tactician",
+        "won": false,
+        "left": true,
+        "kills": 2,
+        "deaths": 6,
+        "assists": 3,
+        "cs": 41,
+        "gold": 5300,
+        "level": 10,
+        "stats": {
+          "damageDealt": 18234,
+          "damageTaken": 9120,
+          "kills": 2,
+          "timeDeadMs": 41000
+        },
+        "sources": [
+          {
+            "kind": "ability",
+            "slot": 2,
+            "id": 0,
+            "name": "E",
+            "damage": 5210,
+            "heal": 0
+          },
+          {
+            "kind": "basic",
+            "id": 0,
+            "name": "Basic attack",
+            "damage": 4000,
+            "heal": 0
+          },
+          {
+            "kind": "item",
+            "id": 75803296,
+            "name": "Abolition",
+            "damage": 812,
+            "heal": 0
+          },
+          {
+            "kind": "spell",
+            "id": 2011516473,
+            "name": "Blink",
+            "damage": 0,
+            "heal": 0
+          },
+          {
+            "kind": "perk",
+            "id": 3399488770,
+            "name": "Spiritstone of the Adventurer",
+            "damage": 300,
+            "heal": 0
+          },
+          {
+            "kind": "role",
+            "id": 0,
+            "name": "Tactician",
+            "damage": 0,
+            "heal": 120
+          },
+          {
+            "kind": "item",
+            "id": 12345,
+            "name": "Item",
+            "damage": 10,
+            "heal": 0
+          },
+          {
+            "kind": "ability",
+            "slot": 4,
+            "id": 0,
+            "name": "Passive",
+            "damage": 7,
+            "heal": 0
+          },
+          {
+            "kind": "other",
+            "id": 0,
+            "name": "Other",
+            "damage": 3,
+            "heal": 0
+          }
+        ],
+        "items": [
+          {
+            "slot": 0,
+            "id": 75803296,
+            "name": "Abolition",
+            "icon": "Advanced_Abolition"
+          },
+          {
+            "slot": 6,
+            "id": 2011516473,
+            "name": "Blink",
+            "icon": "Spell_Blink"
+          },
+          {
+            "slot": 9,
+            "id": 12345,
+            "name": "Item",
+            "icon": ""
+          }
+        ],
+        "purchases": [
+          {
+            "ms": 1000,
+            "kind": "buy",
+            "id": 12345,
+            "name": "Item",
+            "icon": ""
+          },
+          {
+            "ms": 1500,
+            "kind": "undo",
+            "id": 12345,
+            "name": "Item",
+            "icon": ""
+          },
+          {
+            "ms": 4210,
+            "kind": "buy",
+            "id": 75803296,
+            "name": "Abolition",
+            "icon": "Advanced_Abolition"
+          },
+          {
+            "ms": 90300,
+            "kind": "sell",
+            "id": 75803296,
+            "name": "Abolition",
+            "icon": "Advanced_Abolition"
+          }
+        ]
+      },
+      {
+        "seat": 5,
+        "team": 2,
+        "name": "Bravo",
+        "bot": false,
+        "you": false,
+        "shaper": "Fenmore",
+        "noun": 1807893831,
+        "role": 4,
+        "roleName": "Predator",
+        "won": true,
+        "left": false,
+        "kills": 6,
+        "deaths": 2,
+        "assists": 1,
+        "cs": 77,
+        "gold": 8800,
+        "level": 13,
+        "stats": {},
+        "sources": [],
+        "items": [],
+        "purchases": []
+      },
+      {
+        "seat": 6,
+        "team": 2,
+        "name": "Bot",
+        "bot": true,
+        "you": false,
+        "shaper": "",
+        "noun": 0,
+        "role": 0,
+        "roleName": "",
+        "won": true,
+        "left": false,
+        "kills": 0,
+        "deaths": 0,
+        "assists": 0,
+        "cs": 12,
+        "gold": 2100,
+        "level": 6,
+        "stats": {
+          "damageDealt": 1
+        },
+        "sources": [],
+        "items": [
+          {
+            "slot": 7,
+            "id": 999,
+            "name": "Battle spell",
+            "icon": ""
+          }
+        ],
+        "purchases": [
+          {
+            "ms": 3000,
+            "kind": "buy",
+            "id": 75803296,
+            "name": "Abolition",
+            "icon": "Advanced_Abolition"
+          }
+        ]
+      }
+    ],
+    "timeline": {
+      "stepSec": 60,
+      "sec": [
+        60,
+        120
+      ],
+      "seats": [
+        {
+          "index": 0,
+          "gold": [
+            740,
+            1310
+          ]
+        }
+      ],
+      "events": [
+        {
+          "ms": 95210,
+          "kind": "kill",
+          "a": 5,
+          "b": 0
+        }
+      ]
+    },
+    "itemInfo": {
+      "2011516473": {
+        "name": "Blink",
+        "type": "spell",
+        "group": "Utility",
+        "cost": 0,
+        "stats": [],
+        "passives": [],
+        "active": {
+          "parts": [
+            {
+              "t": "Teleports a short way."
+            }
+          ],
+          "cooldown": 300
+        }
+      },
+      "75803296": {
+        "name": "Abolition",
+        "type": "item",
+        "tier": "Advanced",
+        "group": "Offense",
+        "cost": 1500,
+        "stats": [
+          [
+            {
+              "t": "+25",
+              "c": "#55FF55"
+            },
+            {
+              "t": " Power"
+            }
+          ],
+          [
+            {
+              "t": "+12.5"
+            },
+            {
+              "t": " Haste"
+            }
+          ],
+          [
+            {
+              "t": "+10 Armor"
+            }
+          ]
+        ],
+        "passives": [
+          {
+            "kind": "unique",
+            "title": "Abolish",
+            "parts": [
+              {
+                "t": "Deals "
+              },
+              {
+                "t": "30",
+                "c": "#FF8800"
+              },
+              {
+                "t": " damage.\nOnce."
+              }
+            ]
+          }
+        ]
+      }
+    }
+  }
+}
