@@ -224,7 +224,7 @@ func TestSyntheticLocal(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	wantSummary := reference[0].summary + "; match pause enables PausedFX grey screen and suspends AFK kick (cave at 0x01c84500); Vanquish buff pinned first on player and target buff bars (cave at 0x01c84600); sub-millisecond frame clock remainder preserved (cave at 0x01c84700); ward placement circle turns green in grass (cave at 0x01c84800); Collection keeps base shaper model in skinList"
+	wantSummary := reference[0].summary + "; in-game music uses Play_In_Game_Music_Default; match pause enables PausedFX grey screen and suspends AFK kick (cave at 0x01c84500); Vanquish buff pinned first on player and target buff bars (cave at 0x01c84600); sub-millisecond frame clock remainder preserved (cave at 0x01c84700); ward placement circle turns green in grass (cave at 0x01c84800); Collection keeps base shaper model in skinList"
 	if summary != wantSummary {
 		t.Errorf("summary %q\nwant    %q", summary, wantSummary)
 	}
@@ -260,6 +260,9 @@ func TestSyntheticLocal(t *testing.T) {
 	}
 	for _, s := range append(dragGrabSites(), dragOptionsSites()...) {
 		allowed = append(allowed, [2]int{synthOffset(s.va), len(s.new)})
+	}
+	for _, m := range musicSites {
+		allowed = append(allowed, [2]int{synthOffset(m.va), len(m.new)})
 	}
 	for _, s := range pauseFXSites() {
 		allowed = append(allowed, [2]int{synthOffset(s.va), len(s.new)})

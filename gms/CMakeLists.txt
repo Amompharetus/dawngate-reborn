@@ -99,6 +99,7 @@ add_library(dgsim SHARED
   engine/director.cpp          # D1c-live: waves, lanes, camps, the parasite
   engine/crowd.cpp             # D1k: the server space's NavPower constraint solver (the minions push each other)
   engine/wells.cpp             # D9: the spirit wells, workers and well gold (rules: core/wells)
+  engine/music.cpp             # Dynamic in-game Wwise music state evaluator
   engine/matchstats.cpp        # MSTATS1: the match statistics (seatStats, matchTimeline; rules: core/stats)
   core/stats/stats.cpp         # MSTATS1: the statistics' accumulator, engine-free (also in gms_tests)
   engine/matchstats_cc.cpp     # MSTATS4: crowd control and wards (rules: core/stats/cc.h)

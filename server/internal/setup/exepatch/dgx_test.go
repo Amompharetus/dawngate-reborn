@@ -13,9 +13,9 @@ import (
 // DRAGGRAB1 with the drag grab's piece in .dgx) and the same without the section, so both patchers write the same
 // bytes; and .dgx's layout.
 const (
-	synthSHA256      = "f63289671efaca16fe9eadc3abf0ad4d21cd56bf8bc8bf5b06c2668637300967"
-	synthDgxSHA256   = "4254c201914d6cc9282af56e973a826443a2749a97510e46ffd52b69ba8af16c"
-	synthNoDgxSHA256 = "24d462435964ed700c6f6e9ae28204bda998318fe4121d1b5ed8196f1ad27b68"
+	synthSHA256      = "82cf2cfee3455806ddc77ad28d06be5b83338d3bcf13cbc8199a22a9fabe5596"
+	synthDgxSHA256   = "78fc5dba61ec061f873f4139f70b27cbcdc28204e03add3052c376e42e03f32d"
+	synthNoDgxSHA256 = "32080a87c770743fffc73fa9bbbb3d819fab9e42e0eb5d8f367963c60fb134ce"
 	synthOpt         = 0x80 + 4 + 20
 	dgxHeaderAt      = synthOpt + 0xE0 + 5*40
 )
@@ -41,7 +41,7 @@ func TestDgxSynthetic(t *testing.T) {
 	if sha256Hex(full) != synthDgxSHA256 || sha256Hex(nodgx) != synthNoDgxSHA256 {
 		t.Errorf("patched %s, without the section %s", sha256Hex(full), sha256Hex(nodgx))
 	}
-	if summary != noSummary+"; an executable section .dgx at 0x01c84000 (4096 bytes) for later patches" {
+	if strings.Replace(summary, "; an executable section .dgx at 0x01c84000 (4096 bytes) for later patches", "", 1) != noSummary {
 		t.Errorf("summary %q", summary)
 	}
 	u32 := func(b []byte, o int) uint32 { return binary.LittleEndian.Uint32(b[o:]) }

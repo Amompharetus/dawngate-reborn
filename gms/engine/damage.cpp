@@ -20,6 +20,8 @@
 #include "matchstats.h"
 #include "matchstats_sources.h"
 #include "matchstats_gold.h"
+#include "match.h"
+#include "music.h"
 #include "wells.h"
 
 using namespace game;
@@ -534,6 +536,8 @@ bool Core(void* target, void* snapshot, float damage, float coef, unsigned lo, u
   // MSTATS2: the Hunter's bonus on creeps
   matchstats::gold::OnHit(attacker, target, static_cast<int>(playerIdx),
                           team == Field<unsigned char>(target, gobj::kTeam), t.hpBefore, t.hpAfter);
+  music::OnHit(target, playerIdx < 10 ? static_cast<int>(playerIdx) : -1,
+               team == Field<unsigned char>(target, gobj::kTeam), dealt, match::MatchSeconds());
   // 11. attacker bookkeeping (not for self-inflicted or same-team hits: DamageTracker.cpp asserts on friendly fire).
   // D1h: before the report (DAMAGE.md had it after), so a player's killing blow finds its hitter as the victim's last
   // player to hit; and every enemy hit on a player's creature goes into its death recap's log.

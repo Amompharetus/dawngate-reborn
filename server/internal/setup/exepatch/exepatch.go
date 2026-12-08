@@ -168,6 +168,20 @@ var (
 	numFmt1e15Value    = mustHex("00003426f56b0c43")                                            // 1e15, little endian
 	preloadCountOrig   = mustHex("e8ec532800")                                                  // call 0x008F1110
 	preloadCountNew    = mustHex("b80f000000")                                                  // mov eax,15: every player index 0-14 (the caller's add esp,0x10 stays)
+	musicPlayOrig      = mustHex("681cc31d01")                                                  // push "Play_Prototype_Music"
+	musicPlayNew       = mustHex("68ecfa1b01")                                                  // push "Play_In_Game_Music_Default"
+	musicStopOrig      = mustHex("6884c01d01")                                                  // push "Stop_Prototype_Music"
+	musicStopNew       = mustHex("6808fb1b01")                                                  // push "Stop_In_Game_Music_Default"
+	musicSites         = []struct {
+		va        uint32
+		orig, new []byte
+	}{
+		{0x00545039, musicPlayOrig, musicPlayNew}, // DungeonState enter
+		{0x0054994A, musicPlayOrig, musicPlayNew}, // SpectatorState enter
+		{0x00542DC7, musicStopOrig, musicStopNew}, // GameOverState
+		{0x005451EF, musicStopOrig, musicStopNew}, // DungeonState exit
+		{0x00548765, musicStopOrig, musicStopNew}, // SpectatorState exit
+	}
 	mapLoopOrig        = mustHex("33c9" + "3904cd7c3a3f01" + "741b" + "41" + "83f901" + "72f1") // the loop, kNumPlayableMaps 1
 	mapMissOrig        = mustHex("5f" + "8bc3" + "5b" + "8b4c2420")                             // pop edi; mov eax,ebx; pop ebx; ...
 	mapFoundOrig       = mustHex("56" + "8b34cd783a3f01")                                       // push esi; mov esi,[ecx*8+0x013F3A78]
@@ -874,6 +888,14 @@ func Patch(orig, modulus []byte, o Options) ([]byte, string, error) {
 		write(profileReloadSite, profileReloadNew)
 		summary += "; the Profile loads its player again when asked (its mode tabs)"
 	}
+	// --- dynamic in-game music suite (Play_In_Game_Music_Default / Stop_In_Game_Music_Default)
+	for _, m := range musicSites {
+		if err := expect(m.va, m.orig, "in-game music event push"); err != nil {
+			return nil, "", err
+		}
+		write(m.va, m.new)
+	}
+	summary += "; in-game music uses Play_In_Game_Music_Default"
 	// --- match pause toggles native PausedFX grey screen and pauses the AFK disconnect timer
 	pSites := pauseFXSites()
 	for _, s := range pSites {

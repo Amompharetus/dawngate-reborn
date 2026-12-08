@@ -35,6 +35,7 @@
 #include "matchrec.h"
 #include "matchstats.h"
 #include "matchstats_gold.h"
+#include "music.h"
 #include "passives.h"
 #include "perks.h"
 #include "wells.h"
@@ -1884,6 +1885,7 @@ void OnDeath(void* victim, void* killer, std::uint32_t killerId, void* snapshot,
   // MSTATS1: kills by target kind (the credited seat), a player kill's or a structure's timeline event
   matchstats::OnDeath(v.player, v.npcType, v.team, CreditIndex(snapshot, hasKiller ? &k : nullptr), victimIndex,
                       victimIndex >= 0 ? ko.killer : -1);
+  if (v.player) music::OnPlayerDied(victimIndex);
   // MATCHREC: the recorder's kill (with the assisters) or credited death
   matchrec::OnDeath(v.player, v.npcType, v.team, CreditIndex(snapshot, hasKiller ? &k : nullptr), victimIndex,
                     victimIndex >= 0 ? ko.killer : -1, victimIndex >= 0 ? &ko.assisters : nullptr);

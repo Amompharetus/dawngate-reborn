@@ -105,6 +105,9 @@ func SyntheticExe() []byte {
 	put(numFmt1e15, numFmt1e15Value)
 	put(averagesBlock, averagesOrig)
 	put(profileReloadSite, profileReloadOrig)
+	for _, m := range musicSites {
+		put(m.va, m.orig)
+	}
 	for _, f := range fadeSites {
 		put(f.va, f.orig)
 	}

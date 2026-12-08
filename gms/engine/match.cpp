@@ -23,6 +23,7 @@
 #include "maprules.h"
 #include "matchrec.h"
 #include "matchstats.h"
+#include "music.h"
 #include "replicate.h"
 #include "shop.h"
 #include "wells.h"
@@ -57,6 +58,7 @@ struct Guardian {
   int livingCores = -1;      // D14: at the last shield step (logged on a change)
   int coreMask = -1;         // GUARDCORE: bit i = Core A+i of its team alive (HP > 0); -1 before the first look
   unsigned presentMask = flow::kAllCores;  // MAPBASE: the Cores its team has on the level (MM_Map_v3: A, B, C)
+  float maxHp = 0.f;
 };
 std::vector<Guardian> g_guardians;
 
@@ -855,6 +857,24 @@ void EverySecond(double t) {
   // D1f-live: passive gold (RewardsTuning passiveGold per minute from passiveStartDelayInSeconds, R10 §5)
   if (!g_ended) death::PassiveGoldTick(t);
   if (!g_ended) matchstats::Sample(g_sim, t);  // MSTATS1: the timeline's sample once per match minute
+  if (!g_ended) {
+    int towers[3] = {0, 0, 0};
+    for (const Tower& tw : g_towers) {
+      if (!tw.destroyed && (tw.team == 1 || tw.team == 2)) ++towers[tw.team];
+    }
+    float guardRatio[3] = {1.f, 1.f, 1.f};
+    for (Guardian& g : g_guardians) {
+      if (g.team != 1 && g.team != 2) continue;
+      float hp = 0.f;
+      if (SehHp(g.id, &hp) == 1) {
+        if (hp > g.maxHp) g.maxHp = hp;
+        guardRatio[g.team] = g.maxHp > 0.f ? (hp / g.maxHp) : 1.f;
+      } else {
+        guardRatio[g.team] = 0.f;
+      }
+    }
+    music::Tick(g_sim, t, towers[1], towers[2], guardRatio[1], guardRatio[2]);
+  }
   if (g_opt.levels) {
     char first[600];
     first[0] = 0;
