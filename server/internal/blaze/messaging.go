@@ -410,6 +410,45 @@ func (p *playgroups) keyOf(id int64) string {
 // a target). A chat room (ROOMS2, target (0x15, 1)) is like a playgroup: its members get the line, only a member may
 // send, and the client's FLAG 6 echoes it to the sender (whose own line the room window shows only as that copy).
 // Other target types: MESSAGING_ERR_TARGET_TYPE_INVALID.
+// dropNonMatchSync suppresses internal HUD sync/ping control messages (~DS|, ~DQ, ~DP|)
+// when sent to any target that is not an active in-game team chat (TG-<game>-<team> in GameStateInGame),
+// preventing stale HUD timers from leaking sync lines into practice or pre-game lobby chats.
+func (s *Server) dropNonMatchSync(msg ClientMessage) bool {
+	if msg.Type != MessageTypeChat {
+		return false
+	}
+	text := ""
+	if v, ok := msgAttr(msg, MsgAttrText); ok && v != "" {
+		text = v
+	} else if v, ok := msgAttr(msg, MsgAttrTextUnfiltered); ok && v != "" {
+		text = v
+	}
+	if !strings.HasPrefix(text, "~DS|") && text != "~DQ" && !strings.HasPrefix(text, "~DQ|") && !strings.HasPrefix(text, "~DP|") {
+		return false
+	}
+	if msg.TargetType != ObjTypePlaygroup || len(msg.Targets) == 0 {
+		return true
+	}
+	for _, id := range msg.Targets {
+		key := s.groups.keyOf(id)
+		mc, ok := parseMatchChatKey(key)
+		if !ok || !mc.tg {
+			return true
+		}
+		hg := s.hosted.get(mc.game)
+		if hg == nil {
+			return true
+		}
+		hg.mu.Lock()
+		inGame := hg.state == GameStateInGame
+		hg.mu.Unlock()
+		if !inGame {
+			return true
+		}
+	}
+	return false
+}
+
 func (s *Server) relay(sender store.Persona, msg ClientMessage) relayResult {
 	m := &s.msgs
 	now := s.Now()
@@ -434,6 +473,9 @@ func (s *Server) relay(sender store.Persona, msg ClientMessage) relayResult {
 		if len(a.Value) > lim.MaxAttrBytes {
 			return relayResult{err: ErrMessagingInvalidParam, why: fmt.Sprintf("attribute %#x: %d bytes", a.Key, len(a.Value))}
 		}
+	}
+	if s.dropNonMatchSync(msg) {
+		return relayResult{}
 	}
 
 	var users []int64 // the recipients' BlazeIds

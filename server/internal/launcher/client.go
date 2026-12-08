@@ -107,7 +107,7 @@ map_download = on
 ; The largest map package map delivery takes, in MB. Empty: 512.
 map_download_max_mb =
 
-; Frame rate cap while focused (30 to 360; empty: 240). Alt-tabbed background stays at 30 FPS.
+; Frame rate cap while focused (30 to 360, or off/0 to use the in-game menu; empty: 240). Alt-tabbed background stays at 30 FPS when capped.
 fps_cap = 240
 `
 
@@ -360,7 +360,11 @@ func RunClient(args []string, o IO) int {
 		fmt.Fprintf(o.Out, "  server   %s\n", server)
 	}
 	fmt.Fprintf(o.Out, "  folder   %s\n", l.Root)
-	fmt.Fprintf(o.Out, "  fps      %d (%d in background)\n", fpsCap, BackgroundFPS)
+	if fpsCap > 0 {
+		fmt.Fprintf(o.Out, "  fps      %d (%d in background)\n", fpsCap, BackgroundFPS)
+	} else {
+		fmt.Fprintf(o.Out, "  fps      off (in-game menu)\n")
+	}
 
 	var ca []byte
 	patchFor := server // the address the player copy is patched for
@@ -569,7 +573,9 @@ func RunClient(args []string, o IO) int {
 	if *lane != "" {
 		gameArgList = append(gameArgList, "-multipleInstances")
 	}
-	gameArgList = append(gameArgList, fmt.Sprintf("-fps:%d.%d", fpsCap, BackgroundFPS))
+	if fpsCap > 0 {
+		gameArgList = append(gameArgList, fmt.Sprintf("-fps:%d.%d", fpsCap, BackgroundFPS))
+	}
 	gameArgs := strings.Join(gameArgList, " ")
 	if ed.on {
 		exe, err := os.Executable()
@@ -679,15 +685,20 @@ func localTrustSetting(v string) (bool, error) {
 	return false, fmt.Errorf("local_trust = %s: use on or off", v)
 }
 
-// fpsSetting reads fps_cap = (--fps): an integer from MinFPS to MaxFPS (empty: DefaultFPS).
+// fpsSetting reads fps_cap = (--fps): an integer from MinFPS to MaxFPS (empty: DefaultFPS),
+// or off/0/ingame/none/disabled to disable the -fps command-line override (returns 0).
 func fpsSetting(v string) (int, error) {
 	v = strings.TrimSpace(v)
 	if v == "" {
 		return DefaultFPS, nil
 	}
+	switch strings.ToLower(v) {
+	case "0", "off", "ingame", "in-game", "none", "disabled":
+		return 0, nil
+	}
 	n, err := strconv.Atoi(v)
 	if err != nil || n < MinFPS || n > MaxFPS {
-		return 0, fmt.Errorf("%s = %s: use a number from %d to %d (empty: %d)", FPSKey, v, MinFPS, MaxFPS, DefaultFPS)
+		return 0, fmt.Errorf("%s = %s: use a number from %d to %d, or off (empty: %d)", FPSKey, v, MinFPS, MaxFPS, DefaultFPS)
 	}
 	return n, nil
 }

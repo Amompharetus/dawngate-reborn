@@ -85,6 +85,26 @@ func (r *Request) introduce(id int64) {
 	}
 }
 
+// introduceOrRefresh queues UserAdded+UserUpdated if the client hasn't seen id yet,
+// or UserSessionExtendedDataUpdate+UserUpdated if it already has.
+func (r *Request) introduceOrRefresh(id int64) {
+	if r.Conn.firstSight(id) {
+		if added, status, ok := r.Server.userNotes(id); ok {
+			r.NotifyFirst(ComponentUserSessions, NotifyUserAdded, "UserAdded", added)
+			r.NotifyFirst(ComponentUserSessions, NotifyUserUpdated, "UserUpdated", status)
+		}
+		return
+	}
+	acct, p, ok := r.Server.Store.PersonaByID(id)
+	if !ok {
+		return
+	}
+	r.NotifyFirst(ComponentUserSessions, NotifyUserSessionExtendedDataUpdate, "UserSessionExtendedDataUpdate",
+		PresenceNotification(acct, p, r.Server.presenceOf(id), r.Server.ShownValue(acct)))
+	r.NotifyFirst(ComponentUserSessions, NotifyUserUpdated, "UserUpdated",
+		UserUpdatedNotification(id, r.Server.personaOnline(id)))
+}
+
 // pushUserIfNew sends UserAdded and UserUpdated for persona id to c now, unless c's client knows it already. It
 // reports whether it did.
 func (s *Server) pushUserIfNew(c *Conn, id int64) bool {
@@ -97,6 +117,22 @@ func (s *Server) pushUserIfNew(c *Conn, id int64) bool {
 		c.Push(s, ComponentUserSessions, NotifyUserUpdated, "UserUpdated", status)
 	}
 	return true
+}
+
+// pushUserOrRefresh sends UserAdded+UserUpdated if c hasn't seen id yet, or refreshes
+// its extended data and online status when c already knows id.
+func (s *Server) pushUserOrRefresh(c *Conn, id int64) {
+	if s.pushUserIfNew(c, id) {
+		return
+	}
+	acct, p, ok := s.Store.PersonaByID(id)
+	if !ok {
+		return
+	}
+	c.Push(s, ComponentUserSessions, NotifyUserSessionExtendedDataUpdate, "UserSessionExtendedDataUpdate",
+		PresenceNotification(acct, p, s.presenceOf(id), s.ShownValue(acct)))
+	c.Push(s, ComponentUserSessions, NotifyUserUpdated, "UserUpdated",
+		UserUpdatedNotification(id, s.personaOnline(id)))
 }
 
 // userNote is one UserSessions notification about a user.
@@ -171,17 +207,28 @@ func statusNote(id int64, online bool) userNote {
 	return userNote{NotifyUserUpdated, "UserUpdated", UserUpdatedNotification(id, online)}
 }
 
-// tellFriends sends every online friend of persona p what changed about it (notes, built once from p's account),
-// unless the friend's client doesn't know p yet, which then gets UserAdded and UserUpdated (with the new state)
-// instead.
+// tellFriends sends every online friend and chatroom co-member of persona p what changed about it
+// (notes, built once from p's account), unless that client doesn't know p yet, which then gets
+// UserAdded and UserUpdated (with the new state) instead.
 func (s *Server) tellFriends(p store.Persona, notes func(acct store.Account) []userNote) {
 	acct, _, ok := s.Store.PersonaByID(p.ID)
 	if !ok {
 		return
 	}
-	var ns []userNote
+	var targets []int64
 	for _, f := range acct.Lists.Friends {
-		for _, c := range s.connsOf(f.ID) {
+		if f.ID != p.ID && !slices.Contains(targets, f.ID) {
+			targets = append(targets, f.ID)
+		}
+	}
+	for _, id := range s.rooms.peerIDs(p.ID) {
+		if id != p.ID && !slices.Contains(targets, id) {
+			targets = append(targets, id)
+		}
+	}
+	var ns []userNote
+	for _, tid := range targets {
+		for _, c := range s.connsOf(tid) {
 			if s.pushUserIfNew(c, p.ID) {
 				continue
 			}

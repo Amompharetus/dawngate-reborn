@@ -442,7 +442,6 @@
 
   function refreshClient() {
     setText("build", clientCall("getBuildVersion") || "?");
-    setText("webver", clientCall("webContentGetVersion") || "?");
   }
 
   // Hooks the client runs in this page.
@@ -522,7 +521,7 @@
   </div>
 
   <p class="foot">A restored community server: not run by Waystone Games or Electronic Arts.
-     &middot; client <span id="build">?</span> &middot; web content <span id="webver">?</span></p>
+     &middot; client <span id="build">?</span></p>
 </div>
 </body>
 </html>

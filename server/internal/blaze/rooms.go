@@ -232,6 +232,24 @@ func (cr *chatRooms) memberIDs(id int64) ([]int64, bool) {
 	return ids, true
 }
 
+// peerIDs returns all distinct persona IDs currently sharing any chatroom with id.
+func (cr *chatRooms) peerIDs(id int64) []int64 {
+	cr.mu.Lock()
+	defer cr.mu.Unlock()
+	var peers []int64
+	for _, r := range cr.rooms {
+		if !slices.ContainsFunc(r.members, func(m roomMember) bool { return m.id == id }) {
+			continue
+		}
+		for _, m := range r.members {
+			if m.id != id && !slices.Contains(peers, m.id) {
+				peers = append(peers, m.id)
+			}
+		}
+	}
+	return peers
+}
+
 // watchersLocked are the connections that get RoomUpdated when r's count changes: every subscriber, the members
 // included. A member's tab entry also changes only with ChatRoomUpdated (RoomUpdated, RoomAdded): RoomMemberJoined
 // moves the count in the room's window only (seen live: the tab said 1/50 with two members in).
@@ -512,7 +530,7 @@ func (s *Server) joinRoom(r *Request) []byte {
 	conn := r.Conn
 	conn.OnSessionEnd(func() { s.leaveRoom(room.ID, me, conn, nil) })
 	for _, m := range others {
-		r.introduce(m.id)
+		r.introduceOrRefresh(m.id)
 	}
 	if room.Queue {
 		r.introduceAnnouncer()
@@ -527,7 +545,7 @@ func (s *Server) joinRoom(r *Request) []byte {
 	updated := RoomDataNotification(room, popu)
 	r.After(func() {
 		for _, m := range others {
-			s.pushUserIfNew(m.conn, me.ID)
+			s.pushUserOrRefresh(m.conn, me.ID)
 			m.conn.Push(s, ComponentRooms, NotifyRoomMemberJoined, "RoomMemberJoined", joined)
 		}
 		for _, c := range watchers {
