@@ -79,7 +79,7 @@ var allSteps = []string{"certificates", "client copy", "client exe", "client con
 
 // synthLocal is the client copy's AA_Server.package for 127.0.0.1 from the synthetic archive's Locale.package: what
 // re/scripts/patch_locale.py makes from the same file (test_ph2b.py and localepatch_test.go pin the same SHA-256).
-const synthLocal = "527599725457536246acdf970c8c251439fcf3e51b2730e8db928d718bcafa78"
+const synthLocal = "aa49a43aab1549c94d570c1e5f1c51e1340c86386b358fcf9fe578002c56b6bf"
 
 func localeSHA(t *testing.T, copy string) string {
 	t.Helper()

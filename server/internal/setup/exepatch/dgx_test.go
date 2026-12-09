@@ -13,9 +13,9 @@ import (
 // DRAGGRAB1 with the drag grab's piece in .dgx) and the same without the section, so both patchers write the same
 // bytes; and .dgx's layout.
 const (
-	synthSHA256      = "82cf2cfee3455806ddc77ad28d06be5b83338d3bcf13cbc8199a22a9fabe5596"
-	synthDgxSHA256   = "78fc5dba61ec061f873f4139f70b27cbcdc28204e03add3052c376e42e03f32d"
-	synthNoDgxSHA256 = "32080a87c770743fffc73fa9bbbb3d819fab9e42e0eb5d8f367963c60fb134ce"
+	synthSHA256      = "b48bf2bd43786cd09b62db85ed58b6f2b35e1e76d2275f82d7c50cc5fe427c13"
+	synthDgxSHA256   = "23e4f302baeb35d30168fe99f2f52a5c4c3becd3b38137abfedec86118dc898a"
+	synthNoDgxSHA256 = "8ddc9fac97541409d0950379dcbee9d19d5d9cca990889325345d00246b435a0"
 	synthOpt         = 0x80 + 4 + 20
 	dgxHeaderAt      = synthOpt + 0xE0 + 5*40
 )
@@ -29,12 +29,12 @@ func TestDgxSynthetic(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// the section's own checks without the drag grab's / pausefx's / vanqbuff's / clockfix's / wardbush's / baseskin's pieces and sites
-	p, summary, err := Patch(orig, modB, Options{NoDragGrab: true, NoProfileReload: true, NoPauseFX: true, NoVanqBuff: true, NoClockFix: true, NoWardBush: true, NoBaseSkin: true})
+	// the section's own checks without the drag grab's / pausefx's / vanqbuff's / clockfix's / wardbush's / baseskin's / attackmovecursor's pieces and sites
+	p, summary, err := Patch(orig, modB, Options{NoDragGrab: true, NoProfileReload: true, NoPauseFX: true, NoVanqBuff: true, NoClockFix: true, NoWardBush: true, NoBaseSkin: true, NoAttackMoveCursor: true})
 	if err != nil {
 		t.Fatal(err)
 	}
-	nodgx, noSummary, err := Patch(orig, modB, Options{NoDgx: true, NoProfileReload: true, NoPauseFX: true, NoVanqBuff: true, NoClockFix: true, NoWardBush: true, NoBaseSkin: true})
+	nodgx, noSummary, err := Patch(orig, modB, Options{NoDgx: true, NoProfileReload: true, NoPauseFX: true, NoVanqBuff: true, NoClockFix: true, NoWardBush: true, NoBaseSkin: true, NoAttackMoveCursor: true})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -96,14 +96,14 @@ func TestDgxSynthetic(t *testing.T) {
 			t.Errorf("describe dgx %q, want unknown", d["dgx"])
 		}
 	}
-	if n := len(DescriptionKeys); DescriptionKeys[n-8] != "dgx" || DescriptionKeys[n-7] != "draggrab" ||
-		DescriptionKeys[n-6] != "profilereload" || DescriptionKeys[n-5] != "pausefx" || DescriptionKeys[n-4] != "vanqbuff" || DescriptionKeys[n-3] != "clockfix" || DescriptionKeys[n-2] != "wardbush" || DescriptionKeys[n-1] != "baseskin" {
-		t.Error("dgx, draggrab, profilereload, pausefx, vanqbuff, clockfix, wardbush and baseskin are not the last keys")
+	if n := len(DescriptionKeys); DescriptionKeys[n-9] != "dgx" || DescriptionKeys[n-8] != "draggrab" ||
+		DescriptionKeys[n-7] != "profilereload" || DescriptionKeys[n-6] != "pausefx" || DescriptionKeys[n-5] != "vanqbuff" || DescriptionKeys[n-4] != "clockfix" || DescriptionKeys[n-3] != "wardbush" || DescriptionKeys[n-2] != "baseskin" || DescriptionKeys[n-1] != "attackmovecursor" {
+		t.Error("dgx..attackmovecursor are not the last keys")
 	}
 }
 
 func TestDgxLayout(t *testing.T) {
-	want := []dgxPiece{{"header", 0x000, 0x010}, {"draggrab", 0x010, 0x3F0}, {"options", 0x400, 0x100}, {"pausefx", 0x500, 0x100}, {"vanqbuff", 0x600, 0x100}, {"clockfix", 0x700, 0x100}, {"wardbush", 0x800, 0x100}} // DGX_LAYOUT
+	want := []dgxPiece{{"header", 0x000, 0x010}, {"draggrab", 0x010, 0x3F0}, {"options", 0x400, 0x100}, {"pausefx", 0x500, 0x100}, {"vanqbuff", 0x600, 0x100}, {"clockfix", 0x700, 0x100}, {"wardbush", 0x800, 0x100}, {"attackmovecursor", 0x900, 0x200}} // DGX_LAYOUT
 	if len(dgxLayout) != len(want) {
 		t.Fatalf("layout %v", dgxLayout)
 	}
@@ -183,7 +183,7 @@ func TestDgxPatchFileUpgrade(t *testing.T) {
 		t.Fatal("write")
 	}
 	fo := FileOptions{BaseSHA256: sha256Hex(orig)}
-	if why, err := State(exe, modA, fo, nil); err != nil || why != "dgx as-shipped (want on); draggrab as-shipped (want on); pausefx as-shipped (want on); vanqbuff as-shipped (want on); clockfix as-shipped (want on); wardbush as-shipped (want on)" {
+	if why, err := State(exe, modA, fo, nil); err != nil || why != "dgx as-shipped (want on); draggrab as-shipped (want on); pausefx as-shipped (want on); vanqbuff as-shipped (want on); clockfix as-shipped (want on); wardbush as-shipped (want on); attackmovecursor as-shipped (want on)" {
 		t.Errorf("state of an older patch: %q %v", why, err)
 	}
 	if why, err := State(exe, modA, fo, HostKeys); err != nil || why != "" {

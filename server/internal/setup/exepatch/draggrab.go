@@ -238,18 +238,20 @@ func describeDragGrab(img *peImage, dgx string) string {
 // entry {dragGrabKey, "OptionDragGrab"} and points both functions at the copy (four disp32 operands, two bounds
 // 0x60 -> 0x68). The option itself (its settings, default and Preferences.prop name) is config data (configpatch).
 const (
-	optTable      = 0x011D1988
-	optTableSize  = 12 * 8
-	optNameOffset = 0x70 // the name's offset in the options piece, after the 13 entries
+	optTable         = 0x011D1988
+	optTableSize     = 12 * 8
+	optNameOffset    = 0x80 // OptionDragGrab name offset in the options piece, after the 14 entries (0x70 bytes)
+	optAmcNameOffset = 0x90 // OptionAttackMoveCursor name offset in the options piece
 )
 
 var (
 	optTableFirst = le32(0x90FBF794) // the table's first hash: FNV-1 of "optionfilterprofanity"
 	optName       = []byte("OptionDragGrab\x00")
+	optAmcName    = []byte("OptionAttackMoveCursor\x00")
 )
 
-// dragOptionsPiece is the options piece: table (EA's 12 entries, read from the exe being patched), the 13th entry,
-// zeros, the name at optNameOffset.
+// dragOptionsPiece is the options piece: table (EA's 12 entries, read from the exe being patched), the 13th entry
+// (OptionDragGrab), the 14th entry (OptionAttackMoveCursor), zeros, and both names.
 func dragOptionsPiece(table []byte) ([]byte, error) {
 	if len(table) != optTableSize {
 		return nil, errorf("options table: %d bytes, expected %d", len(table), optTableSize)
@@ -257,8 +259,12 @@ func dragOptionsPiece(table []byte) ([]byte, error) {
 	va, _, _ := dgxPieceAt("options")
 	b := append(bytes.Clone(table), le32(dragGrabKey)...)
 	b = append(b, le32(va+optNameOffset)...)
+	b = append(b, le32(attackMoveCursorKey)...)
+	b = append(b, le32(va+optAmcNameOffset)...)
 	b = append(b, make([]byte, optNameOffset-len(b))...)
-	return append(b, optName...), nil
+	b = append(b, optName...)
+	b = append(b, make([]byte, optAmcNameOffset-len(b))...)
+	return append(b, optAmcName...), nil
 }
 
 // dragOptionsSites are the table's four readers and the two loop bounds.
@@ -268,9 +274,9 @@ func dragOptionsSites() []dragGrabSite {
 	return []dragGrabSite{
 		{0x004D4070, mov("8bb7", optTable), mov("8bb7", va)},     // mov esi,[edi+table]   (hash)
 		{0x004D40AC, mov("8b87", optTable+4), mov("8b87", va+4)}, // mov eax,[edi+table+4] (name)
-		{0x004D414E, mustHex("83ff60"), mustHex("83ff68")},       // cmp edi,0x60 -> 0x68
+		{0x004D414E, mustHex("83ff60"), mustHex("83ff70")},       // cmp edi,0x60 -> 0x70
 		{0x004D66A0, mov("8b95", optTable+4), mov("8b95", va+4)}, // mov edx,[ebp+table+4] (name)
 		{0x004D66A6, mov("8b8d", optTable), mov("8b8d", va)},     // mov ecx,[ebp+table]   (hash)
-		{0x004D66BE, mustHex("83fd60"), mustHex("83fd68")},       // cmp ebp,0x60 -> 0x68
+		{0x004D66BE, mustHex("83fd60"), mustHex("83fd70")},       // cmp ebp,0x60 -> 0x70
 	}
 }

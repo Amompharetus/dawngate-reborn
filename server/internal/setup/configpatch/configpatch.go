@@ -195,12 +195,17 @@ func Package(data []byte, name string, o Options) (Result, error) {
 				if out, err = addDragOptionIndex(in, where); err != nil {
 					return Result{}, err
 				}
-				res.Changes = append(res.Changes, fmt.Sprintf("%s OptionDragGrab: + option 0x%08x (2 settings)", where, dragGrabID))
-				for v := byte(0); v < 2; v++ {
-					a := dbpf.Added{Type: BinaryType, Group: optionSettingGroup + uint32(v), Instance: uint64(dragGrabID), Data: dragOptionSetting(v)}
-					added = append(added, a)
-					res.Changes = append(res.Changes, fmt.Sprintf("%s %08X-%08X-%016X OptionDragGrab: + setting %d (OptionDragGrab = %s)",
-						name, a.Type, a.Group, a.Instance, v, [2]string{"false", "true"}[v]))
+				for _, opt := range []struct {
+					name string
+					id   uint32
+				}{{"OptionDragGrab", dragGrabID}, {"OptionAttackMoveCursor", attackMoveCursorID}} {
+					res.Changes = append(res.Changes, fmt.Sprintf("%s %s: + option 0x%08x (2 settings)", where, opt.name, opt.id))
+					for v := byte(0); v < 2; v++ {
+						a := dbpf.Added{Type: BinaryType, Group: optionSettingGroup + uint32(v), Instance: uint64(opt.id), Data: boolOptionSetting(opt.id, v)}
+						added = append(added, a)
+						res.Changes = append(res.Changes, fmt.Sprintf("%s %08X-%08X-%016X %s: + setting %d (%s = %s)",
+							name, a.Type, a.Group, a.Instance, opt.name, v, opt.name, [2]string{"false", "true"}[v]))
+					}
 				}
 			}
 			if out != nil {
@@ -232,7 +237,7 @@ var dragGrabLines = []struct {
 	instance     uint64
 	anchor, line string
 }{
-	{0x2CB7250D, "property OptionShowAttackMoveRange", `property OptionDragGrab                         (hash("OptionDragGrab")) uint32`},
+	{0x2CB7250D, "property OptionShowAttackMoveRange", "property OptionDragGrab                         (hash(\"OptionDragGrab\")) uint32\r\nproperty OptionAttackMoveCursor                 (hash(\"OptionAttackMoveCursor\")) uint32"},
 }
 
 const (
@@ -243,13 +248,21 @@ const (
 	optionCount        = 0x05DAB001
 )
 
-var dragGrabID = propID("OptionDragGrab") // 0x14958012
+var (
+	dragGrabID         = propID("OptionDragGrab")         // 0x14958012
+	attackMoveCursorID = propID("OptionAttackMoveCursor") // 0xC571708B
+)
 
-// dragOptionSetting is OptionDragGrab's setting value (0 off, 1 on): one bool property OptionDragGrab = value.
-func dragOptionSetting(value byte) []byte {
+// boolOptionSetting is a boolean option's setting value (0 off, 1 on): one bool property id = value.
+func boolOptionSetting(id uint32, value byte) []byte {
 	b := binary.BigEndian.AppendUint32(nil, 1)
-	b = binary.BigEndian.AppendUint32(b, dragGrabID)
+	b = binary.BigEndian.AppendUint32(b, id)
 	return append(b, 0, 1, 0, 0, value)
+}
+
+// dragOptionSetting is OptionDragGrab's setting value (0 off, 1 on).
+func dragOptionSetting(value byte) []byte {
+	return boolOptionSetting(dragGrabID, value)
 }
 
 // addDragOptionIndex is the options index with OptionDragGrab appended (id, first setting 0, 2 settings); an index
@@ -283,18 +296,21 @@ func addDragOptionIndex(data []byte, where string) ([]byte, error) {
 		return nil, refuse
 	}
 	for i := uint32(0); i < n; i++ {
-		if binary.BigEndian.Uint32(ids[8+4*i:]) == dragGrabID {
-			return nil, fmt.Errorf("configpatch: %s: OptionDragGrab is already an option; not patching an unknown config", where)
+		got := binary.BigEndian.Uint32(ids[8+4*i:])
+		if got == dragGrabID || got == attackMoveCursorID {
+			return nil, fmt.Errorf("configpatch: %s: custom option 0x%08x is already an option; not patching an unknown config", where, got)
 		}
 	}
 	for _, a := range []struct {
-		id, value uint32
-	}{{optionIDs, dragGrabID}, {optionFirst, 0}, {optionCount, 2}} {
+		id     uint32
+		values [2]uint32
+	}{{optionIDs, [2]uint32{dragGrabID, attackMoveCursorID}}, {optionFirst, [2]uint32{0, 0}}, {optionCount, [2]uint32{2, 2}}} {
 		p := byID[a.id]
-		raw := binary.BigEndian.AppendUint32(nil, n+1)
+		raw := binary.BigEndian.AppendUint32(nil, n+2)
 		raw = binary.BigEndian.AppendUint32(raw, 4)
 		raw = append(raw, p.raw[8:]...)
-		p.raw = binary.BigEndian.AppendUint32(raw, a.value)
+		raw = binary.BigEndian.AppendUint32(raw, a.values[0])
+		p.raw = binary.BigEndian.AppendUint32(raw, a.values[1])
 	}
 	return serializeProps(ps), nil
 }

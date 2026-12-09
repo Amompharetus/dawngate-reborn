@@ -92,7 +92,7 @@ func TestDragGrabSynthetic(t *testing.T) {
 		t.Fatal(err)
 	}
 	// only the two pieces and the nine sites differ from the section without the drag grab
-	allowed := [][2]int{{0x110A810, len(dragGrabCodeHex) / 2}, {0x110AC00, optNameOffset + len(optName)}}
+	allowed := [][2]int{{0x110A810, len(dragGrabCodeHex) / 2}, {0x110AC00, optAmcNameOffset + len(optAmcName)}}
 	for _, s := range append(dragGrabSites(), dragOptionsSites()...) {
 		allowed = append(allowed, [2]int{synthOffset(s.va), len(s.new)})
 	}
@@ -136,9 +136,8 @@ func TestDragGrabSynthetic(t *testing.T) {
 	}
 }
 
-// dragOptionsTailHex is the options piece after EA's 12 entries: the 13th entry {0x14958012, 0x01C84470}, zeros and
-// "OptionDragGrab" at +0x70 (the same golden bytes as the Python patcher's tests).
-const dragOptionsTailHex = "128095147044c801" + "0000000000000000" + "4f7074696f6e44726167477261620" + "0"
+// dragOptionsTailHex is the options piece after EA's 12 entries: 13th entry (OptionDragGrab), 14th entry (OptionAttackMoveCursor), zeros, and both names.
+const dragOptionsTailHex = "128095148044c801" + "8b7071c59044c801" + "00000000000000000000000000000000" + "4f7074696f6e44726167477261620000" + "4f7074696f6e41747461636b4d6f7665437572736f7200"
 
 // DRAGGRAB2b: the options piece and the table's six readers, on the synthetic exe (which holds the first hash only).
 func TestDragOptionsTable(t *testing.T) {

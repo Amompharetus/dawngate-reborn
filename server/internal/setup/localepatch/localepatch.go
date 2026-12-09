@@ -52,6 +52,7 @@ const (
 // DragGrabOption.as adds (OptionDragGrab, moviepatch.Options).
 var OptionsLines = map[uint32]string{
 	0x5E70F001: "Grab-style drag scroll (middle mouse)",
+	0x5E70F002: "Attack Move on Cursor",
 }
 
 // HUDLines are the item shop's inline refund's lines (client_ui/itemshop/ShopRefund.as's LINE_*): the Sell button's

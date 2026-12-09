@@ -39,7 +39,8 @@ var dgxLayout = []dgxPiece{
 	{"pausefx", 0x500, 0x100},  // pause grey screen (PausedFX) and AFK-timer immunity while paused
 	{"vanqbuff", 0x600, 0x100}, // pin Vanquish buff first on player & target buff bars
 	{"clockfix", 0x700, 0x100}, // carry sub-millisecond QPC remainders across frames in SporeApp::Tick
-	{"wardbush", 0x800, 0x100}, // turn ward placement circle green when hovering over grass/brush
+	{"wardbush", 0x800, 0x100},         // turn ward placement circle green when hovering over grass/brush
+	{"attackmovecursor", 0x900, 0x200}, // Attack Move on Cursor (OptionAttackMoveCursor)
 }
 
 // dgxPieceAt returns a piece's VA and room.
