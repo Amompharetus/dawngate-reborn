@@ -613,6 +613,53 @@ local function installDynamicMusic()
   return hookedCount > 0 and ('applied (' .. hookedCount .. ' hooks)') or 'waiting'
 end
 
+local function fixRenzoQ()
+  local q = global('ability_Sculptor_Q_EarthStrike')
+  if type(q) ~= 'table' or type(nAbilityFns) ~= 'table' or not nAbilityFns.Tick then return 'waiting' end
+  if type(q[nAbilityFns.Tick]) ~= 'function' then return 'waiting' end
+  q[nAbilityFns.Tick] = function(self)
+    nGameObject.SetAnimationState(self.myObjectID, q.animationState)
+    nThread.WaitForXSeconds(q.timeToHit, self.snapshot)
+    if not nAbility.ValidateRange(q.validationRange) then
+      return false
+    end
+    if self.myTargetID == nil or self.myTargetID == kObjIDNone
+       or (nGameObject.IsAlive and not nGameObject.IsAlive(self.myTargetID)) then
+      return false
+    end
+    if not nAbility.PayCooldownAndMana(false, true) then
+      return false
+    end
+    self.hasUltMod = nModifier.AgentHasModifierMatchingGUID(self.myTargetID, q.ultMod)
+    self.hasUltMod2 = nModifier.AgentHasModifierMatchingGUID(self.myTargetID, q.ultMod2)
+    if self.hasUltMod or self.hasUltMod2 then
+      nGameObject.TakeDamage(self.snapshot, self.myTargetID, 1.0, 0.0, q.trueDamage, kZeroVector)
+    end
+    nMelee.HitTarget(self.myObjectID, self.myTargetID, self.myTeam, self.snapshot,
+      nAbility.GetRankedValue(q.damage, self.rank), q.damageCoefficient, q.descriptors,
+      kNullAsset, nil, self.rank, true)
+    self.myFacing = nGameObject.GetFacing(self.myObjectID)
+    nEffect.CreateEffect(false, q.hitEffect, self.myTargetID, kZeroVector, self.myFacing,
+      self.myObjectID, self.myTeam, 0.0, kObjIDNone, kZeroVector, 0.0)
+    self.isPlayer = nPlayer.IsPlayerControlledObject(self.myTargetID)
+    self.hasStones = nModifier.AgentHasModifierMatchingGUID(self.myObjectID, q.maxedMod)
+    if self.isPlayer and not self.hasStones then
+      self.stonesModID = nModifier.GetFirstModifierByGUID(self.myObjectID, q.stonesMod)
+      self.currentStackCount = nModifier.GetStackCount(self.stonesModID)
+      if self.currentStackCount < 4.0 then
+        nModifier.RequestModifier(self.myObjectID, self.myObjectID, q.stonesMod, self.snapshot, self.rank, kZeroVector, nil)
+        nModifier.RequestModifier(self.myObjectID, self.myObjectID, q.stonesMod, self.snapshot, self.rank, kZeroVector, nil)
+      else
+        nModifier.RequestModifier(self.myObjectID, self.myObjectID, q.stonesMod, self.snapshot, self.rank, kZeroVector, nil)
+      end
+    elseif not self.hasStones then
+      nModifier.RequestModifier(self.myObjectID, self.myObjectID, q.stonesMod, self.snapshot, self.rank, kZeroVector, nil)
+    end
+    nThread.WaitForXSeconds(q.animLock, self.snapshot)
+  end
+  return 'applied'
+end
+
 local function applyReborn(parts)
   local pending = 0
   if not M.done.weaverW then
@@ -623,6 +670,11 @@ local function applyReborn(parts)
   end
   if not M.done.weaverW then pending = pending + 1 end
   parts[#parts + 1] = 'ability_Weaver_W_KnifeTactics cast delay: ' .. (M.done.weaverW or 'waiting')
+  if not M.done.renzoQ or M.done.renzoQ == 'waiting' then
+    M.done.renzoQ = fixRenzoQ()
+  end
+  if M.done.renzoQ == 'waiting' then pending = pending + 1 end
+  parts[#parts + 1] = 'ability_Sculptor_Q_EarthStrike dead-target guard: ' .. (M.done.renzoQ or 'waiting')
   if not M.done.creationShield or M.done.creationShield == 'waiting' then
     M.done.creationShield = fixCreationShield()
   end

@@ -1,6 +1,8 @@
 package launcher
 
 import (
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -79,5 +81,39 @@ func TestMigrateRebornClientIni(t *testing.T) {
 	full := strings.ReplaceAll(ClientConfigText, "\n", "\r\n")
 	if got := migrateRebornClientIni(full); got != full {
 		t.Errorf("migrateRebornClientIni unexpectedly modified ClientConfigText")
+	}
+}
+
+func TestWriteFPSCapIni(t *testing.T) {
+	p := filepath.Join(t.TempDir(), ClientConfigName)
+	initial := "# Dawngate Reborn.ini\r\nserver = 72.60.164.124\r\nfps_cap = 240\r\n"
+	if err := os.WriteFile(p, []byte(initial), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := writeFPSCapIni(p, 144); err != nil {
+		t.Fatal(err)
+	}
+	got, _ := os.ReadFile(p)
+	if !strings.Contains(string(got), "fps_cap = 144\r\n") || !strings.Contains(string(got), "server = 72.60.164.124\r\n") {
+		t.Fatalf("after set 144:\n%s", got)
+	}
+	if err := writeFPSCapIni(p, 0); err != nil {
+		t.Fatal(err)
+	}
+	got, _ = os.ReadFile(p)
+	if !strings.Contains(string(got), "fps_cap = off\r\n") {
+		t.Fatalf("after set off:\n%s", got)
+	}
+	// Missing fps_cap key gets appended cleanly.
+	p2 := filepath.Join(t.TempDir(), ClientConfigName)
+	if err := os.WriteFile(p2, []byte("server = 72.60.164.124\r\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := writeFPSCapIni(p2, 165); err != nil {
+		t.Fatal(err)
+	}
+	got2, _ := os.ReadFile(p2)
+	if string(got2) != "server = 72.60.164.124\r\nfps_cap = 165\r\n" {
+		t.Fatalf("appended:\n%q", got2)
 	}
 }

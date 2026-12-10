@@ -538,7 +538,7 @@ func RunClient(args []string, o IO) int {
 	}
 	rebornAcct := ""
 	if rebornAPI != "" && !*nonInteractive && o.Interactive && !ed.on {
-		rebornAcct, err = rebornAccountFlow(o, in, rebornAPI)
+		rebornAcct, err = rebornAccountFlow(o, in, rebornAPI, clientIni, &fpsCap)
 		if err != nil {
 			return o.fail("Account setup cancelled or failed: %v", err)
 		}
