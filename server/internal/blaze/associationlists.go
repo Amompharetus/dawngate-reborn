@@ -486,7 +486,11 @@ func registerAssociationLists(s *Server) {
 			return nil
 		}
 		for _, m := range c.added {
-			r.introduce(m.ID)
+			if typ == ListTypeFriends {
+				r.introduceOrRefresh(m.ID)
+			} else {
+				r.introduce(m.ID)
+			}
 		}
 		return UpdateListMembersReply(c.added, c.removed)
 	})
@@ -701,7 +705,10 @@ func (s *Server) removeMembers(r *Request, typ int64, refs []memberRef) listChan
 func (s *Server) tellListChange(to, about int64, typ int64, member store.ListMember, update int64) {
 	note := ListMembershipNotification(typ, []store.ListMember{member}, update)
 	for _, c := range s.connsOf(to) {
-		s.pushUserIfNew(c, about)
+		if !s.pushUserIfNew(c, about) && typ == ListTypeFriends && update == ListUpdateAdd {
+			c.Push(s, ComponentUserSessions, NotifyUserUpdated, "UserUpdated",
+				UserUpdatedNotification(about, s.personaOnline(about)))
+		}
 		c.Push(s, ComponentAssociationLists, NotifyUpdateListMembership, "NotifyUpdateListMembership", note)
 	}
 }
