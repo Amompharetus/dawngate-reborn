@@ -24,14 +24,30 @@ type presenceState struct {
 	value map[int64]int64
 }
 
-// presenceOf returns persona id's presence: what its client set while online, 0 when offline or unset.
+// presenceOf returns persona id's broadcast presence: 0 when offline, otherwise the client's
+// presence normalized so logged-in players default to Available (1) and players in a lobby
+// (CREATING_GAME=1), post-game (IN_POSTGAME=3), or queue (IN_QUEUE=5) remain invitable as
+// Available, while active match states (IN_GAME=2, SPECTATING=4) still report busy/in-game.
 func (s *Server) presenceOf(id int64) int64 {
 	if !s.personaOnline(id) {
 		return 0
 	}
 	s.presence.mu.Lock()
-	defer s.presence.mu.Unlock()
-	return s.presence.value[id]
+	v := s.presence.value[id]
+	s.presence.mu.Unlock()
+	if v == 0 {
+		return 1
+	}
+	user := v & 0xFFFF
+	if user == 0 {
+		user = 1
+	}
+	game := (v >> 16) & 0xFFFF
+	switch game {
+	case 1, 3, 5: // CREATING_GAME (lobby), IN_POSTGAME, IN_QUEUE -> keep invitable
+		game = 0
+	}
+	return (game << 16) | user
 }
 
 func (s *Server) setPresence(id, v int64) {
@@ -99,10 +115,16 @@ func (r *Request) introduceOrRefresh(id int64) {
 	if !ok {
 		return
 	}
-	r.NotifyFirst(ComponentUserSessions, NotifyUserSessionExtendedDataUpdate, "UserSessionExtendedDataUpdate",
-		PresenceNotification(acct, p, r.Server.presenceOf(id), r.Server.ShownValue(acct)))
-	r.NotifyFirst(ComponentUserSessions, NotifyUserUpdated, "UserUpdated",
-		UserUpdatedNotification(id, r.Server.personaOnline(id)))
+	online := r.Server.personaOnline(id)
+	ext := PresenceNotification(acct, p, r.Server.presenceOf(id), r.Server.ShownValue(acct))
+	upd := UserUpdatedNotification(id, online)
+	if online {
+		r.NotifyFirst(ComponentUserSessions, NotifyUserUpdated, "UserUpdated", upd)
+		r.NotifyFirst(ComponentUserSessions, NotifyUserSessionExtendedDataUpdate, "UserSessionExtendedDataUpdate", ext)
+	} else {
+		r.NotifyFirst(ComponentUserSessions, NotifyUserSessionExtendedDataUpdate, "UserSessionExtendedDataUpdate", ext)
+		r.NotifyFirst(ComponentUserSessions, NotifyUserUpdated, "UserUpdated", upd)
+	}
 }
 
 // pushUserIfNew sends UserAdded and UserUpdated for persona id to c now, unless c's client knows it already. It
@@ -125,14 +147,29 @@ func (s *Server) pushUserOrRefresh(c *Conn, id int64) {
 	if s.pushUserIfNew(c, id) {
 		return
 	}
+	s.pushUserPresence(c, id)
+}
+
+// pushUserPresence pushes UserSessionExtendedDataUpdate (presence + wins) and UserUpdated (online/offline)
+// for persona id to c in the order required by the client's PresenceListener (0x00AA9C40 / 0x00AA9A90):
+//   - online: UserUpdated(FLGS=3) first, then UserSessionExtendedDataUpdate(presence) so GetUserPresence succeeds
+//   - offline: UserSessionExtendedDataUpdate(0) first (while FLGS != 1 so PresenceListener tells Flash OFFLINE),
+//     then UserUpdated(FLGS=1).
+func (s *Server) pushUserPresence(c *Conn, id int64) {
 	acct, p, ok := s.Store.PersonaByID(id)
 	if !ok {
 		return
 	}
-	c.Push(s, ComponentUserSessions, NotifyUserSessionExtendedDataUpdate, "UserSessionExtendedDataUpdate",
-		PresenceNotification(acct, p, s.presenceOf(id), s.ShownValue(acct)))
-	c.Push(s, ComponentUserSessions, NotifyUserUpdated, "UserUpdated",
-		UserUpdatedNotification(id, s.personaOnline(id)))
+	online := s.personaOnline(id)
+	ext := PresenceNotification(acct, p, s.presenceOf(id), s.ShownValue(acct))
+	upd := UserUpdatedNotification(id, online)
+	if online {
+		c.Push(s, ComponentUserSessions, NotifyUserUpdated, "UserUpdated", upd)
+		c.Push(s, ComponentUserSessions, NotifyUserSessionExtendedDataUpdate, "UserSessionExtendedDataUpdate", ext)
+	} else {
+		c.Push(s, ComponentUserSessions, NotifyUserSessionExtendedDataUpdate, "UserSessionExtendedDataUpdate", ext)
+		c.Push(s, ComponentUserSessions, NotifyUserUpdated, "UserUpdated", upd)
+	}
 }
 
 // userNote is one UserSessions notification about a user.
@@ -269,7 +306,9 @@ func (s *Server) friendsLogin(r *Request, p store.Persona) {
 		return
 	}
 	r.After(func() {
-		s.tellFriends(p, func(store.Account) []userNote { return []userNote{statusNote(p.ID, true)} })
+		s.tellFriends(p, func(acct store.Account) []userNote {
+			return []userNote{statusNote(p.ID, true), presenceNote(acct, p, s.presenceOf(p.ID), s.ShownValue(acct))}
+		})
 	})
 	c.OnSessionEnd(func() {
 		c.kmu.Lock()

@@ -545,8 +545,10 @@ func (s *Server) joinRoom(r *Request) []byte {
 	updated := RoomDataNotification(room, popu)
 	r.After(func() {
 		for _, m := range others {
+			s.pushUserPresence(conn, m.id)
 			s.pushUserOrRefresh(m.conn, me.ID)
 			m.conn.Push(s, ComponentRooms, NotifyRoomMemberJoined, "RoomMemberJoined", joined)
+			s.pushUserPresence(m.conn, me.ID)
 		}
 		for _, c := range watchers {
 			c.Push(s, ComponentRooms, NotifyRoomUpdated, "RoomUpdated", updated)

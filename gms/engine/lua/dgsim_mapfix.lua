@@ -342,6 +342,7 @@ local function installDynamicMusic()
     intensityLastChange = {},
     teamState = { [1] = 2, [2] = 2 },       -- 0=Losing, 1=Disadvantage, 2=Neutral, 3=Advantage, 4=Winning
     teamLastChange = { [1] = -100.0, [2] = -100.0 },
+    lastProtoStop = -100.0,
     assets = {},
     hooked = {},
   }
@@ -418,80 +419,47 @@ local function installDynamicMusic()
     local none = kObjIDNone
 
     -- Kick off the interactive suite right after match start (stops placeholder Play_Prototype_Music)
+    local aStopProto = getAsset('Music_Stop_Prototype.ClientFeedbackDef')
     if not st.started then
-      local aStopProto = getAsset('Music_Stop_Prototype.ClientFeedbackDef')
-      local aStartDyn  = getAsset('Music_Start_Dynamic.ClientFeedbackDef')
+      local aStartDyn = getAsset('Music_Start_Dynamic.ClientFeedbackDef')
       if aStopProto ~= nil and aStartDyn ~= nil and nClientFeedback.SendEventToAllPlayers then
         pcall(nClientFeedback.SendEventToAllPlayers, aStopProto, none, none)
         pcall(nClientFeedback.SendEventToAllPlayers, aStartDyn, none, none)
         st.started = true
+        st.lastProtoStop = t
+      end
+    elseif t <= 45.0 and (t - (st.lastProtoStop or -100.0)) >= 3.0 then
+      -- Re-stop prototype music periodically during early load so late-loading clients never layer both tracks
+      if aStopProto ~= nil and nClientFeedback.SendEventToAllPlayers then
+        pcall(nClientFeedback.SendEventToAllPlayers, aStopProto, none, none)
+        st.lastProtoStop = t
       end
     end
 
-    if t < 10.5 or st.stopped then return end
+    -- Wait until Play_In_Game_Music_Default's built-in 10s Intro -> Neutral transition settles
+    if t < 13.5 or st.stopped then return end
     if t - st.lastTick < 0.5 then return end
     st.lastTick = t
+
     local objs = nPlayer.GetPlayerControlledObjects and nPlayer.GetPlayerControlledObjects() or nil
+    -- Pass 1: track shaper deaths for team kill diff before evaluating momentum
     if type(objs) == 'table' then
-      local aHigh = getAsset('Music_Intensity_High.ClientFeedbackDef')
-      local aLow  = getAsset('Music_Intensity_Low.ClientFeedbackDef')
       for _, obj in ipairs(objs) do
         if obj ~= nil and obj ~= none then
           local key = tostring(obj)
           local alive = (nGameObject.IsAlive and nGameObject.IsAlive(obj) == true) or false
           local team = nGameObject.GetTeam and nGameObject.GetTeam(obj) or 0
-          local hp = (nGameObject.GetHitPoints and nGameObject.GetHitPoints(obj)) or 0
-          -- Track shaper deaths -> credit enemy team kill count
           if st.wasAlive[key] == true and not alive then
             if team == 1 then st.kills[2] = st.kills[2] + 1
             elseif team == 2 then st.kills[1] = st.kills[1] + 1 end
             st.lastCombat[key] = nil
           end
           st.wasAlive[key] = alive
-
-          local isBot = nPlayer.IsBot and (nPlayer.IsBot(obj) == true)
-          if not isBot then
-            local mhp = (nGameObject.GetMaxHitPoints and nGameObject.GetMaxHitPoints(obj)) or 0
-            local dmgThresh = mhp * 0.04
-            if dmgThresh < 25.0 then dmgThresh = 25.0 end
-            local tookDamage = alive and st.lastHp[key] ~= nil and (hp < st.lastHp[key] - dmgThresh)
-            local npcCombat = alive and nGameObject.IsInCombat and (nGameObject.IsInCombat(obj) == true)
-            local attackingHostile = false
-            if alive and nGameObject.GetTargetID then
-              local tgt = nGameObject.GetTargetID(obj)
-              if tgt ~= nil and tgt ~= none and nGameObject.IsAlive and nGameObject.IsAlive(tgt) == true then
-                local tTeam = nGameObject.GetTeam and nGameObject.GetTeam(tgt) or 0
-                if tTeam ~= team then
-                  local tNpc = nGameObject.GetNPCType and nGameObject.GetNPCType(tgt) or -1
-                  local tIsPlayer = nPlayer.IsPlayerControlledObject and (nPlayer.IsPlayerControlledObject(tgt) == true)
-                  if tIsPlayer or tNpc == 2 or tNpc == 3 or tNpc == 5 then
-                    attackingHostile = true
-                  end
-                end
-              end
-            end
-            if tookDamage or npcCombat or attackingHostile then
-              st.lastCombat[key] = t
-            end
-            st.lastHp[key] = alive and hp or nil
-
-            local desired = (alive and st.lastCombat[key] ~= nil and (t - st.lastCombat[key] <= 14.0)) and 1 or 0
-            local lastChg = st.intensityLastChange[key] or -100.0
-            local canSwitch = (desired == 1) or (st.intensity[key] == nil) or ((t - lastChg) >= 10.0)
-            if desired ~= st.intensity[key] and canSwitch then
-              local a = (desired == 1) and aHigh or aLow
-              if a ~= nil and nClientFeedback.SendEventToPlayer then
-                pcall(nClientFeedback.SendEventToPlayer, obj, a, none, none)
-                st.intensity[key] = desired
-                st.intensityLastChange[key] = t
-              end
-            end
-          end
         end
       end
     end
 
-    -- Team performance / match momentum
+    -- Team performance / match momentum (evaluated first so intensity switches respect the transition lockout)
     local t1 = (nBattlegrounds and nBattlegrounds.GetNumTowers and nBattlegrounds.GetNumTowers(1)) or 0
     local t2 = (nBattlegrounds and nBattlegrounds.GetNumTowers and nBattlegrounds.GetNumTowers(2)) or 0
     local m1 = (nBattlegrounds and nBattlegrounds.GetMinesForTeam and nBattlegrounds.GetMinesForTeam(1)) or nil
@@ -533,13 +501,76 @@ local function installDynamicMusic()
 
     for team = 1, 2 do
       local adv = (team == 1) and st.smoothedDiff or -st.smoothedDiff
-      local nxt = evalTeamState(adv, st.teamState[team])
-      if nxt ~= st.teamState[team] and (t - st.teamLastChange[team] >= 20.0) then
+      local cur = st.teamState[team]
+      local nxt = evalTeamState(adv, cur)
+      -- Step at most +/-1 tier per transition so Wwise always uses an authored adjacent transition segment
+      if nxt > cur + 1 then nxt = cur + 1
+      elseif nxt < cur - 1 then nxt = cur - 1 end
+      if nxt ~= cur and (t - st.teamLastChange[team] >= 20.0) then
         local a = getAsset(STATE_DEFS[nxt])
         if a ~= nil and nClientFeedback.SendEventToPlayersOnTeam then
+          if aStopProto ~= nil then
+            pcall(nClientFeedback.SendEventToPlayersOnTeam, team, aStopProto, none, none)
+          end
           pcall(nClientFeedback.SendEventToPlayersOnTeam, team, a, none, none)
           st.teamState[team] = nxt
           st.teamLastChange[team] = t
+        end
+      end
+    end
+
+    -- Pass 2: per-player combat intensity (locked out for 8.5s after a team momentum transition so stingers never overlap)
+    if type(objs) == 'table' then
+      local aHigh = getAsset('Music_Intensity_High.ClientFeedbackDef')
+      local aLow  = getAsset('Music_Intensity_Low.ClientFeedbackDef')
+      for _, obj in ipairs(objs) do
+        if obj ~= nil and obj ~= none then
+          local isBot = nPlayer.IsBot and (nPlayer.IsBot(obj) == true)
+          if not isBot then
+            local key = tostring(obj)
+            local alive = st.wasAlive[key] == true
+            local team = nGameObject.GetTeam and nGameObject.GetTeam(obj) or 0
+            local hp = (nGameObject.GetHitPoints and nGameObject.GetHitPoints(obj)) or 0
+            local mhp = (nGameObject.GetMaxHitPoints and nGameObject.GetMaxHitPoints(obj)) or 0
+            local dmgThresh = mhp * 0.04
+            if dmgThresh < 25.0 then dmgThresh = 25.0 end
+            local tookDamage = alive and st.lastHp[key] ~= nil and (hp < st.lastHp[key] - dmgThresh)
+            local npcCombat = alive and nGameObject.IsInCombat and (nGameObject.IsInCombat(obj) == true)
+            local attackingHostile = false
+            if alive and nGameObject.GetTargetID then
+              local tgt = nGameObject.GetTargetID(obj)
+              if tgt ~= nil and tgt ~= none and nGameObject.IsAlive and nGameObject.IsAlive(tgt) == true then
+                local tTeam = nGameObject.GetTeam and nGameObject.GetTeam(tgt) or 0
+                if tTeam ~= team then
+                  local tNpc = nGameObject.GetNPCType and nGameObject.GetNPCType(tgt) or -1
+                  local tIsPlayer = nPlayer.IsPlayerControlledObject and (nPlayer.IsPlayerControlledObject(tgt) == true)
+                  if tIsPlayer or tNpc == 2 or tNpc == 3 or tNpc == 5 then
+                    attackingHostile = true
+                  end
+                end
+              end
+            end
+            if tookDamage or npcCombat or attackingHostile then
+              st.lastCombat[key] = t
+            end
+            st.lastHp[key] = alive and hp or nil
+
+            local desired = (alive and st.lastCombat[key] ~= nil and (t - st.lastCombat[key] <= 14.0)) and 1 or 0
+            local lastChg = st.intensityLastChange[key] or -100.0
+            local teamBusy = (team == 1 or team == 2) and ((t - (st.teamLastChange[team] or -100.0)) < 8.5)
+            local canSwitch = (not teamBusy) and ((desired == 1) or (st.intensity[key] == nil) or ((t - lastChg) >= 10.0))
+            if desired ~= st.intensity[key] and canSwitch then
+              local a = (desired == 1) and aHigh or aLow
+              if a ~= nil and nClientFeedback.SendEventToPlayer then
+                if aStopProto ~= nil then
+                  pcall(nClientFeedback.SendEventToPlayer, obj, aStopProto, none, none)
+                end
+                pcall(nClientFeedback.SendEventToPlayer, obj, a, none, none)
+                st.intensity[key] = desired
+                st.intensityLastChange[key] = t
+              end
+            end
+          end
         end
       end
     end

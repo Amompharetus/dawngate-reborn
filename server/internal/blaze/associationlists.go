@@ -439,6 +439,24 @@ func registerAssociationLists(s *Server) {
 				r.introduce(m.ID)
 			}
 		}
+		var onlineFriends []int64
+		for _, l := range lists {
+			if l.Info.Type == ListTypeFriends {
+				for _, m := range l.Members {
+					if r.Server.personaOnline(m.ID) {
+						onlineFriends = append(onlineFriends, m.ID)
+					}
+				}
+			}
+		}
+		if len(onlineFriends) > 0 {
+			conn := r.Conn
+			r.After(func() {
+				for _, id := range onlineFriends {
+					r.Server.pushUserPresence(conn, id)
+				}
+			})
+		}
 		if total == 0 {
 			r.Server.Log.Logf("blaze", "   getLists: %d lists (%s), all empty", len(lists), strings.Join(desc, ", "))
 		} else {
@@ -491,6 +509,18 @@ func registerAssociationLists(s *Server) {
 			} else {
 				r.introduce(m.ID)
 			}
+		}
+		if typ == ListTypeFriends && len(c.added) > 0 {
+			conn := r.Conn
+			addedIDs := make([]int64, len(c.added))
+			for i, m := range c.added {
+				addedIDs[i] = m.ID
+			}
+			r.After(func() {
+				for _, id := range addedIDs {
+					r.Server.pushUserPresence(conn, id)
+				}
+			})
 		}
 		return UpdateListMembersReply(c.added, c.removed)
 	})
@@ -705,10 +735,10 @@ func (s *Server) removeMembers(r *Request, typ int64, refs []memberRef) listChan
 func (s *Server) tellListChange(to, about int64, typ int64, member store.ListMember, update int64) {
 	note := ListMembershipNotification(typ, []store.ListMember{member}, update)
 	for _, c := range s.connsOf(to) {
-		if !s.pushUserIfNew(c, about) && typ == ListTypeFriends && update == ListUpdateAdd {
-			c.Push(s, ComponentUserSessions, NotifyUserUpdated, "UserUpdated",
-				UserUpdatedNotification(about, s.personaOnline(about)))
-		}
+		s.pushUserIfNew(c, about)
 		c.Push(s, ComponentAssociationLists, NotifyUpdateListMembership, "NotifyUpdateListMembership", note)
+		if typ == ListTypeFriends && update == ListUpdateAdd {
+			s.pushUserPresence(c, about)
+		}
 	}
 }
