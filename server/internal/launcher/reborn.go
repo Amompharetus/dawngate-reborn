@@ -745,21 +745,21 @@ func rebornAccountFlow(o IO, in *bufio.Reader, apiBase string) (string, error) {
 	for {
 		fmt.Fprintln(o.Out, "")
 		fmt.Fprintf(o.Out, "  Logged in as: %s\n", saved.Account)
-		choice, err := Prompt(in, o.Out, "  Press Enter to launch Dawngate, or O for options: ")
+		choice, err := Prompt(in, o.Out, "  Press Enter to launch Dawngate, or A for account options: ")
 		if err != nil {
 			return "", err
 		}
 		switch strings.ToLower(strings.TrimSpace(choice)) {
 		case "", "p", "play":
 			return saved.Account, nil
-		case "o", "options", "a", "account":
+		case "a", "account", "o", "options":
 			next, err := rebornAccountOptions(o, in, apiBase, saved)
 			if err != nil {
 				return "", err
 			}
 			saved = next
 		default:
-			fmt.Fprintln(o.Out, "  Press Enter to play, or type O for options.")
+			fmt.Fprintln(o.Out, "  Press Enter to play, or type A for account options.")
 		}
 	}
 }
@@ -894,7 +894,7 @@ func rebornLoginAccount(o IO, in *bufio.Reader, apiBase string) (*savedRebornAcc
 func rebornAccountOptions(o IO, in *bufio.Reader, apiBase string, cur *savedRebornAccount) (*savedRebornAccount, error) {
 	for {
 		fmt.Fprintln(o.Out, "")
-		fmt.Fprintf(o.Out, "  Options (%s):\n", cur.Account)
+		fmt.Fprintf(o.Out, "  Account options (%s):\n", cur.Account)
 		fmt.Fprintln(o.Out, "    1) Change username")
 		fmt.Fprintln(o.Out, "    2) Change password")
 		fmt.Fprintln(o.Out, "    3) Switch account / Log out")
