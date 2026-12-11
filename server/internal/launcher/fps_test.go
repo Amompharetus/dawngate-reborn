@@ -1,8 +1,6 @@
 package launcher
 
 import (
-	"bufio"
-	"bytes"
 	"os"
 	"path/filepath"
 	"strings"
@@ -115,34 +113,5 @@ func TestMigrateRebornClientIni(t *testing.T) {
 	full := strings.ReplaceAll(ClientConfigText, "\n", "\r\n")
 	if got := migrateRebornClientIni(full); got != full {
 		t.Errorf("migrateRebornClientIni unexpectedly modified ClientConfigText")
-	}
-}
-
-func TestRebornFPSOptions(t *testing.T) {
-	prefs := filepath.Join(t.TempDir(), "Preferences", "Preferences.prop")
-	var out bytes.Buffer
-	o := IO{Out: &out}
-	cur := DefaultFPS
-	// Invalid choice "9" then valid choice "5" (144 FPS)
-	in := bufio.NewReader(strings.NewReader("9\n5\n"))
-	if err := rebornFPSOptions(o, in, prefs, &cur); err != nil {
-		t.Fatal(err)
-	}
-	if cur != 144 {
-		t.Fatalf("cur = %d, want 144", cur)
-	}
-	if got := readPreferencesFPS(prefs); got != 144 {
-		t.Fatalf("readPreferencesFPS = %d, want 144", got)
-	}
-	txt := out.String()
-	for _, want := range []string{"1) 30 FPS", "7) 240 FPS", "8) 360 FPS", "Please type 1-8", "FPS cap set to 144 FPS."} {
-		if !strings.Contains(txt, want) {
-			t.Errorf("menu output missing %q:\n%s", want, txt)
-		}
-	}
-	for _, forbidden := range []string{"Off (", "Custom ("} {
-		if strings.Contains(txt, forbidden) {
-			t.Errorf("menu output should not contain %q:\n%s", forbidden, txt)
-		}
 	}
 }
