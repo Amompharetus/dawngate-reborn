@@ -370,7 +370,7 @@ func TestPatchDir(t *testing.T) {
 // The option's name line goes after its anchor with the anchor's line end (the Python patcher's tests have the
 // same cases).
 func TestAddDragGrab(t *testing.T) {
-	line := "property OptionDragGrab                         (hash(\"OptionDragGrab\")) uint32\r\nproperty OptionAttackMoveCursor                 (hash(\"OptionAttackMoveCursor\")) uint32"
+	line := "property OptionDragGrab                         (hash(\"OptionDragGrab\")) uint32\r\nproperty OptionAttackMoveCursor                 (hash(\"OptionAttackMoveCursor\")) uint32\r\nproperty OptionFrameRateLimit                   (hash(\"OptionFrameRateLimit\")) uint32\r\nproperty OptionHudScale                         (hash(\"OptionHudScale\")) uint32"
 	for _, c := range []struct {
 		name     string
 		instance uint64
@@ -380,7 +380,9 @@ func TestAddDragGrab(t *testing.T) {
 			"a\r\n  property OptionShowAttackMoveRange   (x) uint32\r\n" + line + "\r\nb\r\n"},
 		{"last line without its end", 0x2CB7250D, "a\nproperty OptionShowAttackMoveRange (x) uint32",
 			"a\nproperty OptionShowAttackMoveRange (x) uint32\r\n" + line},
-		{"another entry", 0x9A06678C, "property OptionShowAttackMoveRange (x) uint32\r\n", "property OptionShowAttackMoveRange (x) uint32\r\n"},
+		{"default fps and hud scale", 0x9A06678C, "setOption OptionFilterPingSpam                  $Off\r\n",
+			"setOption OptionFilterPingSpam                  $Off\r\nsetOption OptionFrameRateLimit                  6\r\nsetOption OptionHudScale                        3\r\n"},
+		{"another entry", 0x11111111, "property OptionShowAttackMoveRange (x) uint32\r\n", "property OptionShowAttackMoveRange (x) uint32\r\n"},
 	} {
 		var res Result
 		got, err := addDragGrab(c.in, c.instance, &res, "w")
@@ -418,7 +420,7 @@ func TestDragOptionIndex(t *testing.T) {
 		return append(b, arr(optionCount, count...)...)
 	}
 	got, err := addDragOptionIndex(index([]uint32{0x90FBF794, 0x3E7B5F0F}, []uint32{0, 0}, []uint32{2, 2}), "w")
-	want := index([]uint32{0x90FBF794, 0x3E7B5F0F, 0x14958012, 0xC571708B}, []uint32{0, 0, 0, 0}, []uint32{2, 2, 2, 2})
+	want := index([]uint32{0x90FBF794, 0x3E7B5F0F, 0x14958012, 0xC571708B, 0x96C4FFC0, 0x8BCFBBED}, []uint32{0, 0, 0, 0, 0, 0}, []uint32{2, 2, 2, 2, 8, 8})
 	if err != nil || !bytes.Equal(got, want) {
 		t.Errorf("index %x (%v)", got, err)
 	}
@@ -430,5 +432,8 @@ func TestDragOptionIndex(t *testing.T) {
 	}
 	if hex.EncodeToString(dragOptionSetting(0)) != "00000001149580120001000000" || hex.EncodeToString(dragOptionSetting(1)) != "00000001149580120001000001" {
 		t.Errorf("settings %x %x", dragOptionSetting(0), dragOptionSetting(1))
+	}
+	if hex.EncodeToString(floatOptionSetting(frameRateLimitID, 240)) != "0000000196c4ffc0000d000043700000" {
+		t.Errorf("float setting %x", floatOptionSetting(frameRateLimitID, 240))
 	}
 }

@@ -40,6 +40,12 @@ const (
 	maxBodySize = 8192
 )
 
+// Status holds live server counts exposed to authenticated website sessions.
+type Status struct {
+	PlayersOnline  int
+	MatchesRunning int
+}
+
 // Config configures the DawngateReborn account & update HTTP API.
 type Config struct {
 	Bind        string
@@ -48,6 +54,7 @@ type Config struct {
 	DataDir     string
 	Version     string
 	Store       *store.Store
+	Status      func() Status
 	EndSessions func(userID int64)
 	Logf        func(format string, a ...any)
 }
@@ -140,6 +147,7 @@ func Start(cfg Config) (*Server, error) {
 	}
 	mux := http.NewServeMux()
 	mux.HandleFunc("/api/health", s.handleHealth)
+	mux.HandleFunc("/api/status", s.handleStatus)
 	mux.HandleFunc("/api/manifest", s.handleManifest)
 	mux.HandleFunc("/files/", s.handleFile)
 	mux.HandleFunc("/api/account/register", s.handleRegister)
@@ -289,6 +297,34 @@ func (s *Server) handleHealth(w http.ResponseWriter, r *http.Request) {
 		"name":    "Dawngate Reborn",
 		"version": s.cfg.Version,
 	})
+}
+
+func (s *Server) handleStatus(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		writeErr(w, http.StatusMethodNotAllowed, "method not allowed")
+		return
+	}
+	resp := map[string]any{
+		"ok":            true,
+		"online":        true,
+		"name":          "Dawngate Reborn",
+		"version":       s.cfg.Version,
+		"authenticated": false,
+	}
+	if cred, name, err := s.verifyBearer(r); err == nil {
+		display := name
+		if acct, ok := s.cfg.Store.Account(cred.UserID); ok && acct.Email != "" {
+			display = acct.Email
+		}
+		resp["authenticated"] = true
+		resp["user"] = display
+		if s.cfg.Status != nil {
+			st := s.cfg.Status()
+			resp["players_online"] = st.PlayersOnline
+			resp["matches_running"] = st.MatchesRunning
+		}
+	}
+	writeJSON(w, http.StatusOK, resp)
 }
 
 func (s *Server) handleManifest(w http.ResponseWriter, r *http.Request) {

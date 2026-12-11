@@ -385,6 +385,8 @@ type Options struct {
 	NoBaseSkin bool
 	// NoAttackMoveCursor leaves out the Attack Move on Cursor hook
 	NoAttackMoveCursor bool
+	// NoFPSLimit leaves out the in-game Frame rate limit option hook
+	NoFPSLimit bool
 }
 
 // Error is a refusal: the exe isn't the expected build, or the options don't fit the profile (patch_client.py's
@@ -1013,6 +1015,31 @@ func Patch(orig, modulus []byte, o Options) ([]byte, string, error) {
 		}
 		summary += fmt.Sprintf("; Attack Move on Cursor when OptionAttackMoveCursor is on (cave at 0x%08x)", amcVA)
 	}
+	// --- in-game Frame rate limit option (OptionFrameRateLimit)
+	fpsSites := fpsLimitSites()
+	for _, s := range fpsSites {
+		if err := expect(s.va, s.orig, "the Frame rate limit hook site"); err != nil {
+			return nil, "", err
+		}
+	}
+	if !o.NoDgx && !o.NoFPSLimit {
+		if img.dllChars&0x40 != 0 || img.characteristics&0x1 == 0 {
+			return nil, "", errorf("exe is relocatable (ASLR or relocations); absolute addresses in the cave would break")
+		}
+		if !(wardBushState+wardBushStateRoom <= fpsLimitState && fpsLimitState+fpsLimitStateRoom <= tlsVA+tlsRaw &&
+			expect(fpsLimitState, make([]byte, fpsLimitStateRoom), "unused .tls slack for fpslimit") == nil) {
+			return nil, "", errorf("fpslimit state doesn't fit into .tls's slack")
+		}
+		binary.LittleEndian.PutUint32(data[tls.headerAt+8:], tlsRaw)
+		fpsVA, err := dgxPlace(data, "fpslimit", fpsLimitCode())
+		if err != nil {
+			return nil, "", err
+		}
+		for _, s := range fpsSites {
+			write(s.va, s.new)
+		}
+		summary += fmt.Sprintf("; in-game Frame rate limit option OptionFrameRateLimit (cave at 0x%08x)", fpsVA)
+	}
 	return data, summary, nil
 }
 
@@ -1022,7 +1049,7 @@ func Patch(orig, modulus []byte, o Options) ([]byte, string, error) {
 type Description map[string]string
 
 // DescriptionKeys are Description's keys in patch_client.py --show's order.
-var DescriptionKeys = []string{"redirector", "bind", "appdata", "documents", "raknet_loopback", "ca_sha256", "ca_flag", "laa", "preload", "maptable", "rating", "heaplocks", "numfmt", "averages", "fade", "dgx", "draggrab", "profilereload", "pausefx", "vanqbuff", "clockfix", "wardbush", "baseskin", "attackmovecursor"}
+var DescriptionKeys = []string{"redirector", "bind", "appdata", "documents", "raknet_loopback", "ca_sha256", "ca_flag", "laa", "preload", "maptable", "rating", "heaplocks", "numfmt", "averages", "fade", "dgx", "draggrab", "profilereload", "pausefx", "vanqbuff", "clockfix", "wardbush", "baseskin", "attackmovecursor", "fpslimit"}
 
 // HostKeys are what a match host's copy must carry (setup_all.py's HOST_KEYS): its sockets are the harness's.
 var HostKeys = []string{"redirector", "appdata", "documents"}
@@ -1187,6 +1214,7 @@ func Describe(data []byte) (Description, error) {
 		out["baseskin"] = "as-shipped"
 	}
 	out["attackmovecursor"] = describeAttackMoveCursor(img, out["dgx"])
+	out["fpslimit"] = describeFPSLimit(img, out["dgx"])
 	return out, nil
 }
 

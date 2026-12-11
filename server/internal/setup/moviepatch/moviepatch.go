@@ -147,6 +147,9 @@ type Spec struct {
 	// More are further classes of ours in the same movie, their tags after the spec's own, each with its own character
 	// id and root depth (the front end's movie: the Collection's class, then the lobby's ready check; Collection)
 	More []Part
+	// ExtraMovies are additional movies in the same Source archive to patch and include in Rel (e.g.
+	// Options_Graphics.gfx alongside Options_GameSettings.gfx in zz_Options.snap).
+	ExtraMovies []Spec
 }
 
 // Part is one more class in a spec's movie: its name, character id, root depth and tags.
@@ -499,52 +502,71 @@ func (sp Spec) BuildMaps(source []byte, maps []Map) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
+	byName := make(map[string]snap.Entry, len(a.Entries))
 	for _, e := range a.Entries {
-		if e.Name != sp.MoviePath {
-			continue
+		if _, exists := byName[e.Name]; !exists {
+			byName[e.Name] = e
 		}
-		raw, err := a.Read(e)
+	}
+	e, ok := byName[sp.MoviePath]
+	if !ok {
+		return nil, fmt.Errorf("no %s in the archive", sp.MoviePath)
+	}
+	raw, err := a.Read(e)
+	if err != nil {
+		return nil, err
+	}
+	movie, err := sp.PatchMovie(raw)
+	if err != nil {
+		return nil, fmt.Errorf("%s: %w", sp.MoviePath, err)
+	}
+	files := []snap.File{{Name: sp.MoviePath, Data: movie}}
+	for _, em := range sp.ExtraMovies {
+		ee, ok := byName[em.MoviePath]
+		if !ok {
+			return nil, fmt.Errorf("no %s in the archive", em.MoviePath)
+		}
+		eraw, err := a.Read(ee)
 		if err != nil {
 			return nil, err
 		}
-		movie, err := sp.PatchMovie(raw)
+		emovie, err := em.PatchMovie(eraw)
 		if err != nil {
-			return nil, fmt.Errorf("%s: %w", sp.MoviePath, err)
+			return nil, fmt.Errorf("%s: %w", em.MoviePath, err)
 		}
-		files := []snap.File{{Name: sp.MoviePath, Data: movie}}
-		if sp.MapList {
-			files = append(files, snap.File{Name: MapListPath, Data: MapList(maps), Literals: true})
-		}
-		if sp.WebRoot {
-			host := sp.WebHost
-			if host == "" {
-				host = DefaultWebHost
-			}
-			web, err := WebRootFile(host, WebPort)
-			if err != nil {
-				return nil, err
-			}
-			files = append(files, snap.File{Name: WebRootPath, Data: web})
-		}
-		if sp.Items {
-			if sp.ItemList == nil {
-				return nil, fmt.Errorf("%s: no item list", sp.What)
-			}
-			files = append(files, snap.File{Name: ItemsPath, Data: sp.ItemList})
-		}
-		if sp.Channel {
-			host := sp.WebHost
-			if host == "" {
-				host = DefaultWebHost
-			}
-			channel, err := ChannelFile(host, ChannelPort)
-			if err != nil {
-				return nil, err
-			}
-			files = append(files, snap.File{Name: ChannelPath, Data: channel})
-		}
-		files = append(files, sp.Extra...)
-		return snap.Pack(files), nil
+		files = append(files, snap.File{Name: em.MoviePath, Data: emovie})
 	}
-	return nil, fmt.Errorf("no %s in the archive", sp.MoviePath)
+	if sp.MapList {
+		files = append(files, snap.File{Name: MapListPath, Data: MapList(maps), Literals: true})
+	}
+	if sp.WebRoot {
+		host := sp.WebHost
+		if host == "" {
+			host = DefaultWebHost
+		}
+		web, err := WebRootFile(host, WebPort)
+		if err != nil {
+			return nil, err
+		}
+		files = append(files, snap.File{Name: WebRootPath, Data: web})
+	}
+	if sp.Items {
+		if sp.ItemList == nil {
+			return nil, fmt.Errorf("%s: no item list", sp.What)
+		}
+		files = append(files, snap.File{Name: ItemsPath, Data: sp.ItemList})
+	}
+	if sp.Channel {
+		host := sp.WebHost
+		if host == "" {
+			host = DefaultWebHost
+		}
+		channel, err := ChannelFile(host, ChannelPort)
+		if err != nil {
+			return nil, err
+		}
+		files = append(files, snap.File{Name: ChannelPath, Data: channel})
+	}
+	files = append(files, sp.Extra...)
+	return snap.Pack(files), nil
 }

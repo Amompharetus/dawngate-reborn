@@ -28,15 +28,18 @@ import (
 // ClientConfigName is Dawngate Reborn.exe's config file, next to it.
 const ClientConfigName = "Dawngate Reborn.ini"
 
-// Frame rate cap settings in Dawngate Reborn.ini (fps_cap =).
+// Frame rate limit presets shared with the in-game Options -> Game dropdown (Preferences.prop OptionFrameRateLimit).
 const (
-	FPSKey        = "fps_cap"
-	legacyFPSKey  = "fps"
-	DefaultFPS    = 240
-	BackgroundFPS = 30
-	MinFPS        = 30
-	MaxFPS        = 360
+	PreferencesFPSKey   = "OptionFrameRateLimit"
+	PreferencesVerKey   = "OptionVersion"
+	PreferencesVerValue = "6"
+	DefaultFPSIndex     = 6 // 240 FPS
+	DefaultFPS          = 240
+	BackgroundFPS       = 30
 )
+
+// FPSPresets are the 8 frame rate cap presets (indices 0..7), matching configpatch.FrameRatePresets and the in-game UI.
+var FPSPresets = []int{30, 60, 100, 120, 144, 165, 240, 360}
 
 // LegacyClientConfigNames are previous launcher config filenames, automatically renamed on startup.
 var LegacyClientConfigNames = []string{"DawngateReborn.ini", "Start-Client.ini"}
@@ -106,9 +109,6 @@ map_download = on
 
 ; The largest map package map delivery takes, in MB. Empty: 512.
 map_download_max_mb =
-
-; Frame rate cap while focused (30 to 360, or off/0 to use the in-game menu; empty: 240). Alt-tabbed background stays at 30 FPS when capped.
-fps_cap = 240
 `
 
 // oldClientComments are the tunnel and picker keys' comments that earlier releases wrote into Start-Client.ini (when
@@ -126,7 +126,7 @@ var oldClientComments = map[string][][]string{
 
 var clientKeys = []string{"server", ServerNameKey, RebornAPIKey, "folder", "zip", "tunnel", "gateway_port", "picker", "local_trust", "update_check",
 	DiscordKey, DiscordAppIDKey, DiscordJoinKey,
-	GatewayPinKey, FPSKey, legacyFPSKey}
+	GatewayPinKey}
 
 // TestParkEnv set to 1 is Start-Client's --test-park (the release's test hook; never needed by a player).
 const TestParkEnv = "DAWNGATE_TEST_PARK"
@@ -163,7 +163,6 @@ func RunClient(args []string, o IO) int {
 	discordFlag := fs.String("discord", "", "your Discord status while the game runs: on (the default) or off (Start-Client.ini discord)")
 	discordJoinFlag := fs.String("discord-join", "", "Join from Discord: on (the default) or off (Start-Client.ini discord_join)")
 	mapDownloadFlag := fs.String("map-download", "", "map delivery: on (the default) downloads a server's maps this copy lacks at the login, off never (Start-Client.ini map_download)")
-	fpsFlag := fs.String("fps", "", fmt.Sprintf("frame rate cap while focused (%d-%d; default: %d, %s %s)", MinFPS, MaxFPS, DefaultFPS, ClientConfigName, FPSKey))
 	var ed editorOptions
 	fs.BoolVar(&ed.on, "editor", false, "the map editor instead of the game: its page in the browser, the game started by its Test button (Map Editor.cmd)")
 	fs.StringVar(&ed.addr, "editor-addr", DefaultEditorAddr, "--editor: the address the map editor's page is served on (this PC only)")
@@ -252,24 +251,6 @@ func RunClient(args []string, o IO) int {
 	scfg, _ := ReadConfig(filepath.Join(o.ExeDir, ServerConfigName)) // this PC's server, when there is one
 	l := setup.Layout{Root: Resolve(o.ExeDir, clientFolder(ccfg, scfg))}
 	rebornAPI := rebornAPIBase(ccfg)
-	if rebornAPI != "" && ccfg != nil && !*check {
-		if _, hasFPS := ccfg[FPSKey]; !hasFPS {
-			if raw, rerr := os.ReadFile(clientIni); rerr == nil {
-				nl := "\n"
-				if strings.Contains(string(raw), "\r\n") {
-					nl = "\r\n"
-				}
-				body := string(raw)
-				if body != "" && !strings.HasSuffix(body, "\n") {
-					body += nl
-				}
-				body += fmt.Sprintf("%s = %d%s", FPSKey, DefaultFPS, nl)
-				if os.WriteFile(clientIni, []byte(body), 0o644) == nil {
-					ccfg[FPSKey] = strconv.Itoa(DefaultFPS)
-				}
-			}
-		}
-	}
 	if rebornAPI != "" {
 		// Migrate legacy Start-Client.exe -> DawngateReborn.exe first (exits immediately so the new
 		// DawngateReborn.exe deletes both Start-Client.exe and Start-Client.old.exe without waiting).
@@ -310,10 +291,8 @@ func RunClient(args []string, o IO) int {
 	if err != nil {
 		return o.fail("%v", err)
 	}
-	fpsCap, err := fpsSetting(firstNonEmpty(*fpsFlag, ccfg[FPSKey], ccfg[legacyFPSKey]))
-	if err != nil {
-		return o.fail("%v", err)
-	}
+	prefsPath := preferencesPropPath(*lane)
+	fpsCap := readPreferencesFPS(prefsPath)
 	// Discord Rich Presence is intentionally disabled in Dawngate Reborn so Discord never shows OpenDawngate activity.
 	_ = *discordFlag
 	_ = *discordJoinFlag
@@ -360,11 +339,7 @@ func RunClient(args []string, o IO) int {
 		fmt.Fprintf(o.Out, "  server   %s\n", server)
 	}
 	fmt.Fprintf(o.Out, "  folder   %s\n", l.Root)
-	if fpsCap > 0 {
-		fmt.Fprintf(o.Out, "  fps      %d (%d in background)\n", fpsCap, BackgroundFPS)
-	} else {
-		fmt.Fprintf(o.Out, "  fps      off (in-game menu)\n")
-	}
+	fmt.Fprintf(o.Out, "  fps      %d (%d in background)\n", fpsCap, BackgroundFPS)
 
 	var ca []byte
 	patchFor := server // the address the player copy is patched for
@@ -538,7 +513,7 @@ func RunClient(args []string, o IO) int {
 	}
 	rebornAcct := ""
 	if rebornAPI != "" && !*nonInteractive && o.Interactive && !ed.on {
-		rebornAcct, err = rebornAccountFlow(o, in, rebornAPI, clientIni, &fpsCap)
+		rebornAcct, err = rebornAccountFlow(o, in, rebornAPI, prefsPath, &fpsCap)
 		if err != nil {
 			return o.fail("Account setup cancelled or failed: %v", err)
 		}
@@ -572,9 +547,6 @@ func RunClient(args []string, o IO) int {
 	var gameArgList []string
 	if *lane != "" {
 		gameArgList = append(gameArgList, "-multipleInstances")
-	}
-	if fpsCap > 0 {
-		gameArgList = append(gameArgList, fmt.Sprintf("-fps:%d.%d", fpsCap, BackgroundFPS))
 	}
 	gameArgs := strings.Join(gameArgList, " ")
 	if ed.on {
@@ -685,26 +657,81 @@ func localTrustSetting(v string) (bool, error) {
 	return false, fmt.Errorf("local_trust = %s: use on or off", v)
 }
 
-// fpsSetting reads fps_cap = (--fps): an integer from MinFPS to MaxFPS (empty: DefaultFPS),
-// or off/0/ingame/none/disabled to disable the -fps command-line override (returns 0).
-func fpsSetting(v string) (int, error) {
-	v = strings.TrimSpace(v)
-	if v == "" {
-		return DefaultFPS, nil
+// preferencesPropPath returns %APPDATA%\DawngateData<lane>\Preferences\Preferences.prop.
+func preferencesPropPath(lane string) string {
+	base := os.Getenv("APPDATA")
+	if base == "" {
+		if dir, err := os.UserConfigDir(); err == nil {
+			base = dir
+		}
 	}
-	switch strings.ToLower(v) {
-	case "0", "off", "ingame", "in-game", "none", "disabled":
-		return 0, nil
-	}
-	n, err := strconv.Atoi(v)
-	if err != nil || n < MinFPS || n > MaxFPS {
-		return 0, fmt.Errorf("%s = %s: use a number from %d to %d, or off (empty: %d)", FPSKey, v, MinFPS, MaxFPS, DefaultFPS)
-	}
-	return n, nil
+	return filepath.Join(base, "DawngateData"+lane, "Preferences", "Preferences.prop")
 }
 
-// migrateRebornClientIni normalizes legacy branding, renames legacy fps = -> fps_cap =,
-// and removes the verbose auto-appended FPS comment from compact pre-configured INIs.
+// readPreferencesFPS reads OptionFrameRateLimit (0..7) from Preferences.prop and returns the matching FPS preset
+// (DefaultFPS when missing or invalid).
+func readPreferencesFPS(path string) int {
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		return DefaultFPS
+	}
+	for _, ln := range strings.Split(strings.ReplaceAll(string(raw), "\r\n", "\n"), "\n") {
+		fields := strings.Fields(ln)
+		if len(fields) >= 2 && fields[0] == PreferencesFPSKey {
+			if idx, err := strconv.Atoi(fields[1]); err == nil && idx >= 0 && idx < len(FPSPresets) {
+				return FPSPresets[idx]
+			}
+		}
+	}
+	return DefaultFPS
+}
+
+// writePreferencesFPS saves OptionFrameRateLimit <idx> in Preferences.prop (creating the file with OptionVersion 6
+// when it doesn't exist yet so Dawngate keeps the setting on first launch).
+func writePreferencesFPS(path string, idx int) error {
+	if idx < 0 || idx >= len(FPSPresets) {
+		return fmt.Errorf("invalid FPS preset index %d", idx)
+	}
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		return err
+	}
+	entry := fmt.Sprintf("%s %d", PreferencesFPSKey, idx)
+	b, err := os.ReadFile(path)
+	if err != nil {
+		if !os.IsNotExist(err) {
+			return err
+		}
+		content := fmt.Sprintf("%s %s\r\n%s\r\n", PreferencesVerKey, PreferencesVerValue, entry)
+		return os.WriteFile(path, []byte(content), 0o644)
+	}
+	body := string(b)
+	nl := "\r\n"
+	if !strings.Contains(body, "\r\n") && strings.Contains(body, "\n") {
+		nl = "\n"
+	}
+	lines := strings.Split(strings.ReplaceAll(body, "\r\n", "\n"), "\n")
+	replaced := false
+	for i, ln := range lines {
+		fields := strings.Fields(ln)
+		if len(fields) >= 1 && fields[0] == PreferencesFPSKey {
+			lines[i] = entry
+			replaced = true
+			break
+		}
+	}
+	if !replaced {
+		if len(lines) > 0 && lines[len(lines)-1] == "" {
+			lines[len(lines)-1] = entry
+			lines = append(lines, "")
+		} else {
+			lines = append(lines, entry, "")
+		}
+	}
+	return os.WriteFile(path, []byte(strings.Join(lines, nl)), 0o644)
+}
+
+// migrateRebornClientIni normalizes legacy branding and removes retired fps_cap / fps lines
+// (FPS cap is now stored in Preferences.prop and shared with the in-game Options -> Game menu).
 func migrateRebornClientIni(raw string) string {
 	updated := raw
 	for _, pair := range [][2]string{
@@ -730,24 +757,25 @@ func migrateRebornClientIni(raw string) string {
 	var out []string
 	for _, ln := range lines {
 		trim := strings.TrimSpace(ln)
-		if compact && trim == "; Frame rate cap while focused (30 to 360; empty: 240). Alt-tabbed background stays at 30 FPS." {
+		if strings.HasPrefix(trim, "; Frame rate cap while focused") {
 			continue
 		}
-		if compact {
-			if eq := strings.IndexByte(ln, '='); eq > 0 {
-				k := strings.TrimSpace(ln[:eq])
-				if strings.EqualFold(k, DiscordKey) || strings.EqualFold(k, DiscordJoinKey) || strings.EqualFold(k, DiscordAppIDKey) {
-					continue
-				}
+		if eq := strings.IndexByte(ln, '='); eq > 0 {
+			k := strings.TrimSpace(ln[:eq])
+			if strings.EqualFold(k, "fps_cap") || strings.EqualFold(k, "fps") {
+				continue
 			}
-		}
-		if eq := strings.IndexByte(ln, '='); eq > 0 && strings.EqualFold(strings.TrimSpace(ln[:eq]), legacyFPSKey) {
-			ln = FPSKey + " =" + ln[eq+1:]
+			if compact && (strings.EqualFold(k, DiscordKey) || strings.EqualFold(k, DiscordJoinKey) || strings.EqualFold(k, DiscordAppIDKey)) {
+				continue
+			}
 		}
 		out = append(out, ln)
 	}
+	for len(out) > 0 && strings.TrimSpace(out[len(out)-1]) == "" {
+		out = out[:len(out)-1]
+	}
 	res := strings.Join(out, nl)
-	if trailingNL {
+	if trailingNL && res != "" {
 		res += nl
 	}
 	return res

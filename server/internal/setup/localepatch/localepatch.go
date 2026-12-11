@@ -51,8 +51,12 @@ const (
 // OptionsLines are the Options menu's gameplay tab's lines: the label of the check box client_ui/options/
 // DragGrabOption.as adds (OptionDragGrab, moviepatch.Options).
 var OptionsLines = map[uint32]string{
+	0x0F583C32: "Screen Mode",
+	0x0F5861AF: "Borderless",
 	0x5E70F001: "Grab-style drag scroll (middle mouse)",
 	0x5E70F002: "Attack Move on Cursor",
+	0x5E70F003: "Frame Rate Limit:",
+	0x5E70F004: "HUD Scale",
 }
 
 // HUDLines are the item shop's inline refund's lines (client_ui/itemshop/ShopRefund.as's LINE_*): the Sell button's

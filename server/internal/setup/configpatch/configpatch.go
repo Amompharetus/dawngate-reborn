@@ -36,6 +36,7 @@ import (
 	"encoding/binary"
 	"errors"
 	"fmt"
+	"math"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -207,6 +208,20 @@ func Package(data []byte, name string, o Options) (Result, error) {
 							name, a.Type, a.Group, a.Instance, opt.name, v, opt.name, [2]string{"false", "true"}[v]))
 					}
 				}
+				res.Changes = append(res.Changes, fmt.Sprintf("%s OptionFrameRateLimit: + option 0x%08x (%d settings)", where, frameRateLimitID, len(FrameRatePresets)))
+				for i, fps := range FrameRatePresets {
+					a := dbpf.Added{Type: BinaryType, Group: optionSettingGroup + uint32(i), Instance: uint64(frameRateLimitID), Data: floatOptionSetting(frameRateLimitID, fps)}
+					added = append(added, a)
+					res.Changes = append(res.Changes, fmt.Sprintf("%s %08X-%08X-%016X OptionFrameRateLimit: + setting %d (OptionFrameRateLimit = %.0f)",
+						name, a.Type, a.Group, a.Instance, i, fps))
+				}
+				res.Changes = append(res.Changes, fmt.Sprintf("%s OptionHudScale: + option 0x%08x (%d settings)", where, hudScaleID, len(HudScalePresets)))
+				for i, sc := range HudScalePresets {
+					a := dbpf.Added{Type: BinaryType, Group: optionSettingGroup + uint32(i), Instance: uint64(hudScaleID), Data: floatOptionSetting(hudScaleID, sc)}
+					added = append(added, a)
+					res.Changes = append(res.Changes, fmt.Sprintf("%s %08X-%08X-%016X OptionHudScale: + setting %d (OptionHudScale = %.2f)",
+						name, a.Type, a.Group, a.Instance, i, sc))
+				}
 			}
 			if out != nil {
 				repl[e.Key()] = out
@@ -237,8 +252,15 @@ var dragGrabLines = []struct {
 	instance     uint64
 	anchor, line string
 }{
-	{0x2CB7250D, "property OptionShowAttackMoveRange", "property OptionDragGrab                         (hash(\"OptionDragGrab\")) uint32\r\nproperty OptionAttackMoveCursor                 (hash(\"OptionAttackMoveCursor\")) uint32"},
+	{0x2CB7250D, "property OptionShowAttackMoveRange", "property OptionDragGrab                         (hash(\"OptionDragGrab\")) uint32\r\nproperty OptionAttackMoveCursor                 (hash(\"OptionAttackMoveCursor\")) uint32\r\nproperty OptionFrameRateLimit                   (hash(\"OptionFrameRateLimit\")) uint32\r\nproperty OptionHudScale                         (hash(\"OptionHudScale\")) uint32"},
+	{0x9A06678C, "setOption OptionFilterPingSpam", "setOption OptionFrameRateLimit                  6\r\nsetOption OptionHudScale                        3"},
 }
+
+// FrameRatePresets are the 8 in-game Frame rate limit presets (setting indices 0..7; default index 6 = 240 FPS).
+var FrameRatePresets = []float32{30, 60, 100, 120, 144, 165, 240, 360}
+
+// HudScalePresets are the 8 in-game HUD Scale presets (setting indices 0..7; default index 3 = 100%).
+var HudScalePresets = []float32{0.75, 0.80, 0.90, 1.00, 1.10, 1.25, 1.40, 1.50}
 
 const (
 	optionsGroup       = 0x40470000
@@ -251,6 +273,8 @@ const (
 var (
 	dragGrabID         = propID("OptionDragGrab")         // 0x14958012
 	attackMoveCursorID = propID("OptionAttackMoveCursor") // 0xC571708B
+	frameRateLimitID   = propID("OptionFrameRateLimit")   // 0x96C4FFC0
+	hudScaleID         = propID("OptionHudScale")         // 0x8BCFBBED
 )
 
 // boolOptionSetting is a boolean option's setting value (0 off, 1 on): one bool property id = value.
@@ -258,6 +282,14 @@ func boolOptionSetting(id uint32, value byte) []byte {
 	b := binary.BigEndian.AppendUint32(nil, 1)
 	b = binary.BigEndian.AppendUint32(b, id)
 	return append(b, 0, 1, 0, 0, value)
+}
+
+// floatOptionSetting is a float option's setting value: one float property (type 0x0D) id = value.
+func floatOptionSetting(id uint32, value float32) []byte {
+	b := binary.BigEndian.AppendUint32(nil, 1)
+	b = binary.BigEndian.AppendUint32(b, id)
+	b = append(b, 0, 0x0D, 0, 0)
+	return binary.BigEndian.AppendUint32(b, math.Float32bits(value))
 }
 
 // dragOptionSetting is OptionDragGrab's setting value (0 off, 1 on).
@@ -297,20 +329,26 @@ func addDragOptionIndex(data []byte, where string) ([]byte, error) {
 	}
 	for i := uint32(0); i < n; i++ {
 		got := binary.BigEndian.Uint32(ids[8+4*i:])
-		if got == dragGrabID || got == attackMoveCursorID {
+		if got == dragGrabID || got == attackMoveCursorID || got == frameRateLimitID || got == hudScaleID {
 			return nil, fmt.Errorf("configpatch: %s: custom option 0x%08x is already an option; not patching an unknown config", where, got)
 		}
 	}
 	for _, a := range []struct {
 		id     uint32
-		values [2]uint32
-	}{{optionIDs, [2]uint32{dragGrabID, attackMoveCursorID}}, {optionFirst, [2]uint32{0, 0}}, {optionCount, [2]uint32{2, 2}}} {
+		values [4]uint32
+	}{
+		{optionIDs, [4]uint32{dragGrabID, attackMoveCursorID, frameRateLimitID, hudScaleID}},
+		{optionFirst, [4]uint32{0, 0, 0, 0}},
+		{optionCount, [4]uint32{2, 2, uint32(len(FrameRatePresets)), uint32(len(HudScalePresets))}},
+	} {
 		p := byID[a.id]
-		raw := binary.BigEndian.AppendUint32(nil, n+2)
+		raw := binary.BigEndian.AppendUint32(nil, n+4)
 		raw = binary.BigEndian.AppendUint32(raw, 4)
 		raw = append(raw, p.raw[8:]...)
 		raw = binary.BigEndian.AppendUint32(raw, a.values[0])
-		p.raw = binary.BigEndian.AppendUint32(raw, a.values[1])
+		raw = binary.BigEndian.AppendUint32(raw, a.values[1])
+		raw = binary.BigEndian.AppendUint32(raw, a.values[2])
+		p.raw = binary.BigEndian.AppendUint32(raw, a.values[3])
 	}
 	return serializeProps(ps), nil
 }

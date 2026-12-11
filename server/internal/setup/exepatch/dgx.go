@@ -41,6 +41,7 @@ var dgxLayout = []dgxPiece{
 	{"clockfix", 0x700, 0x100}, // carry sub-millisecond QPC remainders across frames in SporeApp::Tick
 	{"wardbush", 0x800, 0x100},         // turn ward placement circle green when hovering over grass/brush
 	{"attackmovecursor", 0x900, 0x200}, // Attack Move on Cursor (OptionAttackMoveCursor)
+	{"fpslimit", 0xB00, 0x400},         // in-game Frame rate limit & HUD Scale options (OptionFrameRateLimit, OptionHudScale)
 }
 
 // dgxPieceAt returns a piece's VA and room.

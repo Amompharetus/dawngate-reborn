@@ -35,7 +35,7 @@ func TestOptionsTags(t *testing.T) {
 		t.Errorf("the class %q would be saved as a check box", sp.Class)
 	}
 	abc := sp.Tags[tags[1].start:tags[1].end]
-	for _, s := range []string{"OptionDragGrab", "Options_GameSetCheckBox", "^Options!0x5e70f001", "Options.GetGameSettings"} {
+	for _, s := range []string{"OptionDragGrab", "OptionAttackMoveCursor", "OptionFrameRateLimit", "^DG!FpsLimit", "^DG!SF", "^DG!CF", "Options_GameSetCheckBox", "GameSettings_OptionDropdown", "^Options!0x5e70f001", "^Options!0x5e70f003", "Options.GetGameSettings"} {
 		if !bytes.Contains(abc, []byte(s)) {
 			t.Errorf("the class's ABC lacks %q", s)
 		}
@@ -62,6 +62,32 @@ func TestOptionsTags(t *testing.T) {
 	}
 }
 
+func TestOptionsGraphicsTags(t *testing.T) {
+	sp := OptionsGraphics
+	tags, err := tagsOf(sp.Tags, 0, len(sp.Tags))
+	if err != nil || len(tags) != 4 || tags[3].end != len(sp.Tags) {
+		t.Fatalf("optionsgraphics_tags.hex: %d tags, %v", len(tags), err)
+	}
+	for i, code := range []int{39, 82, 76, 70} {
+		if tags[i].code != code {
+			t.Errorf("tag %d: code %d, want %d", i, tags[i].code, code)
+		}
+	}
+	if d := sp.Tags[tags[1].start:tags[1].end]; !bytes.HasPrefix(d, []byte("\x01\x00\x00\x00hudscaleoption\x00")) {
+		t.Errorf("DoABC %x…: not lazy and named hudscaleoption", d[:16])
+	}
+	ps, err := pairs(sp.Tags, tags[2].start, tags[2].end)
+	if err != nil || len(ps) != 3 || ps[0] != (pair{sp.CharID, sp.Class}) || ps[1] != (pair{84, "HudCardBody"}) || ps[2] != (pair{87, "HudCardHeader"}) {
+		t.Errorf("SymbolClass %+v, %v", ps, err)
+	}
+	abc := sp.Tags[tags[1].start:tags[1].end]
+	for _, s := range []string{"OptionHudScale", "^Options!0x5e70f004", "HUD Scale", "DDMenu", "Hdr2Label", "HudCardBody", "HudCardHeader", "^DG!HudScale", "^DG!SH", "^DG!CH", "ColorTransform"} {
+		if !bytes.Contains(abc, []byte(s)) {
+			t.Errorf("HudScaleOption ABC lacks %q", s)
+		}
+	}
+}
+
 // The player's own Options.snap of build 854 (skipped without the game files).
 func TestBuildOptions854(t *testing.T) {
 	raw, err := os.ReadFile(testgame.Data(t, "Options.snap"))
@@ -73,7 +99,7 @@ func TestBuildOptions854(t *testing.T) {
 		t.Fatal(err)
 	}
 	a, err := snap.Parse(out)
-	if err != nil || len(a.Entries) != 1 || a.Entries[0].Name != Options.MoviePath {
+	if err != nil || len(a.Entries) != 2 || a.Entries[0].Name != Options.MoviePath || a.Entries[1].Name != OptionsGraphics.MoviePath {
 		t.Fatalf("the archive: %v, %+v", err, a)
 	}
 	movie, err := a.Read(a.Entries[0])
@@ -83,7 +109,16 @@ func TestBuildOptions854(t *testing.T) {
 	s, err := scan(inflate(t, movie[8:]))
 	if err != nil || !s.names["DragGrabOption"] || !s.names["Options_GameSettings_fla.MainTimeline"] ||
 		!s.names["Options_GameSetCheckBox"] || !s.ids[2000] || !s.depths[2000] {
-		t.Errorf("the patched movie: %v; %v", err, s.names)
+		t.Errorf("the patched game settings movie: %v; %v", err, s.names)
+	}
+	gmovie, err := a.Read(a.Entries[1])
+	if err != nil {
+		t.Fatal(err)
+	}
+	gs, err := scan(inflate(t, gmovie[8:]))
+	if err != nil || !gs.names["HudScaleOption"] || !gs.names["HudCardBody"] || !gs.names["HudCardHeader"] ||
+		!gs.names["Options_Graphics_fla.MainTimeline"] || !gs.ids[2000] || !gs.depths[2000] {
+		t.Errorf("the patched graphics movie: %v; %v", err, gs.names)
 	}
 	again, _ := Options.Build(raw)
 	if !bytes.Equal(again, out) {

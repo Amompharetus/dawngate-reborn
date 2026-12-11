@@ -885,13 +885,21 @@ func start(cfg config) (*instance, error) {
 		}
 	}
 	if cfg.rebornAPIPort > 0 {
+		statusFn := websiteStatus(bz, in.hosts)
 		if in.rebornAPI, err = rebornapi.Start(rebornapi.Config{
-			Bind:        cfg.bind,
-			Port:        cfg.rebornAPIPort,
-			UpdatesDir:  cfg.rebornUpdatesDir,
-			DataDir:     cfg.dataDir,
-			Version:     version.String(),
-			Store:       st,
+			Bind:       cfg.bind,
+			Port:       cfg.rebornAPIPort,
+			UpdatesDir: cfg.rebornUpdatesDir,
+			DataDir:    cfg.dataDir,
+			Version:    version.String(),
+			Store:      st,
+			Status: func() rebornapi.Status {
+				st := statusFn()
+				return rebornapi.Status{
+					PlayersOnline:  st.PlayersOnline,
+					MatchesRunning: st.MatchesRunning,
+				}
+			},
 			EndSessions: func(uid int64) { bz.EndAccountSessions(uid, "password changed") },
 			Logf:        func(f string, a ...any) { log.Logf("stub", f, a...) },
 		}); err != nil {

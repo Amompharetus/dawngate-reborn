@@ -36,11 +36,11 @@ func MadeUp() []byte {
 // The SHA-256s re/scripts/patch_locale.py gives for the same inputs (test_ph2b.py pins the same values).
 const (
 	madeUpSHA        = "97766712cea3cf54c20204922cc472d86ac9d592c40e955f7c1a635e0567f25e"
-	madeUpLaneB      = "c19be38b1f3f6ea51c0294a1cd860f4055e22112d97fff0446931b127a4f922a" // --host 127.0.0.2
-	madeUpWebDomain  = "5013f1494ab35a68c0f9f459b209a40f020ce96dc9db7aecb93e7c19a25c2c9f" // 192.168.1.20, Play.Example.org:8443
-	madeUpLobbyAny   = "854041530aa77f7c6640cac754c4894824eb126a01b33c6b4e9010ecc6d62817" // 127.0.0.2, LobbyMapAny, testMaps
+	madeUpLaneB      = "58efeafb4e47d446e4e98cd3f56456b21fef27df79d00a4189f26031aa7c5488" // --host 127.0.0.2
+	madeUpWebDomain  = "24d8094e9dfc207c34dcee3fba383202d8821b2314ac9aa881e2815d9c9aab32" // 192.168.1.20, Play.Example.org:8443
+	madeUpLobbyAny   = "42413f68eadc474ea05a3c4d6f237072071e5be457b505f6d8dcb8c236dccb89" // 127.0.0.2, LobbyMapAny, testMaps
 	synthLocaleSHA   = "528ce9623b3b1542fa600b1036136a3c39e8e68bb586019fb3a6d3c2f6374832" // synthgame.Locale()
-	synthLocal       = "aa49a43aab1549c94d570c1e5f1c51e1340c86386b358fcf9fe578002c56b6bf" // the synthetic game, 127.0.0.1
+	synthLocal       = "62e26635add173f2550fc9d1f45e7d24206a36470d183abf666976258bdb7935" // the synthetic game, 127.0.0.1
 	game854Local     = "ea649a14ba613de5ee4459703a61b8c0d88072798a73801a7546fb885307fede" // build 854, --host 127.0.0.1
 	game854LaneB     = "3434b1cd8ab0424c92f3dfc336fe5de8360818bb4022a3754b22288b697706d6" // --host 127.0.0.2
 	game854WebDomain = "220c9c1f993559ff145d2617eed2a402adc658f36bd7481eccf3440cb4c552be" // 203.0.113.7, dawngate.example.org
