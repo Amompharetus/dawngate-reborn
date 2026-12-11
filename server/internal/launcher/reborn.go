@@ -13,7 +13,6 @@ import (
 	"os"
 	"path"
 	"path/filepath"
-	"strconv"
 	"strings"
 	"time"
 
@@ -714,8 +713,8 @@ func rebornAPIRequest(method, fullURL, bearer string, payload any) (int, apiAcco
 }
 
 // rebornAccountFlow handles username + password creation (no website needed),
-// logging into an existing account, changing username/password, and configuring FPS cap.
-func rebornAccountFlow(o IO, in *bufio.Reader, apiBase, prefsPath string, fpsCap *int) (string, error) {
+// logging into an existing account, and changing username/password.
+func rebornAccountFlow(o IO, in *bufio.Reader, apiBase string) (string, error) {
 	saved := loadSavedRebornAccount(o.ExeDir)
 	if saved != nil {
 		status, resp, err := rebornAPIRequest("GET", apiBase+"/api/account/me", saved.Token, nil)
@@ -729,7 +728,7 @@ func rebornAccountFlow(o IO, in *bufio.Reader, apiBase, prefsPath string, fpsCap
 				_ = saveRebornAccount(o.ExeDir, *saved)
 			}
 		default:
-			fmt.Fprintln(o.Out, "\n  account  saved session expired (password changed or logged out). Please sign in again.")
+			fmt.Fprintln(o.Out, "\n  account  saved session expired (password changed or logged out). Please log in again.")
 			clearSavedRebornAccount(o.ExeDir)
 			saved = nil
 		}
@@ -746,9 +745,6 @@ func rebornAccountFlow(o IO, in *bufio.Reader, apiBase, prefsPath string, fpsCap
 	for {
 		fmt.Fprintln(o.Out, "")
 		fmt.Fprintf(o.Out, "  Logged in as: %s\n", saved.Account)
-		if fpsCap != nil {
-			fmt.Fprintf(o.Out, "  FPS cap: %d (%d in background)\n", *fpsCap, BackgroundFPS)
-		}
 		choice, err := Prompt(in, o.Out, "  Press Enter to launch Dawngate, or O for options: ")
 		if err != nil {
 			return "", err
@@ -757,7 +753,7 @@ func rebornAccountFlow(o IO, in *bufio.Reader, apiBase, prefsPath string, fpsCap
 		case "", "p", "play":
 			return saved.Account, nil
 		case "o", "options", "a", "account":
-			next, err := rebornAccountOptions(o, in, apiBase, saved, prefsPath, fpsCap)
+			next, err := rebornAccountOptions(o, in, apiBase, saved)
 			if err != nil {
 				return "", err
 			}
@@ -895,22 +891,13 @@ func rebornLoginAccount(o IO, in *bufio.Reader, apiBase string) (*savedRebornAcc
 	}
 }
 
-func formatFPSLabel(cap int) string {
-	return fmt.Sprintf("%d FPS", cap)
-}
-
-func rebornAccountOptions(o IO, in *bufio.Reader, apiBase string, cur *savedRebornAccount, prefsPath string, fpsCap *int) (*savedRebornAccount, error) {
+func rebornAccountOptions(o IO, in *bufio.Reader, apiBase string, cur *savedRebornAccount) (*savedRebornAccount, error) {
 	for {
 		fmt.Fprintln(o.Out, "")
 		fmt.Fprintf(o.Out, "  Options (%s):\n", cur.Account)
 		fmt.Fprintln(o.Out, "    1) Change username")
 		fmt.Fprintln(o.Out, "    2) Change password")
 		fmt.Fprintln(o.Out, "    3) Switch account / Log out")
-		curFPS := DefaultFPS
-		if fpsCap != nil {
-			curFPS = *fpsCap
-		}
-		fmt.Fprintf(o.Out, "    4) Frame rate cap (current: %s)\n", formatFPSLabel(curFPS))
 		fmt.Fprintln(o.Out, "    Press Enter to go back")
 		choice, err := Prompt(in, o.Out, "  Choice: ")
 		if err != nil {
@@ -934,53 +921,9 @@ func rebornAccountOptions(o IO, in *bufio.Reader, apiBase string, cur *savedRebo
 		case "3":
 			clearSavedRebornAccount(o.ExeDir)
 			return rebornSetupAccount(o, in, apiBase)
-		case "4":
-			if err := rebornFPSOptions(o, in, prefsPath, fpsCap); err != nil {
-				return cur, err
-			}
 		default:
-			fmt.Fprintln(o.Out, "  Please type 1, 2, 3, 4, or press Enter.")
+			fmt.Fprintln(o.Out, "  Please type 1, 2, 3, or press Enter.")
 		}
-	}
-}
-
-func rebornFPSOptions(o IO, in *bufio.Reader, prefsPath string, fpsCap *int) error {
-	for {
-		curFPS := DefaultFPS
-		if fpsCap != nil {
-			curFPS = *fpsCap
-		}
-		fmt.Fprintln(o.Out, "")
-		fmt.Fprintf(o.Out, "  Frame rate cap (current: %s):\n", formatFPSLabel(curFPS))
-		fmt.Fprintf(o.Out, "  Matches the in-game Options -> Game setting (alt-tabbed stays at %d FPS).\n", BackgroundFPS)
-		for i, fps := range FPSPresets {
-			fmt.Fprintf(o.Out, "    %d) %d FPS\n", i+1, fps)
-		}
-		fmt.Fprintln(o.Out, "    Press Enter to go back")
-		choice, err := Prompt(in, o.Out, "  Choice: ")
-		if err != nil {
-			return err
-		}
-		c := strings.TrimSpace(choice)
-		if c == "" {
-			return nil
-		}
-		n, convErr := strconv.Atoi(c)
-		if convErr != nil || n < 1 || n > len(FPSPresets) {
-			fmt.Fprintf(o.Out, "  Please type 1-%d or press Enter.\n", len(FPSPresets))
-			continue
-		}
-		idx := n - 1
-		v := FPSPresets[idx]
-		if err := writePreferencesFPS(prefsPath, idx); err != nil {
-			fmt.Fprintf(o.Out, "  Could not save game preferences: %v\n", err)
-			continue
-		}
-		if fpsCap != nil {
-			*fpsCap = v
-		}
-		fmt.Fprintf(o.Out, "  FPS cap set to %d FPS.\n", v)
-		return nil
 	}
 }
 
