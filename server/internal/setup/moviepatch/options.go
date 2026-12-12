@@ -26,9 +26,38 @@ var OptionsGraphics = Spec{What: "the Options menu's HUD Scale dropdown", Source
 	Rel: "game/Data/zz_Options.snap", MoviePath: "UI/Scaleform/Options/Options_Graphics.gfx",
 	Class: "HudScaleOption", CharID: 2000, Depth: 2000, Tags: OptionsGraphicsTags}
 
+// OptionsSoundTags are the Options menu's Audio tab's four tags (ClassicMusicOption): adds the
+// "Use Classic Music" checkbox directly below "Mute Selection Music".
+var OptionsSoundTags = mustHex(optionsSoundTagsHex)
+
+//go:embed optionssound_tags.hex
+var optionsSoundTagsHex string
+
+// OptionsSound is the Options menu's Classic Music toggle in the Audio tab: UI/Scaleform/Options/Options_Sound.gfx
+// from game\Data\Options.snap, packed into game\Data\zz_Options.snap.
+// The tab's character ids and root depths end at 63, so 2000 is free.
+var OptionsSound = Spec{What: "the Options menu's Use Classic Music check box", Source: "game/Data/Options.snap",
+	Rel: "game/Data/zz_Options.snap", MoviePath: "UI/Scaleform/Options/Options_Sound.gfx",
+	Class: "ClassicMusicOption", CharID: 2000, Depth: 2000, Tags: OptionsSoundTags}
+
+// OptionsKeyBindingTags are the Options menu's Key Bindings tab's four tags (KeyBindSearch): adds a live
+// search bar next to the Gameplay/Spectator dropdown.
+var OptionsKeyBindingTags = mustHex(optionsKeyBindingTagsHex)
+
+//go:embed optionskeybinding_tags.hex
+var optionsKeyBindingTagsHex string
+
+// OptionsKeyBinding is the Options menu's keybind search bar in the Key Bindings tab:
+// UI/Scaleform/Options/Options_KeyBinding.gfx from game\Data\Options.snap, packed into game\Data\zz_Options.snap.
+// The tab's character ids end at 96 and its root depths at 33, so 2000 is free.
+var OptionsKeyBinding = Spec{What: "the Options menu's key binding search bar", Source: "game/Data/Options.snap",
+	Rel: "game/Data/zz_Options.snap", MoviePath: "UI/Scaleform/Options/Options_KeyBinding.gfx",
+	Class: "KeyBindSearch", CharID: 2000, Depth: 2000, Tags: OptionsKeyBindingTags}
+
 // Options is the Options menu's custom controls: Options_GameSettings.gfx (drag scroll, attack move cursor,
-// frame rate limit) and Options_Graphics.gfx (HUD Scale) from game\Data\Options.snap into game\Data\zz_Options.snap.
+// frame rate limit), Options_Graphics.gfx (HUD Scale), Options_Sound.gfx (Enable Classic Music), and
+// Options_KeyBinding.gfx (keybind search bar) from game\Data\Options.snap into game\Data\zz_Options.snap.
 var Options = Spec{What: "the Options menu's drag scroll check box", Source: "game/Data/Options.snap",
 	Rel: "game/Data/zz_Options.snap", MoviePath: "UI/Scaleform/Options/Options_GameSettings.gfx",
 	Class: "DragGrabOption", CharID: 2000, Depth: 2000, Tags: OptionsTags,
-	ExtraMovies: []Spec{OptionsGraphics}}
+	ExtraMovies: []Spec{OptionsGraphics, OptionsSound, OptionsKeyBinding}}

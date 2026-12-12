@@ -136,6 +136,7 @@ func TestPatchMatchesPatchClient(t *testing.T) {
 		opt.NoBaseSkin = true          // reference pins upstream patch_client.py (which predates baseskin)
 		opt.NoAttackMoveCursor = true  // reference pins upstream patch_client.py (which predates attackmovecursor)
 		opt.NoFPSLimit = true          // reference pins upstream patch_client.py (which predates fpslimit)
+		opt.NoChatSfx = true           // reference pins upstream patch_client.py (which predates chatsfx)
 		got, summary, err := Patch(orig, c.mod, opt)
 		if err != nil {
 			t.Errorf("%s: %v", c.name, err)
@@ -219,19 +220,19 @@ func diffRanges(a, b []byte) [][2]int {
 func TestSyntheticLocal(t *testing.T) {
 	orig := syntheticExe()
 	d, err := Describe(orig)
-	if err != nil || descLine(d) != "gosredirector.ea.com as-shipped DawngateData Dawngate 127.0.0.1 "+sha256Hex(orig[synthOffset(otg3Modulus) : synthOffset(otg3Modulus)+128])[:16]+" 1 off as-shipped as-shipped as-shipped as-shipped as-shipped as-shipped as-shipped as-shipped as-shipped as-shipped as-shipped as-shipped as-shipped as-shipped as-shipped as-shipped as-shipped" {
+	if err != nil || descLine(d) != "gosredirector.ea.com as-shipped DawngateData Dawngate 127.0.0.1 "+sha256Hex(orig[synthOffset(otg3Modulus) : synthOffset(otg3Modulus)+128])[:16]+" 1 off as-shipped as-shipped as-shipped as-shipped as-shipped as-shipped as-shipped as-shipped as-shipped as-shipped as-shipped as-shipped as-shipped as-shipped as-shipped as-shipped as-shipped as-shipped" {
 		t.Fatalf("untouched synthetic: %q %v", descLine(d), err)
 	}
 	got, summary, err := Patch(orig, modB, Options{})
 	if err != nil {
 		t.Fatal(err)
 	}
-	wantSummary := reference[0].summary + "; in-game music uses Play_In_Game_Music_Default; match pause enables PausedFX grey screen and suspends AFK kick (cave at 0x01c84500); Vanquish buff pinned first on player and target buff bars (cave at 0x01c84600); sub-millisecond frame clock remainder preserved (cave at 0x01c84700); ward placement circle turns green in grass (cave at 0x01c84800); Collection keeps base shaper model in skinList; Attack Move on Cursor when OptionAttackMoveCursor is on (cave at 0x01c84900); in-game Frame rate limit option OptionFrameRateLimit (cave at 0x01c84b00)"
+	wantSummary := reference[0].summary + "; in-game music uses Play_In_Game_Music_Default; match pause enables PausedFX grey screen and suspends AFK kick (cave at 0x01c84500); Vanquish buff pinned first on player and target buff bars (cave at 0x01c84600); sub-millisecond frame clock remainder preserved (cave at 0x01c84700); ward placement circle turns green in grass (cave at 0x01c84800); Collection keeps base shaper model in skinList; Attack Move on Cursor when OptionAttackMoveCursor is on (cave at 0x01c84900); in-game Frame rate limit option OptionFrameRateLimit (cave at 0x01c84b00); suppress Play_UI_chat SFX on internal ~D team-chat sync/ping messages (cave at 0x01c84f00)"
 	if summary != wantSummary {
 		t.Errorf("summary %q\nwant    %q", summary, wantSummary)
 	}
 	d, _ = Describe(got)
-	if want := "127.0.0.1 127.0.0.1 DawngateData Dawngate 127.0.0.1 471fb943aa23c511 0 on all on on on on on on on on on on on on on on on on"; descLine(d) != want {
+	if want := "127.0.0.1 127.0.0.1 DawngateData Dawngate 127.0.0.1 471fb943aa23c511 0 on all on on on on on on on on on on on on on on on on on"; descLine(d) != want {
 		t.Errorf("describe %q, want %q", descLine(d), want)
 	}
 	// the changes, all where patch_client.py makes them
@@ -282,6 +283,9 @@ func TestSyntheticLocal(t *testing.T) {
 		allowed = append(allowed, [2]int{synthOffset(s.va), len(s.new)})
 	}
 	for _, s := range fpsLimitSites() {
+		allowed = append(allowed, [2]int{synthOffset(s.va), len(s.new)})
+	}
+	for _, s := range chatSfxSites() {
 		allowed = append(allowed, [2]int{synthOffset(s.va), len(s.new)})
 	}
 	allowed = append(allowed, [2]int{synthOffset(baseSkinSite), 26})

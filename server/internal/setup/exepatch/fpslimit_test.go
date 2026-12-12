@@ -35,7 +35,12 @@ func TestFPSLimit(t *testing.T) {
 	if _, _, err := Patch(bad, modB, Options{}); err == nil || !strings.Contains(err.Error(), "Frame rate limit") {
 		t.Errorf("foreign site: %v", err)
 	}
+	badWW := bytes.Clone(orig)
+	badWW[synthOffset(wwisePostSite)] = 0x90
+	if _, _, err := Patch(badWW, modB, Options{}); err == nil || !strings.Contains(err.Error(), "Frame rate limit") {
+		t.Errorf("foreign wwise site: %v", err)
+	}
 	lay := buildFPSLimit()
-	t.Logf("fpslimit cave: %d bytes (lim=+%#x save=+%#x fts=+%#x) hex=%s",
-		len(lay.code), lay.limOff, lay.saveOff, lay.ftsOff, hex.EncodeToString(lay.code))
+	t.Logf("fpslimit cave: %d bytes (lim=+%#x save=+%#x fts=+%#x wwise=+%#x) hex=%s",
+		len(lay.code), lay.limOff, lay.saveOff, lay.ftsOff, lay.wwiseOff, hex.EncodeToString(lay.code))
 }

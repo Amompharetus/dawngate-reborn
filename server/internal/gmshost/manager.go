@@ -296,21 +296,30 @@ func (m *Manager) Sites() []SiteInfo {
 // ErrClosed is returned by Start after Close.
 var ErrClosed = errors.New("gmshost: manager closed")
 
-// pickSite chooses where the next host runs: the machine with the most free GMS ports, ties going
-// to the earlier one (this machine, then the agents in registration order). region "" = any machine, else
-// only that region's (M27, region.go).
+// pickSite chooses where the next host runs: when regions are on, a registered remote agent in
+// that region with the most free GMS ports is preferred over LocalSite (so a central server with
+// a dedicated regional host machine offloads matches to it and only falls back locally if the
+// agent is down or full); otherwise the machine with the most free GMS ports, ties going to the
+// earlier one. region "" = any machine, else only that region's (M27, region.go).
 func (m *Manager) pickSite(region string) (*site, error) {
-	var best *site
-	bestFree, stuck, n := 0, 0, 0
+	var best, bestRemote *site
+	bestFree, bestRemoteFree, stuck, n := 0, 0, 0, 0
 	for _, s := range m.sites {
 		if region != "" && m.siteRegion(s) != region {
 			continue
 		}
 		n++
-		if f := s.pool.Free(); f > bestFree {
+		f := s.pool.Free()
+		if f > bestFree {
 			best, bestFree = s, f
 		}
+		if region != "" && s.agent != nil && f > bestRemoteFree {
+			bestRemote, bestRemoteFree = s, f
+		}
 		stuck += len(s.pool.InQuarantine())
+	}
+	if bestRemote != nil {
+		return bestRemote, nil
 	}
 	switch {
 	case best != nil:

@@ -42,6 +42,7 @@ var dgxLayout = []dgxPiece{
 	{"wardbush", 0x800, 0x100},         // turn ward placement circle green when hovering over grass/brush
 	{"attackmovecursor", 0x900, 0x200}, // Attack Move on Cursor (OptionAttackMoveCursor)
 	{"fpslimit", 0xB00, 0x400},         // in-game Frame rate limit & HUD Scale options (OptionFrameRateLimit, OptionHudScale)
+	{"chatsfx", 0xF00, 0x100},          // suppress native Play_UI_chat SFX for internal ~D team-chat protocol messages
 }
 
 // dgxPieceAt returns a piece's VA and room.

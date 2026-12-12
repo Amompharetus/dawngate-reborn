@@ -387,6 +387,8 @@ type Options struct {
 	NoAttackMoveCursor bool
 	// NoFPSLimit leaves out the in-game Frame rate limit option hook
 	NoFPSLimit bool
+	// NoChatSfx leaves out suppressing native Play_UI_chat SFX on internal ~D team-chat protocol messages
+	NoChatSfx bool
 }
 
 // Error is a refusal: the exe isn't the expected build, or the options don't fit the profile (patch_client.py's
@@ -1040,6 +1042,26 @@ func Patch(orig, modulus []byte, o Options) ([]byte, string, error) {
 		}
 		summary += fmt.Sprintf("; in-game Frame rate limit option OptionFrameRateLimit (cave at 0x%08x)", fpsVA)
 	}
+	// --- suppress native Play_UI_chat SFX for internal ~D team-chat protocol messages (~DS, ~DQ, ~DP)
+	csSites := chatSfxSites()
+	for _, s := range csSites {
+		if err := expect(s.va, s.orig, "the OnTeamMessage chat SFX hook site"); err != nil {
+			return nil, "", err
+		}
+	}
+	if !o.NoDgx && !o.NoChatSfx {
+		if img.dllChars&0x40 != 0 || img.characteristics&0x1 == 0 {
+			return nil, "", errorf("exe is relocatable (ASLR or relocations); absolute addresses in the cave would break")
+		}
+		csVA, err := dgxPlace(data, "chatsfx", chatSfxCode())
+		if err != nil {
+			return nil, "", err
+		}
+		for _, s := range csSites {
+			write(s.va, s.new)
+		}
+		summary += fmt.Sprintf("; suppress Play_UI_chat SFX on internal ~D team-chat sync/ping messages (cave at 0x%08x)", csVA)
+	}
 	return data, summary, nil
 }
 
@@ -1049,7 +1071,7 @@ func Patch(orig, modulus []byte, o Options) ([]byte, string, error) {
 type Description map[string]string
 
 // DescriptionKeys are Description's keys in patch_client.py --show's order.
-var DescriptionKeys = []string{"redirector", "bind", "appdata", "documents", "raknet_loopback", "ca_sha256", "ca_flag", "laa", "preload", "maptable", "rating", "heaplocks", "numfmt", "averages", "fade", "dgx", "draggrab", "profilereload", "pausefx", "vanqbuff", "clockfix", "wardbush", "baseskin", "attackmovecursor", "fpslimit"}
+var DescriptionKeys = []string{"redirector", "bind", "appdata", "documents", "raknet_loopback", "ca_sha256", "ca_flag", "laa", "preload", "maptable", "rating", "heaplocks", "numfmt", "averages", "fade", "dgx", "draggrab", "profilereload", "pausefx", "vanqbuff", "clockfix", "wardbush", "baseskin", "attackmovecursor", "fpslimit", "chatsfx"}
 
 // HostKeys are what a match host's copy must carry (setup_all.py's HOST_KEYS): its sockets are the harness's.
 var HostKeys = []string{"redirector", "appdata", "documents"}
@@ -1215,6 +1237,7 @@ func Describe(data []byte) (Description, error) {
 	}
 	out["attackmovecursor"] = describeAttackMoveCursor(img, out["dgx"])
 	out["fpslimit"] = describeFPSLimit(img, out["dgx"])
+	out["chatsfx"] = describeChatSfx(img, out["dgx"])
 	return out, nil
 }
 

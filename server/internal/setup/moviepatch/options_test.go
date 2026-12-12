@@ -88,6 +88,58 @@ func TestOptionsGraphicsTags(t *testing.T) {
 	}
 }
 
+func TestOptionsSoundTags(t *testing.T) {
+	sp := OptionsSound
+	tags, err := tagsOf(sp.Tags, 0, len(sp.Tags))
+	if err != nil || len(tags) != 4 || tags[3].end != len(sp.Tags) {
+		t.Fatalf("optionssound_tags.hex: %d tags, %v", len(tags), err)
+	}
+	for i, code := range []int{39, 82, 76, 70} {
+		if tags[i].code != code {
+			t.Errorf("tag %d: code %d, want %d", i, tags[i].code, code)
+		}
+	}
+	if d := sp.Tags[tags[1].start:tags[1].end]; !bytes.HasPrefix(d, []byte("\x01\x00\x00\x00classicmusicoption\x00")) {
+		t.Errorf("DoABC %x…: not lazy and named classicmusicoption", d[:16])
+	}
+	ps, err := pairs(sp.Tags, tags[2].start, tags[2].end)
+	if err != nil || len(ps) != 1 || ps[0] != (pair{sp.CharID, sp.Class}) {
+		t.Errorf("SymbolClass %+v, %v", ps, err)
+	}
+	abc := sp.Tags[tags[1].start:tags[1].end]
+	for _, s := range []string{"OptionClassicMusic", "Use Classic Music", "AudioCheckBox", "BodyLabel", "muteShaperSel", "^DG!Music", "^DG!SM1", "^DG!SM0", "^DG!CM"} {
+		if !bytes.Contains(abc, []byte(s)) {
+			t.Errorf("ClassicMusicOption ABC lacks %q", s)
+		}
+	}
+}
+
+func TestOptionsKeyBindingTags(t *testing.T) {
+	sp := OptionsKeyBinding
+	tags, err := tagsOf(sp.Tags, 0, len(sp.Tags))
+	if err != nil || len(tags) != 4 || tags[3].end != len(sp.Tags) {
+		t.Fatalf("optionskeybinding_tags.hex: %d tags, %v", len(tags), err)
+	}
+	for i, code := range []int{39, 82, 76, 70} {
+		if tags[i].code != code {
+			t.Errorf("tag %d: code %d, want %d", i, tags[i].code, code)
+		}
+	}
+	if d := sp.Tags[tags[1].start:tags[1].end]; !bytes.HasPrefix(d, []byte("\x01\x00\x00\x00keybindsearch\x00")) {
+		t.Errorf("DoABC %x…: not lazy and named keybindsearch", d[:16])
+	}
+	ps, err := pairs(sp.Tags, tags[2].start, tags[2].end)
+	if err != nil || len(ps) != 1 || ps[0] != (pair{sp.CharID, sp.Class}) {
+		t.Errorf("SymbolClass %+v, %v", ps, err)
+	}
+	abc := sp.Tags[tags[1].start:tags[1].end]
+	for _, s := range []string{"dgKeyBindSearchBox", "Search key bindings...", "keyTypes", "resetBtn", "dataProvider", "Global.ForceTranslateString"} {
+		if !bytes.Contains(abc, []byte(s)) {
+			t.Errorf("KeyBindSearch ABC lacks %q", s)
+		}
+	}
+}
+
 // The player's own Options.snap of build 854 (skipped without the game files).
 func TestBuildOptions854(t *testing.T) {
 	raw, err := os.ReadFile(testgame.Data(t, "Options.snap"))
@@ -99,7 +151,11 @@ func TestBuildOptions854(t *testing.T) {
 		t.Fatal(err)
 	}
 	a, err := snap.Parse(out)
-	if err != nil || len(a.Entries) != 2 || a.Entries[0].Name != Options.MoviePath || a.Entries[1].Name != OptionsGraphics.MoviePath {
+	if err != nil || len(a.Entries) != 4 ||
+		a.Entries[0].Name != Options.MoviePath ||
+		a.Entries[1].Name != OptionsGraphics.MoviePath ||
+		a.Entries[2].Name != OptionsSound.MoviePath ||
+		a.Entries[3].Name != OptionsKeyBinding.MoviePath {
 		t.Fatalf("the archive: %v, %+v", err, a)
 	}
 	movie, err := a.Read(a.Entries[0])
@@ -119,6 +175,23 @@ func TestBuildOptions854(t *testing.T) {
 	if err != nil || !gs.names["HudScaleOption"] || !gs.names["HudCardBody"] || !gs.names["HudCardHeader"] ||
 		!gs.names["Options_Graphics_fla.MainTimeline"] || !gs.ids[2000] || !gs.depths[2000] {
 		t.Errorf("the patched graphics movie: %v; %v", err, gs.names)
+	}
+	smovie, err := a.Read(a.Entries[2])
+	if err != nil {
+		t.Fatal(err)
+	}
+	ss, err := scan(inflate(t, smovie[8:]))
+	if err != nil || !ss.names["ClassicMusicOption"] || !ss.names["AudioCheckBox"] ||
+		!ss.names["BodyLabel"] || !ss.ids[2000] || !ss.depths[2000] {
+		t.Errorf("the patched sound movie: %v; %v", err, ss.names)
+	}
+	kmovie, err := a.Read(a.Entries[3])
+	if err != nil {
+		t.Fatal(err)
+	}
+	ks, err := scan(inflate(t, kmovie[8:]))
+	if err != nil || !ks.names["KeyBindSearch"] || !ks.ids[2000] || !ks.depths[2000] {
+		t.Errorf("the patched keybinding movie: %v; %v", err, ks.names)
 	}
 	again, _ := Options.Build(raw)
 	if !bytes.Equal(again, out) {
