@@ -13,9 +13,9 @@ import (
 // DRAGGRAB1 with the drag grab's piece in .dgx) and the same without the section, so both patchers write the same
 // bytes; and .dgx's layout.
 const (
-	synthSHA256      = "fd390b99f74a7b458d1a2ac13aae3d8c7615309abe8989b839c77a2b68e10f58"
-	synthDgxSHA256   = "a64b754cbf7cb14a529c4414dfe679ab4b13ccdb68450d9bf33c625f4f3f3252"
-	synthNoDgxSHA256 = "b7789ff28fc40c5e05b4277cf4f12ffae3b721bc7169dd8210b765b7654680e7"
+	synthSHA256      = "02f66c445b05145f22a3905b368a9fe4d7d388fef84b3a1712b9f02590c45637"
+	synthDgxSHA256   = "50fb7828214afa5189bd061ba418f0f2a8871f502e98b1b641eb4583ace6101d"
+	synthNoDgxSHA256 = "f54c67fd6205a8fef84a80ccd9f83d0bdc6cf0693824b10d01ea1f548ed32623"
 	synthOpt         = 0x80 + 4 + 20
 	dgxHeaderAt      = synthOpt + 0xE0 + 5*40
 )
@@ -29,12 +29,12 @@ func TestDgxSynthetic(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// the section's own checks without the drag grab's / pausefx's / vanqbuff's / clockfix's / wardbush's / baseskin's / attackmovecursor's / fpslimit's / chatsfx's pieces and sites
-	p, summary, err := Patch(orig, modB, Options{NoDragGrab: true, NoProfileReload: true, NoPauseFX: true, NoVanqBuff: true, NoClockFix: true, NoWardBush: true, NoBaseSkin: true, NoAttackMoveCursor: true, NoFPSLimit: true, NoChatSfx: true})
+	// the section's own checks without the drag grab's / pausefx's / vanqbuff's / clockfix's / wardbush's / baseskin's / attackmovecursor's / fpslimit's / chatsfx's / winrestore's / spectimers's / shopkeep's pieces and sites
+	p, summary, err := Patch(orig, modB, Options{NoDragGrab: true, NoProfileReload: true, NoPauseFX: true, NoVanqBuff: true, NoClockFix: true, NoWardBush: true, NoBaseSkin: true, NoAttackMoveCursor: true, NoFPSLimit: true, NoChatSfx: true, NoWinRestore: true, NoSpecTimers: true, NoShopKeep: true})
 	if err != nil {
 		t.Fatal(err)
 	}
-	nodgx, noSummary, err := Patch(orig, modB, Options{NoDgx: true, NoProfileReload: true, NoPauseFX: true, NoVanqBuff: true, NoClockFix: true, NoWardBush: true, NoBaseSkin: true, NoAttackMoveCursor: true, NoFPSLimit: true, NoChatSfx: true})
+	nodgx, noSummary, err := Patch(orig, modB, Options{NoDgx: true, NoProfileReload: true, NoPauseFX: true, NoVanqBuff: true, NoClockFix: true, NoWardBush: true, NoBaseSkin: true, NoAttackMoveCursor: true, NoFPSLimit: true, NoChatSfx: true, NoWinRestore: true, NoSpecTimers: true, NoShopKeep: true})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -96,14 +96,14 @@ func TestDgxSynthetic(t *testing.T) {
 			t.Errorf("describe dgx %q, want unknown", d["dgx"])
 		}
 	}
-	if n := len(DescriptionKeys); DescriptionKeys[n-11] != "dgx" || DescriptionKeys[n-10] != "draggrab" ||
-		DescriptionKeys[n-9] != "profilereload" || DescriptionKeys[n-8] != "pausefx" || DescriptionKeys[n-7] != "vanqbuff" || DescriptionKeys[n-6] != "clockfix" || DescriptionKeys[n-5] != "wardbush" || DescriptionKeys[n-4] != "baseskin" || DescriptionKeys[n-3] != "attackmovecursor" || DescriptionKeys[n-2] != "fpslimit" || DescriptionKeys[n-1] != "chatsfx" {
-		t.Error("dgx..chatsfx are not the last keys")
+	if n := len(DescriptionKeys); DescriptionKeys[n-14] != "dgx" || DescriptionKeys[n-13] != "draggrab" ||
+		DescriptionKeys[n-12] != "profilereload" || DescriptionKeys[n-11] != "pausefx" || DescriptionKeys[n-10] != "vanqbuff" || DescriptionKeys[n-9] != "clockfix" || DescriptionKeys[n-8] != "wardbush" || DescriptionKeys[n-7] != "baseskin" || DescriptionKeys[n-6] != "attackmovecursor" || DescriptionKeys[n-5] != "fpslimit" || DescriptionKeys[n-4] != "chatsfx" || DescriptionKeys[n-3] != "winrestore" || DescriptionKeys[n-2] != "spectimers" || DescriptionKeys[n-1] != "shopkeep" {
+		t.Error("dgx..shopkeep are not the last keys")
 	}
 }
 
 func TestDgxLayout(t *testing.T) {
-	want := []dgxPiece{{"header", 0x000, 0x010}, {"draggrab", 0x010, 0x3F0}, {"options", 0x400, 0x100}, {"pausefx", 0x500, 0x100}, {"vanqbuff", 0x600, 0x100}, {"clockfix", 0x700, 0x100}, {"wardbush", 0x800, 0x100}, {"attackmovecursor", 0x900, 0x200}, {"fpslimit", 0xB00, 0x400}, {"chatsfx", 0xF00, 0x100}} // DGX_LAYOUT
+	want := []dgxPiece{{"header", 0x000, 0x010}, {"draggrab", 0x010, 0x3F0}, {"options", 0x400, 0x100}, {"pausefx", 0x500, 0x100}, {"vanqbuff", 0x600, 0x100}, {"clockfix", 0x700, 0x100}, {"wardbush", 0x800, 0x100}, {"attackmovecursor", 0x900, 0x200}, {"fpslimit", 0xB00, 0x400}, {"chatsfx", 0xF00, 0x030}, {"spectimers", 0xF30, 0x050}, {"winrestore", 0xF80, 0x020}, {"shopkeep", 0xFA0, 0x060}} // DGX_LAYOUT
 	if len(dgxLayout) != len(want) {
 		t.Fatalf("layout %v", dgxLayout)
 	}
@@ -183,7 +183,7 @@ func TestDgxPatchFileUpgrade(t *testing.T) {
 		t.Fatal("write")
 	}
 	fo := FileOptions{BaseSHA256: sha256Hex(orig)}
-	if why, err := State(exe, modA, fo, nil); err != nil || why != "dgx as-shipped (want on); draggrab as-shipped (want on); pausefx as-shipped (want on); vanqbuff as-shipped (want on); clockfix as-shipped (want on); wardbush as-shipped (want on); attackmovecursor as-shipped (want on); fpslimit as-shipped (want on); chatsfx as-shipped (want on)" {
+	if why, err := State(exe, modA, fo, nil); err != nil || why != "dgx as-shipped (want on); draggrab as-shipped (want on); pausefx as-shipped (want on); vanqbuff as-shipped (want on); clockfix as-shipped (want on); wardbush as-shipped (want on); attackmovecursor as-shipped (want on); fpslimit as-shipped (want on); chatsfx as-shipped (want on); winrestore as-shipped (want on); spectimers as-shipped (want on); shopkeep as-shipped (want on)" {
 		t.Errorf("state of an older patch: %q %v", why, err)
 	}
 	if why, err := State(exe, modA, fo, HostKeys); err != nil || why != "" {

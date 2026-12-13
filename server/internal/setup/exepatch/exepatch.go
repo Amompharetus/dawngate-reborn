@@ -389,6 +389,12 @@ type Options struct {
 	NoFPSLimit bool
 	// NoChatSfx leaves out suppressing native Play_UI_chat SFX on internal ~D team-chat protocol messages
 	NoChatSfx bool
+	// NoWinRestore leaves out the lobby window-restore fix when exiting fullscreen/borderless
+	NoWinRestore bool
+	// NoSpecTimers leaves out the Spectator fallback in Global.GetAbilityDescription for Parasite & camp timers
+	NoSpecTimers bool
+	// NoShopKeep leaves out the ItemShopUI_Update fix that prevents brief unselect on item purchase
+	NoShopKeep bool
 }
 
 // Error is a refusal: the exe isn't the expected build, or the options don't fit the profile (patch_client.py's
@@ -1062,6 +1068,66 @@ func Patch(orig, modulus []byte, o Options) ([]byte, string, error) {
 		}
 		summary += fmt.Sprintf("; suppress Play_UI_chat SFX on internal ~D team-chat sync/ping messages (cave at 0x%08x)", csVA)
 	}
+	// --- ensure lobby window restores cleanly when exiting fullscreen/borderless
+	wrSites := winRestoreSites()
+	for _, s := range wrSites {
+		if err := expect(s.va, s.orig, "the SetFullscreen(false) window-restore hook site"); err != nil {
+			return nil, "", err
+		}
+	}
+	if !o.NoDgx && !o.NoWinRestore {
+		if img.dllChars&0x40 != 0 || img.characteristics&0x1 == 0 {
+			return nil, "", errorf("exe is relocatable (ASLR or relocations); absolute addresses in the cave would break")
+		}
+		wrVA, err := dgxPlace(data, "winrestore", winRestoreCode())
+		if err != nil {
+			return nil, "", err
+		}
+		for _, s := range wrSites {
+			write(s.va, s.new)
+		}
+		summary += fmt.Sprintf("; lobby window-restore fix on SetFullscreen(false) (cave at 0x%08x)", wrVA)
+	}
+	// --- spectator fallback in Global.GetAbilityDescription for Parasite & jungle camp timers
+	stSites := specTimersSites()
+	for _, s := range stSites {
+		if err := expect(s.va, s.orig, "the Global.GetAbilityDescription spectator fallback hook site"); err != nil {
+			return nil, "", err
+		}
+	}
+	if !o.NoDgx && !o.NoSpecTimers {
+		if img.dllChars&0x40 != 0 || img.characteristics&0x1 == 0 {
+			return nil, "", errorf("exe is relocatable (ASLR or relocations); absolute addresses in the cave would break")
+		}
+		stVA, err := dgxPlace(data, "spectimers", specTimersCode())
+		if err != nil {
+			return nil, "", err
+		}
+		for _, s := range stSites {
+			write(s.va, s.new)
+		}
+		summary += fmt.Sprintf("; spectator Parasite & camp timer fallback in GetAbilityDescription (cave at 0x%08x)", stVA)
+	}
+	// --- keep item selected across purchase in ItemShopUI_Update until ShopRefund reselects
+	skSites := shopKeepSites()
+	for _, s := range skSites {
+		if err := expect(s.va, s.orig, "the ItemShopUI_Update purchase-selection hook site"); err != nil {
+			return nil, "", err
+		}
+	}
+	if !o.NoDgx && !o.NoShopKeep {
+		if img.dllChars&0x40 != 0 || img.characteristics&0x1 == 0 {
+			return nil, "", errorf("exe is relocatable (ASLR or relocations); absolute addresses in the cave would break")
+		}
+		skVA, err := dgxPlace(data, "shopkeep", shopKeepCode())
+		if err != nil {
+			return nil, "", err
+		}
+		for _, s := range skSites {
+			write(s.va, s.new)
+		}
+		summary += fmt.Sprintf("; keep shop selection across purchase in ItemShopUI_Update (cave at 0x%08x)", skVA)
+	}
 	return data, summary, nil
 }
 
@@ -1071,7 +1137,7 @@ func Patch(orig, modulus []byte, o Options) ([]byte, string, error) {
 type Description map[string]string
 
 // DescriptionKeys are Description's keys in patch_client.py --show's order.
-var DescriptionKeys = []string{"redirector", "bind", "appdata", "documents", "raknet_loopback", "ca_sha256", "ca_flag", "laa", "preload", "maptable", "rating", "heaplocks", "numfmt", "averages", "fade", "dgx", "draggrab", "profilereload", "pausefx", "vanqbuff", "clockfix", "wardbush", "baseskin", "attackmovecursor", "fpslimit", "chatsfx"}
+var DescriptionKeys = []string{"redirector", "bind", "appdata", "documents", "raknet_loopback", "ca_sha256", "ca_flag", "laa", "preload", "maptable", "rating", "heaplocks", "numfmt", "averages", "fade", "dgx", "draggrab", "profilereload", "pausefx", "vanqbuff", "clockfix", "wardbush", "baseskin", "attackmovecursor", "fpslimit", "chatsfx", "winrestore", "spectimers", "shopkeep"}
 
 // HostKeys are what a match host's copy must carry (setup_all.py's HOST_KEYS): its sockets are the harness's.
 var HostKeys = []string{"redirector", "appdata", "documents"}
@@ -1238,6 +1304,9 @@ func Describe(data []byte) (Description, error) {
 	out["attackmovecursor"] = describeAttackMoveCursor(img, out["dgx"])
 	out["fpslimit"] = describeFPSLimit(img, out["dgx"])
 	out["chatsfx"] = describeChatSfx(img, out["dgx"])
+	out["winrestore"] = describeWinRestore(img, out["dgx"])
+	out["spectimers"] = describeSpecTimers(img, out["dgx"])
+	out["shopkeep"] = describeShopKeep(img, out["dgx"])
 	return out, nil
 }
 

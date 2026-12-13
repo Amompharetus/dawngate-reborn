@@ -345,8 +345,11 @@ local function installDynamicMusic()
     lastProtoStop = -100.0,
     assets = {},
     hooked = {},
+    bindings = nil,
+    installTries = 0,
   }
   local st = M.music
+  st.installTries = (st.installTries or 0) + 1
 
   local STATE_DEFS = {
     [0] = 'Music_State_Losing.ClientFeedbackDef',
@@ -412,6 +415,62 @@ local function installDynamicMusic()
     return 2
   end
 
+  local function discoverBindings()
+    if type(st.bindings) == 'table' and #st.bindings > 0 then
+      return st.bindings
+    end
+    if not (nObjectManager and nObjectManager.GetObjectIdByIndex and nGameObject and nGameObject.GetAssetName and nGameObject.GetTeam) then
+      return nil
+    end
+    local list, seen = {}, {}
+    for i = 0, 1023 do
+      local id = nObjectManager.GetObjectIdByIndex(i)
+      if id == nil or id == kObjIDNone then break end
+      local k = tostring(id)
+      if not seen[k] then
+        seen[k] = true
+        local okN, aname = pcall(nGameObject.GetAssetName, id)
+        if okN and type(aname) == 'string' and string.find(aname, '^Binding_') then
+          local okT, tm = pcall(nGameObject.GetTeam, id)
+          if okT and (tm == 1 or tm == 2) then
+            list[#list + 1] = { id = id, team = tm }
+          end
+        end
+      end
+    end
+    if #list > 0 then
+      st.bindings = list
+    end
+    return st.bindings
+  end
+
+  local function countBindings()
+    local list = discoverBindings()
+    if type(list) == 'table' and #list > 0 then
+      local c1, c2 = 0, 0
+      for _, b in ipairs(list) do
+        local alive = (not nGameObject.Exists or nGameObject.Exists(b.id))
+          and nGameObject.IsAlive and (nGameObject.IsAlive(b.id) == true)
+        if alive then
+          if b.team == 1 then c1 = c1 + 1
+          elseif b.team == 2 then c2 = c2 + 1 end
+        end
+      end
+      return c1, c2
+    end
+    if nBattlegrounds and nBattlegrounds.GetNumTowers and type(nLaneID) == 'table'
+       and nLaneID.Top ~= nil and nLaneID.Bottom ~= nil then
+      local ok1, a1 = pcall(nBattlegrounds.GetNumTowers, 1, nLaneID.Top)
+      local ok2, b1 = pcall(nBattlegrounds.GetNumTowers, 1, nLaneID.Bottom)
+      local ok3, a2 = pcall(nBattlegrounds.GetNumTowers, 2, nLaneID.Top)
+      local ok4, b2 = pcall(nBattlegrounds.GetNumTowers, 2, nLaneID.Bottom)
+      local t1 = ((ok1 and type(a1) == 'number') and a1 or 0) + ((ok2 and type(b1) == 'number') and b1 or 0)
+      local t2 = ((ok3 and type(a2) == 'number') and a2 or 0) + ((ok4 and type(b2) == 'number') and b2 or 0)
+      return t1, t2
+    end
+    return 0, 0
+  end
+
   local function stepMusic()
     if not (nGameSimulator and nGameSimulator.GetMatchTime and nClientFeedback and nPlayer and nGameObject) then return end
     local t = nGameSimulator.GetMatchTime()
@@ -460,8 +519,7 @@ local function installDynamicMusic()
     end
 
     -- Team performance / match momentum (evaluated first so intensity switches respect the transition lockout)
-    local t1 = (nBattlegrounds and nBattlegrounds.GetNumTowers and nBattlegrounds.GetNumTowers(1)) or 0
-    local t2 = (nBattlegrounds and nBattlegrounds.GetNumTowers and nBattlegrounds.GetNumTowers(2)) or 0
+    local t1, t2 = countBindings()
     local m1 = (nBattlegrounds and nBattlegrounds.GetMinesForTeam and nBattlegrounds.GetMinesForTeam(1)) or nil
     local m2 = (nBattlegrounds and nBattlegrounds.GetMinesForTeam and nBattlegrounds.GetMinesForTeam(2)) or nil
     local w1 = type(m1) == 'table' and #m1 or 0
@@ -508,11 +566,21 @@ local function installDynamicMusic()
       elseif nxt < cur - 1 then nxt = cur - 1 end
       if nxt ~= cur and (t - st.teamLastChange[team] >= 20.0) then
         local a = getAsset(STATE_DEFS[nxt])
-        if a ~= nil and nClientFeedback.SendEventToPlayersOnTeam then
-          if aStopProto ~= nil then
-            pcall(nClientFeedback.SendEventToPlayersOnTeam, team, aStopProto, none, none)
+        if a ~= nil and nClientFeedback.SendEventToPlayer and type(objs) == 'table' then
+          -- Send per-player instead of SendEventToPlayersOnTeam because Dawngate.exe
+          -- hardcodes includeSpectators=true for SendEventToPlayersOnTeam, which leaked
+          -- both teams' momentum states to spectators. Spectators stay on Neutral/Low.
+          for _, obj in ipairs(objs) do
+            if obj ~= nil and obj ~= none then
+              local isBot = nPlayer.IsBot and (nPlayer.IsBot(obj) == true)
+              if not isBot and nGameObject.GetTeam and nGameObject.GetTeam(obj) == team then
+                if aStopProto ~= nil then
+                  pcall(nClientFeedback.SendEventToPlayer, obj, aStopProto, none, none)
+                end
+                pcall(nClientFeedback.SendEventToPlayer, obj, a, none, none)
+              end
+            end
           end
-          pcall(nClientFeedback.SendEventToPlayersOnTeam, team, a, none, none)
           st.teamState[team] = nxt
           st.teamLastChange[team] = t
         end
@@ -599,6 +667,17 @@ local function installDynamicMusic()
     if st.hooked[name] then hookedCount = hookedCount + 1 end
   end
 
+  local W = global('modifier_Item_Vanquish_Watcher')
+  if type(W) == 'table' and type(W.SyncParasiteTimer) == 'function' and not st.hooked.VanquishWatcher then
+    local origSync = W.SyncParasiteTimer
+    W.SyncParasiteTimer = function(...)
+      M.DynamicMusicTick()
+      return origSync(...)
+    end
+    st.hooked.VanquishWatcher = true
+  end
+  if st.hooked.VanquishWatcher then hookedCount = hookedCount + 1 end
+
   local B = global('dgsim_bots')
   if type(B) == 'table' and type(B.MissionTick) == 'function' and not st.hooked.MissionTick then
     local origMT = B.MissionTick
@@ -610,7 +689,13 @@ local function installDynamicMusic()
   end
   if st.hooked.MissionTick then hookedCount = hookedCount + 1 end
 
-  return hookedCount > 0 and ('applied (' .. hookedCount .. ' hooks)') or 'waiting'
+  if st.hooked.VanquishWatcher then
+    return 'applied (' .. hookedCount .. ' hooks, watcher)'
+  end
+  if hookedCount > 0 and st.installTries >= 5 then
+    return 'applied (' .. hookedCount .. ' hooks)'
+  end
+  return 'waiting'
 end
 
 local function fixRenzoQ()
@@ -660,6 +745,43 @@ local function fixRenzoQ()
   return 'applied'
 end
 
+-- Fix Kindra (ShadowAssassin) R persistent dash effect leak:
+-- When R1 or R2 is interrupted mid-dash, OnInterrupt returns reactivationWindow without destroying
+-- self.chargeEffectRemoval (persistent shadow_assassin_R_dash_effect), and SlashTarget_Activate
+-- on the next cast overwrote self.chargeEffectRemoval without destroying the previous handle.
+-- That orphaned persistent effect then replayed Kindra's ult SFX + VFX every time she emerged
+-- from fog of war for the rest of the match.
+local function fixKindraR()
+  local r = global('ability_ShadowAssassin_R_Multislash')
+  local actFn = global('ability_ShadowAssassin_R_Multislash_SlashTarget_Activate')
+  if type(r) ~= 'table' or type(nAbilityFns) ~= 'table' or type(actFn) ~= 'function' then
+    return 'waiting'
+  end
+  local cleanupCharge = function(self)
+    if self == nil then return end
+    if self.charge ~= nil and nCharge and nCharge.ChargeCleanup then
+      pcall(nCharge.ChargeCleanup, self.myObjectID, self.charge)
+      self.charge = nil
+    end
+    if self.chargeEffectRemoval ~= nil and nEffect and nEffect.DestroyEffect then
+      pcall(nEffect.DestroyEffect, self.myObjectID, false, self.chargeEffectRemoval)
+      self.chargeEffectRemoval = nil
+    end
+  end
+  _G['ability_ShadowAssassin_R_Multislash_SlashTarget_Activate'] = function(self, tbl)
+    cleanupCharge(self)
+    return actFn(self, tbl)
+  end
+  if nAbilityFns.OnInterrupt and type(r[nAbilityFns.OnInterrupt]) == 'function' then
+    local origInt = r[nAbilityFns.OnInterrupt]
+    r[nAbilityFns.OnInterrupt] = function(self)
+      cleanupCharge(self)
+      return origInt(self)
+    end
+  end
+  return 'applied'
+end
+
 local function applyReborn(parts)
   local pending = 0
   if not M.done.weaverW then
@@ -675,6 +797,11 @@ local function applyReborn(parts)
   end
   if M.done.renzoQ == 'waiting' then pending = pending + 1 end
   parts[#parts + 1] = 'ability_Sculptor_Q_EarthStrike dead-target guard: ' .. (M.done.renzoQ or 'waiting')
+  if not M.done.kindraR or M.done.kindraR == 'waiting' then
+    M.done.kindraR = fixKindraR()
+  end
+  if M.done.kindraR == 'waiting' then pending = pending + 1 end
+  parts[#parts + 1] = 'ability_ShadowAssassin_R_Multislash chargeEffect cleanup: ' .. (M.done.kindraR or 'waiting')
   if not M.done.creationShield or M.done.creationShield == 'waiting' then
     M.done.creationShield = fixCreationShield()
   end

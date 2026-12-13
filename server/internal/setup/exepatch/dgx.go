@@ -42,7 +42,10 @@ var dgxLayout = []dgxPiece{
 	{"wardbush", 0x800, 0x100},         // turn ward placement circle green when hovering over grass/brush
 	{"attackmovecursor", 0x900, 0x200}, // Attack Move on Cursor (OptionAttackMoveCursor)
 	{"fpslimit", 0xB00, 0x400},         // in-game Frame rate limit & HUD Scale options (OptionFrameRateLimit, OptionHudScale)
-	{"chatsfx", 0xF00, 0x100},          // suppress native Play_UI_chat SFX for internal ~D team-chat protocol messages
+	{"chatsfx", 0xF00, 0x030},          // suppress native Play_UI_chat SFX for internal ~D team-chat protocol messages
+	{"spectimers", 0xF30, 0x050},       // spectator fallback in Global.GetAbilityDescription for Parasite & camp timers
+	{"winrestore", 0xF80, 0x020},       // strip WS_MAXIMIZE & force SW_SHOWNORMAL when exiting fullscreen back to lobby
+	{"shopkeep", 0xFA0, 0x060},         // keep item selected across purchase in ItemShopUI_Update until ShopRefund reselects
 }
 
 // dgxPieceAt returns a piece's VA and room.

@@ -149,21 +149,21 @@ func registerUserSessions(s *Server) {
 			return nil
 		}
 		online := r.Server.personaOnline(p.ID)
+		presence := r.Server.presenceOf(p.ID)
 		r.Server.Log.Logf("blaze", "   lookupUser id %d name %q: persona %d %q (%s)", id, name, p.ID, p.Name,
 			map[bool]string{true: "online", false: "offline"}[online])
-		return UserDataReply(acct, p, online, r.Server.ShownValue(acct))
+		return UserDataReply(acct, p, online, presence, r.Server.ShownValue(acct))
 	})
 }
 
 // UserDataReply is lookupUser's reply, Blaze::UserData (table 0x012F20C0): EDAT = the user's extended data
-// (UserSessionExtendedData 0x012F1F70, as ExtendedDataUpdateNotification's DATA with the stored user info
-// attribute and wins), FLGS = UserDataFlagOnline while the persona has a connection, USER =
-// UserIdentification (0x012F1C70) {AID the account id, ALOC, ID the persona id = BlazeId, NAME}; EXBB, EXID and
-// ORIG keep their defaults, as in UserAuthenticated (a PC account has no first-party id).
-func UserDataReply(acct store.Account, p store.Persona, online bool, shown int64) []byte {
+// (UserSessionExtendedData 0x012F1F70, including CMAP[PresenceAttribute] so lookupUser never wipes a known
+// user's cached presence), FLGS = UserStatusKnown | UserStatusOnline while online (UserStatusKnown when
+// offline), USER = UserIdentification (0x012F1C70) {AID, ALOC, ID, NAME}.
+func UserDataReply(acct store.Account, p store.Persona, online bool, presence, shown int64) []byte {
 	w := tdf.NewWriter()
-	w.Struct("EDAT", extendedData(acct.UserInfo, progress.Wins(acct.Stats[progress.PlayerStats]), RatingValue(acct), shown, nil))
-	w.Int("FLGS", b2i(online)*UserDataFlagOnline)
+	w.Struct("EDAT", extendedData(acct.UserInfo, progress.Wins(acct.Stats[progress.PlayerStats]), RatingValue(acct), shown, &presence))
+	w.Int("FLGS", UserStatusKnown|b2i(online)*UserStatusOnline)
 	w.Struct("USER", userIdentification(acct, p))
 	return w.Bytes()
 }

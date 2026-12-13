@@ -71,6 +71,43 @@ func (s *Server) connsOf(id int64) []*Conn {
 	return slices.Clone(m.online[id])
 }
 
+// onlineConnsExcept returns every logged-in connection except those belonging to persona excludeID.
+func (s *Server) onlineConnsExcept(excludeID int64) []*Conn {
+	m := &s.msgs
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	var out []*Conn
+	for pid, cs := range m.online {
+		if pid == excludeID {
+			continue
+		}
+		for _, c := range cs {
+			if !slices.Contains(out, c) {
+				out = append(out, c)
+			}
+		}
+	}
+	return out
+}
+
+// presenceNotes returns UserUpdated and UserSessionExtendedDataUpdate for persona id in the order
+// required by the client's PresenceMgr (0x00AA9C40 / 0x00AA9A90):
+//   - online: UserUpdated(FLGS=3) first, then UserSessionExtendedDataUpdate(CMAP=presence)
+//   - offline: UserSessionExtendedDataUpdate(CMAP=0) first, then UserUpdated(FLGS=1).
+func (s *Server) presenceNotes(id int64) []userNote {
+	acct, p, ok := s.Store.PersonaByID(id)
+	if !ok {
+		return nil
+	}
+	online := s.personaOnline(id)
+	ext := presenceNote(acct, p, s.presenceOf(id), s.ShownValue(acct))
+	upd := statusNote(id, online)
+	if online {
+		return []userNote{upd, ext}
+	}
+	return []userNote{ext, upd}
+}
+
 // hasMessage reports whether persona owner's inbox holds a message of type typ from persona from (B13b: a pending
 // friend request).
 func (m *messaging) hasMessage(owner, from, typ int64) bool {
@@ -195,18 +232,24 @@ type userNote struct {
 // After a game every client that was told about a player gets the player's new data (refreshKnownUser).
 
 // userDataNotes returns what tells c's client about persona id with its current extended data (presence, wins):
-// UserAdded and UserUpdated when c wasn't told about it yet (marking it told), else UserSessionExtendedDataUpdate.
+// UserAdded and UserUpdated when c wasn't told about it yet (marking it told), else UserUpdated +
+// UserSessionExtendedDataUpdate in PresenceMgr order so a stale offline FLGS=1 is always cleared.
 func (s *Server) userDataNotes(c *Conn, id int64) []userNote {
 	acct, p, ok := s.Store.PersonaByID(id)
 	if !ok {
 		return nil
 	}
+	online := s.personaOnline(id)
 	presence := s.presenceOf(id)
+	shown := s.ShownValue(acct)
 	if c.firstSight(id) {
-		return []userNote{{NotifyUserAdded, "UserAdded", UserAddedNotification(acct, p, presence, s.ShownValue(acct))},
-			statusNote(id, s.personaOnline(id))}
+		return []userNote{{NotifyUserAdded, "UserAdded", UserAddedNotification(acct, p, presence, shown)},
+			statusNote(id, online)}
 	}
-	return []userNote{presenceNote(acct, p, presence, s.ShownValue(acct))}
+	if online {
+		return []userNote{statusNote(id, true), presenceNote(acct, p, presence, shown)}
+	}
+	return []userNote{presenceNote(acct, p, 0, shown), statusNote(id, false)}
 }
 
 // knows reports whether c's client was told about user id (UserAdded) since its login.
@@ -216,23 +259,25 @@ func (c *Conn) knows(id int64) bool {
 	return c.known[id]
 }
 
-// refreshKnownUser sends persona id's current extended data (UserSessionExtendedDataUpdate with its presence and
-// wins) to every logged-in connection whose client was told about it (B14: after a game changed its wins, so a party
-// member's lobby card shows them).
+// refreshKnownUser sends persona id's current status and extended data (UserUpdated +
+// UserSessionExtendedDataUpdate with its presence and wins) to every other logged-in connection
+// whose client was told about it (B14: after a game changed its wins, so a party member's lobby
+// card shows them and its presence is never left stale or offline).
 func (s *Server) refreshKnownUser(id int64) {
-	var note []byte
-	for _, c := range s.onlineConns() {
+	var notes []userNote
+	for _, c := range s.onlineConnsExcept(id) {
 		if !c.knows(id) {
 			continue
 		}
-		if note == nil {
-			acct, p, ok := s.Store.PersonaByID(id)
-			if !ok {
+		if notes == nil {
+			notes = s.presenceNotes(id)
+			if len(notes) == 0 {
 				return
 			}
-			note = PresenceNotification(acct, p, s.presenceOf(id), s.ShownValue(acct))
 		}
-		c.Push(s, ComponentUserSessions, NotifyUserSessionExtendedDataUpdate, "UserSessionExtendedDataUpdate", note)
+		for _, n := range notes {
+			c.Push(s, ComponentUserSessions, n.id, n.name, n.payload)
+		}
 	}
 }
 
@@ -244,7 +289,8 @@ func statusNote(id int64, online bool) userNote {
 	return userNote{NotifyUserUpdated, "UserUpdated", UserUpdatedNotification(id, online)}
 }
 
-// tellFriends sends every online friend and chatroom co-member of persona p what changed about it
+// tellFriends sends every online observer of persona p (friends, chatroom co-members, and any
+// other logged-in connection whose client already knows p via UserAdded) what changed about p
 // (notes, built once from p's account), unless that client doesn't know p yet, which then gets
 // UserAdded and UserUpdated (with the new state) instead.
 func (s *Server) tellFriends(p store.Persona, notes func(acct store.Account) []userNote) {
@@ -252,48 +298,96 @@ func (s *Server) tellFriends(p store.Persona, notes func(acct store.Account) []u
 	if !ok {
 		return
 	}
-	var targets []int64
+	var conns []*Conn
+	addConn := func(c *Conn) {
+		if c == nil || slices.Contains(conns, c) {
+			return
+		}
+		conns = append(conns, c)
+	}
 	for _, f := range acct.Lists.Friends {
-		if f.ID != p.ID && !slices.Contains(targets, f.ID) {
-			targets = append(targets, f.ID)
+		if f.ID != p.ID {
+			for _, c := range s.connsOf(f.ID) {
+				addConn(c)
+			}
 		}
 	}
 	for _, id := range s.rooms.peerIDs(p.ID) {
-		if id != p.ID && !slices.Contains(targets, id) {
-			targets = append(targets, id)
+		if id != p.ID {
+			for _, c := range s.connsOf(id) {
+				addConn(c)
+			}
+		}
+	}
+	for _, c := range s.onlineConnsExcept(p.ID) {
+		if c.knows(p.ID) {
+			addConn(c)
 		}
 	}
 	var ns []userNote
-	for _, tid := range targets {
-		for _, c := range s.connsOf(tid) {
-			if s.pushUserIfNew(c, p.ID) {
-				continue
-			}
-			if ns == nil {
-				ns = notes(acct)
-			}
-			for _, n := range ns {
-				c.Push(s, ComponentUserSessions, n.id, n.name, n.payload)
-			}
+	for _, c := range conns {
+		if s.pushUserIfNew(c, p.ID) {
+			continue
+		}
+		if ns == nil {
+			ns = notes(acct)
+		}
+		for _, n := range ns {
+			c.Push(s, ComponentUserSessions, n.id, n.name, n.payload)
 		}
 	}
 }
 
+// clearGamePresence clears any high-word game/spectating presence bits for an online persona
+// (preserving its low-word user status such as Available/Away/Busy) and broadcasts the refreshed
+// online presence to all observers whenever the high word was non-zero.
+func (s *Server) clearGamePresence(id int64) {
+	if !s.personaOnline(id) {
+		return
+	}
+	s.presence.mu.Lock()
+	v := s.presence.value[id]
+	if (v >> 16) == 0 {
+		s.presence.mu.Unlock()
+		return
+	}
+	user := v & 0xFFFF
+	if user == 0 {
+		user = 1
+	}
+	if s.presence.value == nil {
+		s.presence.value = map[int64]int64{}
+	}
+	s.presence.value[id] = user
+	s.presence.mu.Unlock()
+	_, p, ok := s.Store.PersonaByID(id)
+	if !ok {
+		return
+	}
+	s.tellFriends(p, func(acct store.Account) []userNote {
+		return []userNote{statusNote(p.ID, true), presenceNote(acct, p, s.presenceOf(p.ID), s.ShownValue(acct))}
+	})
+}
+
 // presenceChanged keeps the presence the requester's client set (updateExtendedDataAttribute PresenceAttribute)
-// and passes it on to its online friends after the reply.
+// and passes it on to every online observer after the reply, always pairing UserUpdated(FLGS=3) before
+// UserSessionExtendedDataUpdate so recipients with stale FLGS=1 recover cleanly.
 func (s *Server) presenceChanged(r *Request, v int64) {
 	p := r.Conn.Session.Persona
 	s.setPresence(p.ID, v)
 	s.Log.Logf("blaze", "   presence of %d %q: %#x", p.ID, p.Name, v)
 	r.After(func() {
 		s.tellFriends(p, func(acct store.Account) []userNote {
-			return []userNote{presenceNote(acct, p, s.presenceOf(p.ID), s.ShownValue(acct))}
+			if s.personaOnline(p.ID) {
+				return []userNote{statusNote(p.ID, true), presenceNote(acct, p, s.presenceOf(p.ID), s.ShownValue(acct))}
+			}
+			return []userNote{presenceNote(acct, p, 0, s.ShownValue(acct)), statusNote(p.ID, false)}
 		})
 	})
 }
 
-// friendsLogin runs at loginPersona: the connection's client knows no other user yet; after the reply the
-// persona's online friends hear it is online, and when its last session ends that it is offline (presence 0
+// friendsLogin runs at loginPersona: the connection's client knows no other user yet; after the reply
+// every online observer hears it is online, and when its last session ends that it is offline (presence 0
 // first, which the chat's presence listener sees as offline, then the status).
 func (s *Server) friendsLogin(r *Request, p store.Persona) {
 	c := r.Conn
@@ -305,6 +399,7 @@ func (s *Server) friendsLogin(r *Request, p store.Persona) {
 	if again {
 		return
 	}
+	s.setPresence(p.ID, 1) // clear any stale in-game presence from a dead/reconnecting session
 	r.After(func() {
 		s.tellFriends(p, func(acct store.Account) []userNote {
 			return []userNote{statusNote(p.ID, true), presenceNote(acct, p, s.presenceOf(p.ID), s.ShownValue(acct))}

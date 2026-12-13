@@ -19,6 +19,8 @@ const (
 	pauseSetPausedFX   = 0x0055FEA0 // Graphics_SetPausedFX(bool paused) __cdecl
 	pauseGraphicsPtr   = 0x0159A038 // GameGraphics*
 	pauseClockPtr      = 0x01BCC5E0 // timer global read by SetPausedFX when paused != 0
+	pauseGetSim        = 0x008EF090 // GetGameSimulator() __cdecl
+	pauseSimIsPaused   = 0x008EF070 // GameSimulator_IsPaused(void* sim) __cdecl (authoritative kGmsPauseMsgs flag)
 
 	pauseAfkSite       = 0x0066C72A // mov ecx, dword ptr [eax+0x6128] (6 bytes) inside in-game AFK check
 	pauseAfkResume     = 0x0066C730 // next instruction after pauseAfkSite
@@ -27,7 +29,7 @@ const (
 	pauseIsSimPaused   = 0x008F9B80 // IsPaused(void* sim) __cdecl
 	pauseResetAFK      = 0x0066C1D0 // ResetAFKTimers() __cdecl
 
-	pauseAfkOffset = 0x40 // offset of the AFK hook cave inside .dgx's pausefx piece
+	pauseAfkOffset = 0x60 // offset of the AFK hook cave inside .dgx's pausefx piece
 )
 
 var (
@@ -63,7 +65,25 @@ func pauseFXCode() []byte {
 	emit("74")
 	j2 := len(c)
 	c = append(c, 0)
-	emit("0fb6442408")         // movzx eax, byte ptr [esp+8]
+	emit("0fb6442408") // movzx eax, byte ptr [esp+8] ; requested paused
+	emit("85c0")       // test eax, eax
+	emit("75")         // jne apply_fx (pausing -> always turn FX on)
+	jApply := len(c)
+	c = append(c, 0)
+	// Unpausing: if authoritative server match pause (kGmsPauseMsgs) is still active (e.g. SpectatorState
+	// speed keys 1..8 calling SetPaused(0)), keep SetPausedFX(1) active so spectator matches in-game pause.
+	to("e8", pauseGetSim) // call GetGameSimulator()
+	emit("85c0")          // test eax, eax
+	emit("74")            // jz apply_fx (eax=0)
+	jNoSim := len(c)
+	c = append(c, 0)
+	emit("50")                 // push eax
+	to("e8", pauseSimIsPaused) // call GameSimulator_IsPaused(sim) -> al
+	emit("83c404")             // add esp, 4
+	emit("0fb6c0")             // movzx eax, al
+	applyOff := len(c)
+	c[jApply] = byte(applyOff - (jApply + 1))
+	c[jNoSim] = byte(applyOff - (jNoSim + 1))
 	emit("50")                 // push eax
 	to("e8", pauseSetPausedFX) // call SetPausedFX
 	emit("83c404")             // add esp, 4

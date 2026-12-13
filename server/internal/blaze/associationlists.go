@@ -439,20 +439,20 @@ func registerAssociationLists(s *Server) {
 				r.introduce(m.ID)
 			}
 		}
-		var onlineFriends []int64
+		var onlineMembers []int64
 		for _, l := range lists {
-			if l.Info.Type == ListTypeFriends {
+			if l.Info.Type == ListTypeFriends || l.Info.Type == ListTypeRecentPlayers {
 				for _, m := range l.Members {
-					if r.Server.personaOnline(m.ID) {
-						onlineFriends = append(onlineFriends, m.ID)
+					if r.Server.personaOnline(m.ID) && !slices.Contains(onlineMembers, m.ID) {
+						onlineMembers = append(onlineMembers, m.ID)
 					}
 				}
 			}
 		}
-		if len(onlineFriends) > 0 {
+		if len(onlineMembers) > 0 {
 			conn := r.Conn
 			r.After(func() {
-				for _, id := range onlineFriends {
+				for _, id := range onlineMembers {
 					r.Server.pushUserPresence(conn, id)
 				}
 			})

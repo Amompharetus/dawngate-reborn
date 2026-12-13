@@ -160,7 +160,9 @@ func (s *Server) applyGame(userID int64, g progress.Game, stats map[string]int64
 		res.Shaper, _ = s.Content.ShaperOf(res.Noun)
 		res.NotInProfile = !inProfile
 		if inProfile {
-			a.Stats[progress.PlayerStats] = progress.ApplyPlayerStats(a.Stats[progress.PlayerStats], g.Won, stats)
+			// Only Custom & PvP wins count toward the main-menu cup icon (PlayerStats WINS);
+			// Practice games still grant rewards, XP, and stats without incrementing WINS.
+			a.Stats[progress.PlayerStats] = progress.ApplyPlayerStats(a.Stats[progress.PlayerStats], g.Won && !practice, stats)
 			a.History = progress.ApplyHistory(a.History, s.Now(), res.Shaper, res.Role, g.Won, stats, g.Seconds)
 		}
 		if ranked {

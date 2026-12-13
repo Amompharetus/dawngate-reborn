@@ -134,6 +134,7 @@ func (s *Server) pruneMatchChats(game int64) {
 // the operator's kick): its match chats, then the custom lobby's part (lobbyLeft). A lost session needs no prune: the
 // playgroups' own session-end hook takes the member out (REAS 1 DISCONNECTED, as before).
 func (hg *hostedGame) removedLeft(playerID int64) {
+	hg.s.clearGamePresence(playerID)
 	hg.s.pruneMatchChats(hg.game.ID)
 	hg.lobbyLeft(playerID)
 }
@@ -192,6 +193,7 @@ func (s *Server) unhostedJoined(conn *Conn, game int64, p Player) {
 // unhostedLeft takes persona out of the unhosted game and its match chats.
 func (s *Server) unhostedLeft(game, persona int64) {
 	if s.unhosted.remove(game, persona) {
+		s.clearGamePresence(persona)
 		s.pruneMatchChats(game)
 	}
 }

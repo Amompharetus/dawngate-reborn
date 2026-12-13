@@ -352,17 +352,26 @@ function nBattlegrounds.GetClosestBaseStructure(obj)
   local team = nGameObject.GetTeam(obj)
   local enemy = enemyOf(team)
   local p = nGameObject.GetPosition(obj)
-  local best, bestD = kObjIDNone, nil
+  local bestCore, bestScore = kObjIDNone, nil
+  local hasLivingCore, guardian = false, kObjIDNone
   for _, s in ipairs(B.Scan().structures) do
-    if (s.npc == nNPCType.Nub or s.npc == nNPCType.Guardian) and standing(s.id) and nGameObject.GetTeam(s.id) == enemy
-        and nGameObject.ValidateHostileTarget(team, s.id, false) then
-      local d = dist(p, nGameObject.GetPosition(s.id))
-      if bestD == nil or d < bestD then
-        best, bestD = s.id, d
+    if standing(s.id) and nGameObject.GetTeam(s.id) == enemy then
+      if s.npc == nNPCType.Nub then
+        hasLivingCore = true
+        if nGameObject.ValidateHostileTarget(team, s.id, false) then
+          local score = dist(p, nGameObject.GetPosition(s.id)) + 40 * hpFraction(s.id)
+          if bestScore == nil or score < bestScore then
+            bestCore, bestScore = s.id, score
+          end
+        end
+      elseif s.npc == nNPCType.Guardian and nGameObject.ValidateHostileTarget(team, s.id, false) then
+        guardian = s.id
       end
     end
   end
-  return best
+  if not isNone(bestCore) then return bestCore end
+  if not hasLivingCore then return guardian end
+  return kObjIDNone
 end
 
 -- GetMinesForTeam(team [, onlyUnlocked]) -> the spirit wells `team` owns (the well object's team; D9 changes it at a
@@ -1281,6 +1290,8 @@ function B.ApplyFixups()
   if not f.kits and type(B.ApplyKitFixup) == 'function' then B.ApplyKitFixup() end
   if not f.tacticianKits and type(B.ApplyTacticianKitFixup) == 'function' then B.ApplyTacticianKitFixup() end
   if not f.nullPos then B.ApplyNullPosFixup() end
+  if type(B.ApplyBaseSiegeFixup) == 'function' then B.ApplyBaseSiegeFixup() end
+  if type(B.ApplyMovementFixup) == 'function' then B.ApplyMovementFixup() end
   return 'fix-ups: NullPos ' .. tostring(f.nullPos == true) .. ', VeryOutnumbered ' .. tostring(f.veryOutnumbered) .. ', GroupInLane ' .. tostring(f.groupInLane) ..
          ', BailOnKill ' .. tostring(f.bailOnKill == true) .. ', Parasite ' .. tostring(f.parasite == true) ..
          ', CampRadius ' .. tostring(f.campRadius == true) .. ', Composition ' .. tostring(f.composition == true) ..
@@ -1289,7 +1300,9 @@ function B.ApplyFixups()
          ', Jungle ' .. tostring(f.jungle == true) .. ', Kits ' .. tostring(f.kits == true) ..
          ', TacticianKits ' .. tostring(f.tacticianKits == true) .. ', EngageFix ' ..
          (B.engageFixWanted == false and 'off' or tostring(f.engageFix == true)) .. ', JoinFix ' ..
-         (B.joinFixWanted == false and 'off' or tostring(f.joinFix == true))
+         (B.joinFixWanted == false and 'off' or tostring(f.joinFix == true)) .. ', BaseSiege ' ..
+         tostring(f.moreHumansFix == true and f.reinforceFix == true) .. ', Movement ' ..
+         tostring(f.followFix == true and f.goBackFix == true and f.missionMoveFix == true)
 end
 
 -- ---- NULLPOS: (0, 0) is "no position" (gms/core/agents/nullpos.h) ----------------------------------------------------
@@ -1340,6 +1353,255 @@ function B.ApplyNullPosFixup()
   if type(nAgent) ~= 'table' or type(nAgent.GetTargetPosition) ~= 'function' then return end
   nAgent.GetTargetPosition = B.NullPosFollowGuard(nAgent.GetTargetPosition)
   f.nullPos = true
+end
+
+-- Base-siege condition fix-ups: allow bots to push and siege alongside 3+ human teammates, and prevent
+-- Creature/Sculptor from stalling in WaitForReinforcements outside an open enemy base.
+function B.ApplyBaseSiegeFixup()
+  local f = B.fixups
+  if not f.moreHumansFix then
+    local mh = global('condition_Bot_MoreHumanAlliesThanBots')
+    if type(mh) == 'table' then
+      mh.humansForCancel = 99
+      if type(mh[1]) == 'function' then
+        mh[1] = function() return false end
+      end
+      f.moreHumansFix = true
+    end
+  end
+  if not f.reinforceFix then
+    local rf = global('condition_Bot_CheckForReinforcements')
+    if type(rf) == 'table' and type(rf[1]) == 'function' then
+      local orig = rf[1]
+      rf[1] = function(bot, ...)
+        if orig(bot, ...) then return true end
+        if exists(bot) then
+          local team = nGameObject.GetTeam(bot)
+          local st = B.teamState and B.teamState[team]
+          if st ~= nil and (st.call == 'push' or st.baseOpen == true) then return true end
+          local enemy = enemyOf(team)
+          if nBattlegrounds.GetNumTowers(enemy, nLaneID.Top) == 0 or
+              nBattlegrounds.GetNumTowers(enemy, nLaneID.Bottom) == 0 then
+            local tgt = nBattlegrounds.GetClosestBaseStructure(bot)
+            if not isNone(tgt) and exists(tgt) and
+                dist(nGameObject.GetPosition(bot), nGameObject.GetPosition(tgt)) <= 90 then
+              return true
+            end
+          end
+        end
+        return false
+      end
+      f.reinforceFix = true
+    end
+  end
+end
+
+-- Movement reliability fix-ups: eliminate dead-stop exits and 0.5-1.5s Stop+Wait freezes in Behavior_Follow,
+-- Behavior_GoBack, and Behavior_MoveToMissionTarget when pathing is interrupted by minions, terrain, or CC.
+local function followSideStep(me, flip)
+  local pos = nGameObject.GetPosition(me)
+  if pos == nil then return nil end
+  if type(nGameObject.GetRightDirection) == 'function' and type(nLocomotion.GetClosestPosition) == 'function' then
+    local right = nGameObject.GetRightDirection(me)
+    if right ~= nil then
+      local s = flip and -3.5 or 3.5
+      local cand = vec(pos.x + right.x * s, pos.y + right.y * s, pos.z)
+      local ok, found, closest = pcall(nLocomotion.GetClosestPosition, me, cand)
+      if ok then
+        if type(found) == 'boolean' then
+          if found and closest ~= nil then return closest end
+        elseif found ~= nil then
+          return found
+        end
+      end
+    end
+  end
+  if type(nGameObject.GetPositionWithinRangeOfObject) == 'function' then
+    local ok, near = pcall(nGameObject.GetPositionWithinRangeOfObject, me, me, 2.5 + math.random() * 1.5, false)
+    if ok and near ~= nil then return near end
+  end
+  return nil
+end
+
+function B.ApplyMovementFixup()
+  local f = B.fixups
+  local tick = nBehaviorFns and nBehaviorFns.Tick or 2
+  if not f.followFix then
+    local bf = global('nBehavior_Follow')
+    if type(bf) == 'table' and type(bf[tick]) == 'function' and type(nBehaviorTree) == 'table' and
+        type(nLocomotion) == 'table' and type(nThread) == 'table' then
+      bf[tick] = function()
+        local me = nBehaviorTree.GetMyObjectID()
+        if isNone(me) or not exists(me) then return end
+        local range = 1.5
+        if type(nThreadData) == 'table' and type(nThreadData.GetFloat) == 'function' then
+          local r = tonumber(nThreadData.GetFloat(0))
+          if r ~= nil and r > 0 then range = r end
+        end
+        local side = math.random() < 0.5
+        local stuckCount = 0
+        while exists(me) and nGameObject.IsAlive(me) == true do
+          if type(nAttribute) == 'table' and type(nAttribute.GetAttributeValue) == 'function' and
+              type(nAttributeType) == 'table' and nAttributeType.Immobilized ~= nil and
+              (tonumber(nAttribute.GetAttributeValue(me, nAttributeType.Immobilized)) or 0) ~= 0 then
+            nThread.WaitForXSeconds(0.15)
+          else
+            local targetObj = nBehaviorTree.GetTargetObjectID()
+            local targetPos = nAgent.GetTargetPosition(me)
+            if isNone(targetObj) then
+              if targetPos == nil then return end
+              local curPos = nGameObject.GetPosition(me)
+              local stopDist = math.max(range, 0.5)
+              if curPos == nil or dist(curPos, targetPos) <= stopDist then return end
+              nLocomotion.MoveToPointWithinRange(me, targetPos, range)
+              local arrived = nThread.WaitForNearGoal(me, 0.0)
+              if not exists(me) or nGameObject.IsAlive(me) ~= true then return end
+              local afterPos = nGameObject.GetPosition(me)
+              if afterPos == nil or dist(afterPos, targetPos) <= stopDist then return end
+              if dist(curPos, afterPos) < 1.0 then
+                stuckCount = stuckCount + 1
+                if stuckCount >= 3 and dist(afterPos, targetPos) <= stopDist + 3.0 then return end
+                side = not side
+                local nudge = followSideStep(me, side)
+                if nudge ~= nil then
+                  nLocomotion.MoveToPointExact(me, nudge)
+                  nThread.WaitForNearGoal(me, 0.5, -1.0, 0.8, true)
+                end
+                nThread.WaitForXSeconds(0.1)
+              else
+                stuckCount = 0
+                if not arrived then nThread.WaitForXSeconds(0.05) end
+              end
+            else
+              if not exists(targetObj) or nGameObject.IsAlive(targetObj) ~= true then return end
+              if nGameObject.GetObjectDistance(me, targetObj) < range then return end
+              local curPos = nGameObject.GetPosition(me)
+              local isStatic = nGameObject.IsStructure(targetObj) or
+                               nGameObject.GetNPCType(targetObj) == nNPCType.ObjectiveMajor
+              if isStatic then
+                local tp = nGameObject.GetPosition(targetObj)
+                if tp == nil then return end
+                nLocomotion.MoveToPointWithinRange(me, tp, range)
+                nThread.WaitForNearGoal(me, 0.0)
+              else
+                nLocomotion.MoveToObject(me, targetObj, range, false)
+                nThread.WaitForNearObject(me, 0.0, true)
+              end
+              if not exists(me) or nGameObject.IsAlive(me) ~= true or
+                  not exists(targetObj) or nGameObject.IsAlive(targetObj) ~= true then
+                return
+              end
+              local dNow = nGameObject.GetObjectDistance(me, targetObj)
+              if dNow < range then return end
+              local afterPos = nGameObject.GetPosition(me)
+              if curPos ~= nil and afterPos ~= nil and dist(curPos, afterPos) < 1.0 then
+                stuckCount = stuckCount + 1
+                if isStatic and stuckCount >= 2 and dNow <= range + 2.5 then return end
+                side = not side
+                local nudge = followSideStep(me, side)
+                if nudge ~= nil then
+                  if type(nLocomotion.MoveToPointWhileFacingTarget) == 'function' then
+                    nLocomotion.MoveToPointWhileFacingTarget(me, nudge, targetObj)
+                  else
+                    nLocomotion.MoveToPointExact(me, nudge)
+                  end
+                  nThread.WaitForNearGoal(me, 0.5, -1.0, 0.8, true)
+                end
+                nThread.WaitForXSeconds(0.1)
+              else
+                stuckCount = 0
+                nThread.WaitForXSeconds(0.05)
+              end
+            end
+          end
+        end
+      end
+      f.followFix = true
+    end
+  end
+  if not f.goBackFix then
+    local gb = global('nBehavior_GoBack')
+    if type(gb) == 'table' and type(gb[tick]) == 'function' and type(nBehaviorTree) == 'table' and
+        type(nLocomotion) == 'table' and type(nThread) == 'table' then
+      gb[tick] = function()
+        local me = nBehaviorTree.GetMyObjectID()
+        if isNone(me) or not exists(me) then return end
+        local pid = nPlayer.GetPlayerIdForObject(me)
+        if pid == nil then return end
+        local startPoint = nGameSimulator.GetPlayerStartingPoint(pid)
+        if startPoint == nil then return end
+        local side = math.random() < 0.5
+        while exists(me) and nGameObject.IsAlive(me) == true do
+          local pos = nGameObject.GetPosition(me)
+          if pos == nil or dist(pos, startPoint) <= 12.0 then return end
+          nLocomotion.MoveToPointExact(me, startPoint, false)
+          nThread.WaitForNearGoal(me)
+          if not exists(me) or nGameObject.IsAlive(me) ~= true then return end
+          local afterPos = nGameObject.GetPosition(me)
+          if afterPos == nil or dist(afterPos, startPoint) <= 12.0 then return end
+          if dist(pos, afterPos) < 1.0 then
+            side = not side
+            local nudge = followSideStep(me, side)
+            if nudge ~= nil then
+              nLocomotion.MoveToPointExact(me, nudge, false)
+              nThread.WaitForNearGoal(me, 0.5, -1.0, 0.8, true)
+            end
+          end
+          nThread.WaitForXSeconds(0.1)
+        end
+      end
+      f.goBackFix = true
+    end
+  end
+  if not f.missionMoveFix then
+    local mm = global('nBehavior_MoveToMissionTarget')
+    if type(mm) == 'table' and type(mm[tick]) == 'function' and type(nBehaviorTree) == 'table' and
+        type(nLocomotion) == 'table' and type(nThread) == 'table' then
+      mm[tick] = function()
+        local me = nBehaviorTree.GetMyObjectID()
+        if isNone(me) or not exists(me) then return end
+        local side = math.random() < 0.5
+        while exists(me) and nGameObject.IsAlive(me) == true do
+          local target = nBot.GetMissionTarget(me)
+          if isNone(target) or not exists(target) then return end
+          local dest = nBot.GetMissionDestination(me)
+          local hasDest = dest ~= nil and (dest.x ~= 0 or dest.y ~= 0)
+          local isPoint = hasDest or nGameObject.IsStructure(target) or
+                          nGameObject.GetNPCType(target) == nNPCType.ObjectiveMajor
+          local goal = hasDest and dest or nGameObject.GetPosition(target)
+          local tol = num(mm.tolerance, 5.0)
+          local arriveDist = isPoint and tol or 10.5
+          local pos = nGameObject.GetPosition(me)
+          if pos == nil or goal == nil or dist(pos, goal) <= arriveDist then return end
+          if isPoint then
+            nLocomotion.MoveToPointExact(me, goal, false)
+            nThread.WaitForNearGoal(me, tol)
+          else
+            nLocomotion.MoveToObject(me, target, 10.0, false)
+            nThread.WaitForNearObject(me, 0.0, false)
+          end
+          if not exists(me) or nGameObject.IsAlive(me) ~= true or not exists(target) then return end
+          local afterPos = nGameObject.GetPosition(me)
+          local afterGoal = hasDest and dest or nGameObject.GetPosition(target)
+          if afterPos == nil or afterGoal == nil or dist(afterPos, afterGoal) <= arriveDist then return end
+          if not isPoint and type(nGameObject.GetObjectDistance) == 'function' and
+              nGameObject.GetObjectDistance(me, target) <= 10.5 then
+            return
+          end
+          if dist(pos, afterPos) < 1.0 then
+            side = not side
+            local nudge = followSideStep(me, side)
+            if nudge ~= nil then
+              nLocomotion.MoveToPointExact(me, nudge, false)
+              nThread.WaitForNearGoal(me, 0.5, -1.0, 0.8, true)
+            end
+          end
+          nThread.WaitForXSeconds(0.1)
+        end
+      end
+      f.missionMoveFix = true
+    end
+  end
 end
 
 -- ---- HUNTERBOT: the Hunter AI on other shapers' kits ([host] bot_kits) -------------------------------------------
@@ -1611,7 +1873,9 @@ local mainMissionTick = B.MissionTick
 function B.MissionTick(names)
   if not (B.fixups.veryOutnumbered and B.fixups.groupInLane and B.fixups.bailOnKill and B.fixups.parasite and
           B.fixups.campRadius and B.fixups.composition and B.fixups.lane and B.fixups.team and B.fixups.engageFix and
-          B.fixups.joinFix and B.fixups.parasiteRally and B.fixups.wardSpots) then
+          B.fixups.joinFix and B.fixups.parasiteRally and B.fixups.wardSpots and
+          B.fixups.moreHumansFix and B.fixups.reinforceFix and
+          B.fixups.followFix and B.fixups.goBackFix and B.fixups.missionMoveFix) then
     B.ApplyFixups()
   end
   local checks, ends, errors = mainMissionTick(names)
@@ -1923,7 +2187,7 @@ end
 --  d. condition_Bot_InEnemyBase's radius 65 -> B.siegeBaseRadius (85): the BaseSiege plan starts from the lane's last
 --     tower position.
 B.finishTowerHp = B.finishTowerHp or 0.5
-B.siegeBaseRadius = B.siegeBaseRadius or 85
+B.siegeBaseRadius = B.siegeBaseRadius or 115
 B.inSiege = false
 
 -- ward spots this close to the map's centre (the parasite's ground; (21,-38) and (-21,38) are 43 away) are not walked to
@@ -1985,8 +2249,27 @@ function B.ApplyLaneFixup()
     end
     return a, b, c, d, e
   end
-  -- d. the base
+  -- d. the base: widen search radius and trigger whenever an enemy lane is open and a Core/Guardian is nearby
   inBase.defaultSearchRadius = B.siegeBaseRadius
+  if type(inBase[1]) == 'function' then
+    local origInBase = inBase[1]
+    inBase[1] = function(bot, radius, ...)
+      if origInBase(bot, radius, ...) then return true end
+      if exists(bot) then
+        local team = nGameObject.GetTeam(bot)
+        local enemy = enemyOf(team)
+        if nBattlegrounds.GetNumTowers(enemy, nLaneID.Top) == 0 or
+            nBattlegrounds.GetNumTowers(enemy, nLaneID.Bottom) == 0 then
+          local tgt = nBattlegrounds.GetClosestBaseStructure(bot)
+          if not isNone(tgt) and exists(tgt) and
+              dist(nGameObject.GetPosition(bot), nGameObject.GetPosition(tgt)) <= 75 then
+            return true
+          end
+        end
+      end
+      return false
+    end
+  end
   -- f. a kill is not chased into the parasite unless the team is there for it (BOTTEAM: the parasite's kill phase or a
   -- contest). EngageForKill is refused for a target standing within B.parasiteChaseRadius of the parasite, and an engaged
   -- bot whose target went there bails (BailOnKill)
@@ -2249,22 +2532,47 @@ end
 function B.PushTargetOf(s, lane)
   local target = nBattlegrounds.GetOuterTower(s.enemy, lane)
   if isNone(target) then
-    for _, b in ipairs(s.bots) do
-      if b.alive then
-        target = nBattlegrounds.GetClosestBaseStructure(b.id)
-        break
+    local g = nBattlegrounds.GetGuardianOnTeam and nBattlegrounds.GetGuardianOnTeam(s.enemy)
+    local gp = exists(g) and nGameObject.GetPosition(g) or nil
+    local anchor, bestD = nil, nil
+    local players = nPlayer.GetPlayerControlledObjects()
+    if type(players) == 'table' then
+      for _, c in ipairs(players) do
+        if exists(c) and nGameObject.GetTeam(c) == s.team and nGameObject.IsAlive(c) == true then
+          if gp ~= nil then
+            local d = dist(nGameObject.GetPosition(c), gp)
+            if bestD == nil or d < bestD then anchor, bestD = c, d end
+          elseif anchor == nil then
+            anchor = c
+          end
+        end
       end
     end
+    if anchor ~= nil then target = nBattlegrounds.GetClosestBaseStructure(anchor) end
   end
   return target
 end
 
--- BOTTEMPO: the living bots of a push (all but the Hunter, who keeps his camps) within `range` of `target`.
+-- BOTTEMPO: the living allies of a push (all bots except the Hunter, plus human allies pushing with them) within `range` of `target`.
 function B.PushersNear(s, target, range)
   if not exists(target) then return 0 end
   local p, n = nGameObject.GetPosition(target), 0
+  local seen = {}
   for _, b in ipairs(s.bots) do
-    if b.alive and b.role ~= ROLE_HUNTER and dist(b.pos, p) <= range then n = n + 1 end
+    seen[b.id] = true
+    if b.alive and (b.role ~= ROLE_HUNTER or nGameObject.GetNPCType(target) ~= nNPCType.Tower) and
+        dist(b.pos, p) <= range then
+      n = n + 1
+    end
+  end
+  local players = nPlayer.GetPlayerControlledObjects()
+  if type(players) == 'table' then
+    for _, c in ipairs(players) do
+      if not seen[c] and exists(c) and nGameObject.GetTeam(c) == s.team and nGameObject.IsAlive(c) == true and
+          dist(nGameObject.GetPosition(c), p) <= range then
+        n = n + 1
+      end
+    end
   end
   return n
 end
@@ -2350,16 +2658,25 @@ function B.TeamSnapshot(team)
   s.levelSum, s.levelCount = levelAllies, nAllies  -- HUNTERBOT: the Hunter's level against his team's
   if nAllies > 0 and nEnemies > 0 then s.levelDiff = levelAllies / nAllies - levelEnemies / nEnemies end
   -- lanes and structures
+  s.totalAllies = nAllies
   local towersTop = nBattlegrounds.GetNumTowers(enemy, nLaneID.Top)
   local towersBot = nBattlegrounds.GetNumTowers(enemy, nLaneID.Bottom)
   s.enemyLaneOpen = towersTop <= 1 or towersBot <= 1
+  s.enemyBaseOpen = towersTop == 0 or towersBot == 0
+  local enemyCoresAlive, guardianTargetable = 0, false
   s.enemyStructures, s.enemyStructureHp = 0, 0
   for _, x in ipairs(B.Scan().structures) do
     if nGameObject.GetTeam(x.id) == enemy and standing(x.id) then
       s.enemyStructures = s.enemyStructures + 1
       s.enemyStructureHp = s.enemyStructureHp + hpFraction(x.id)  -- BOTTEMPO: damage on them is a push's progress
+      if x.npc == nNPCType.Nub then
+        enemyCoresAlive = enemyCoresAlive + 1
+      elseif x.npc == nNPCType.Guardian and nGameObject.ValidateHostileTarget(team, x.id, false) then
+        guardianTargetable = true
+      end
     end
   end
+  s.enemyGuardianOpen = s.enemyBaseOpen and enemyCoresAlive == 0 and guardianTargetable
   -- the push lane: the one with fewer towers of theirs; a tie goes to the lane most of our living bots are in
   local lane
   if towersTop ~= towersBot then
@@ -2468,19 +2785,26 @@ local function cooling(st, call, t) return st.cool[call] ~= nil and t < st.cool[
 -- An opening, and why: their effective numbers (the dead with a long respawn don't count), two of theirs down, our
 -- parasite buff, a lane of theirs open. False with fewer than pushMinAllies of us alive.
 function B.TeamOpening(s, cfg)
-  if s.alliesAlive < cfg.pushMinAllies then return false end
+  local total = math.max(1, s.totalAllies or 5)
+  local minAllies = math.min(cfg.pushMinAllies, total)
   local numbers = s.alliesAlive - s.enemiesUp
+  if s.enemyGuardianOpen or (s.enemyCoresDown or 0) > 0 or s.enemyBaseOpen then
+    local baseNeed = math.min(2, total)
+    if (s.alliesAlive >= baseNeed and numbers >= 0 and s.hpAvg >= 0.40) or
+        (s.alliesAlive >= 1 and s.enemiesUp == 0) then
+      if s.enemyGuardianOpen then return true, 'the Guardian is open: finish it' end
+      if (s.enemyCoresDown or 0) > 0 then return true, 'their cores are down: finish it' end
+      return true, 'their base is open: finish it'
+    end
+  end
+  if s.alliesAlive < minAllies then return false end
   if numbers >= cfg.pushNumbers then return true, string.format('%d of us up against %d', s.alliesAlive, s.enemiesUp) end
   if s.enemiesDown >= 2 and numbers >= 1 then return true, string.format('%d of theirs down', s.enemiesDown) end
   if s.buff >= 3 and numbers >= 0 and s.hpAvg >= 0.5 then return true, 'parasite buff on ' .. s.buff end
-  if s.enemyLaneOpen and numbers >= 0 and s.alliesAlive >= 4 and s.hpAvg >= cfg.lateSiegeHp and s.levelDiff >= 0 then
+  if s.enemyLaneOpen and numbers >= 0 and s.alliesAlive >= math.min(4, total) and s.hpAvg >= cfg.lateSiegeHp and s.levelDiff >= 0 then
     return true, 'a lane of theirs is open'
   end
-  if cfg.tempo and (s.enemyCoresDown or 0) > 0 and numbers >= 0 and s.alliesAlive >= cfg.pushMinAllies and
-      s.hpAvg >= 0.5 then
-    return true, 'their cores are down: finish it'  -- back before the 480-s regrowth
-  end
-  if cfg.tempo and s.t >= (cfg.siegeFrom or 1e9) and numbers >= 0 and s.alliesAlive >= 4 and
+  if cfg.tempo and s.t >= (cfg.siegeFrom or 1e9) and numbers >= 0 and s.alliesAlive >= math.min(4, total) and
       s.hpAvg >= (cfg.siegeHp or 0.6) and s.levelDiff >= -(cfg.siegeLevelGap or 1) then
     return true, 'the late game: group and siege'
   end
@@ -2536,7 +2860,7 @@ function B.TeamDecide(s, st, cfg)
   local numbers = s.alliesAlive - s.enemiesUp
   local soft = s.ftue == true
   local noParasite = soft or s.cheese == true                 -- the Rally/Contest/KillParasite links refuse then
-  local noPush = soft or s.manyHumans == true                 -- the LateGameRally link refuses then
+  local noPush = soft                                         -- allow bots to push and siege even with 3+ humans
   local known = p.enemiesKnown or p.enemiesNear or 0
   local canContest = not noParasite and p.stands and p.inCombat and known >= 1 and s.alliesAlive >= 3 and
                      (p.force or 0) >= known + 1
@@ -2592,7 +2916,7 @@ function B.TeamDecide(s, st, cfg)
     local open, why = B.TeamOpening(s, cfg)
     if open and noPush and not wantPara then open = false end
     if open then
-      if wantPara and s.alliesHealthy >= cfg.gatherNeed and p.botDistance <= s.pushDistance then
+      if wantPara and not s.enemyGuardianOpen and s.alliesHealthy >= cfg.gatherNeed and p.botDistance <= s.pushDistance then
         return { call = 'parasite', phase = 'gather', reason = 'an opening (' .. why .. '), the parasite is nearer' }
       end
       if not noPush and not cooling(st, 'push', t) and exists(s.pushTarget) then
@@ -2669,8 +2993,12 @@ end
 
 local PING_ATTENTION, PING_RETREAT, PING_DANGER, PING_ONMYWAY = 0, 1, 2, 3
 
+-- Bot minimap pings disabled by default (set B.botPingsWanted = true to re-enable); bots still follow human pings.
+if B.botPingsWanted == nil then B.botPingsWanted = false end
+
 -- A ping by the living bot nearest `pos`, at most one per pingGap seconds unless forced (a call's start, a retreat).
 local function teamPing(s, st, pos, target, pingType, why, force)
+  if B.botPingsWanted ~= true then return end
   local f = hostfn('TeamPing')
   if not f or pos == nil then return end
   if not force and s.t - st.lastPing < B.teamConfig.pingGap then return end
@@ -2776,23 +3104,29 @@ end
 
 -- Every tick: the team's own missions refreshed, the push's advantage and progress followed.
 local function upkeep(team, s, st)
+  st.baseOpen = s.enemyBaseOpen == true or s.enemyGuardianOpen == true or (s.enemyCoresDown or 0) > 0
   if s.baseThreat then st.lastThreat = s.t end
   if st.call == 'push' then
     local cfg = B.teamConfig
+    local total = math.max(1, s.totalAllies or 5)
     -- the advantage: an opening still (any of its rules), or at least one more of us up than of them (BOTTEMPO: not
     -- fewer of us, cfg.pushHoldNumbers 0, and at least pushMinAllies alive)
-    local need, minAlive = 1, 0
+    local need, minAlive, minHealthy, minHp = 1, 0, math.min(2, total), 0.35
     if cfg.tempo then
-      need, minAlive = cfg.pushHoldNumbers or 0, cfg.pushMinAllies or 3
-      -- at their base (the target a core or the Guardian and enough of us there) one death doesn't end the siege
+      need, minAlive = cfg.pushHoldNumbers or 0, math.min(cfg.pushMinAllies or 3, total)
+      -- at their base (the target a core or the Guardian) keep pressing until it falls
       local target = B.PushTargetOf(s, st.lane or s.pushLane)
-      if exists(target) and nGameObject.GetNPCType(target) ~= nNPCType.Tower and
-          B.PushersNear(s, target, cfg.pushArriveRange or 70) >= (cfg.pushArriveBots or 2) then
-        need = cfg.siegeHoldNumbers or -1
+      if exists(target) and nGameObject.GetNPCType(target) ~= nNPCType.Tower then
+        minAlive = math.min(2, total)
+        minHealthy = 1
+        minHp = 0.30
+        if B.PushersNear(s, target, cfg.pushArriveRange or 70) >= math.min(cfg.pushArriveBots or 2, total) then
+          need = cfg.siegeHoldNumbers or -1
+        end
       end
     end
     if B.TeamOpening(s, cfg) or (s.alliesAlive - s.enemiesUp >= need and s.alliesAlive >= minAlive and
-                                 s.alliesHealthy >= 2 and s.hpAvg >= 0.35) then
+                                 s.alliesHealthy >= minHealthy and s.hpAvg >= minHp) then
       st.lastAdvantage = s.t
     end
     if st.structures ~= nil and s.enemyStructures < st.structures then
@@ -3224,8 +3558,12 @@ function B.HunterDecide(s, st, h, hs, cfg)
   elseif o ~= nil then
     hs.order = nil
   end
-  -- HUNTERBOT: catching up: no push, well or gank; a lane wave near him when his camps are far, else his camps
-  if catchUp then
+  -- HUNTERBOT: catching up: no tower push, well or gank; still joins an open enemy base siege
+  local pushTarget = call == 'push' and (exists(st.target) and standing(st.target) and st.target or B.PushTargetOf(s, st.lane or s.pushLane)) or kObjIDNone
+  local pushIsBase = (call == 'push' and st.baseOpen == true) or
+                     (exists(pushTarget) and (nGameObject.GetNPCType(pushTarget) == nNPCType.Nub or
+                                              nGameObject.GetNPCType(pushTarget) == nNPCType.Guardian))
+  if catchUp and not pushIsBase then
     local w = B.HunterWave(s, h, cfg)
     if w ~= nil then return task('wave', nGameObject.GetPosition(w), cfg.nearTask, w, 'catching up: a lane wave') end
     return nil, orderDone or 'catching up'
@@ -3234,14 +3572,23 @@ function B.HunterDecide(s, st, h, hs, cfg)
   -- (joining needs joinHp, staying only leaveHp)
   local function hpFor(kind) if cur ~= nil and cur.kind == kind then return cfg.leaveHp end return cfg.joinHp end
   local joinRange = fix and cfg.pushJoinRangeFix or cfg.pushJoinRange
-  if call == 'push' and h.hp >= hpFor('push') and exists(st.target) and
-      (st.fromOrder or nGameObject.GetNPCType(st.target) ~= nNPCType.Tower or
-       dist2(nGameObject.GetPosition(st.target), h.pos) <= joinRange or (cur ~= nil and cur.kind == 'push')) then
-    return task('push', standOff(s.team, st.target, cfg.pushStandOff), cfg.nearPush, st.target, 'the team pushes')
+  if call == 'push' and h.hp >= hpFor('push') and exists(pushTarget) and
+      (st.fromOrder or pushIsBase or nGameObject.GetNPCType(pushTarget) ~= nNPCType.Tower or
+       dist2(nGameObject.GetPosition(pushTarget), h.pos) <= joinRange or (cur ~= nil and cur.kind == 'push')) then
+    local so = pushIsBase and 8 or cfg.pushStandOff
+    local nr = pushIsBase and 16 or cfg.nearPush
+    return task('push', standOff(s.team, pushTarget, so), nr, pushTarget, pushIsBase and 'the team sieges the base' or 'the team pushes')
   end
-  -- HUNTERBOT: between two targets of the same push (the first fell, the next not chosen yet) he keeps going
-  if fix and call == 'push' and cur ~= nil and cur.kind == 'push' and h.hp >= cfg.leaveHp and not exists(st.target) then
+  -- HUNTERBOT: between two targets of the same push (e.g. last Core fell, Guardian unshielding) he keeps going
+  if fix and call == 'push' and cur ~= nil and cur.kind == 'push' and h.hp >= cfg.leaveHp and not exists(pushTarget) then
     return cur
+  end
+  -- Even outside a formal team push, if the Hunter is healthy right beside an exposed enemy Core or unshielded Guardian, hit it
+  if (s.enemyBaseOpen or s.enemyGuardianOpen or (s.enemyCoresDown or 0) > 0) and h.hp >= hpFor('push') then
+    local baseTgt = nBattlegrounds.GetClosestBaseStructure(h.id)
+    if not isNone(baseTgt) and exists(baseTgt) and dist2(nGameObject.GetPosition(baseTgt), h.pos) <= 55 then
+      return task('push', standOff(s.team, baseTgt, 8), 16, baseTgt, 'exposed base structure nearby')
+    end
   end
   if call == 'well' and h.hp >= hpFor('well') then
     for _, w in ipairs(s.wells or {}) do
@@ -3360,10 +3707,35 @@ function B.HunterFightTarget(bot, tk)
       dist2(nGameObject.GetPosition(g), pos) <= cfg.fightTarget then
     return g
   end
-  for _, o in ipairs(nBot.GetEnemyPlayersNearPosition(team, pos, cfg.fightShaper, 0, true)) do
+  local baseStruct = nBattlegrounds.GetClosestBaseStructure(bot)
+  local baseDist = (not isNone(baseStruct) and exists(baseStruct)) and dist2(nGameObject.GetPosition(baseStruct), pos) or 1e9
+  local guardianClose = not isNone(baseStruct) and nGameObject.GetNPCType(baseStruct) == nNPCType.Guardian and baseDist <= 28
+  if guardianClose and (tk.kind == 'push' or tk.kind == 'ping') then
+    return baseStruct
+  end
+  local shaperRange = (tk.kind == 'push' and baseDist <= cfg.fightTarget) and 18 or cfg.fightShaper
+  for _, o in ipairs(nBot.GetEnemyPlayersNearPosition(team, pos, shaperRange, 0, true)) do
     if nGameObject.IsAlive(o) == true and nBot.ValidateHostileBotTarget(team, o, false, true) and
         (tk.kind == 'push' or not underEnemyTower(team, nGameObject.GetPosition(o), cfg.towerSafe)) then
       return o
+    end
+  end
+  -- Attack exposed enemy Cores (Nubs), unshielded Guardian, or tanked/low Bindings during pushes or when right beside them
+  if not isNone(baseStruct) and ((tk.kind == 'push' or tk.kind == 'ping') and baseDist <= cfg.fightTarget or baseDist <= 30) then
+    return baseStruct
+  end
+  if (tk.kind == 'push' or tk.kind == 'ping') and g ~= nil and not isNone(g) and standing(g) and
+      nGameObject.GetTeam(g) == enemyOf(team) and nGameObject.GetNPCType(g) == nNPCType.Tower and
+      nGameObject.ValidateHostileTarget(team, g, false) and dist2(nGameObject.GetPosition(g), pos) <= cfg.fightTarget then
+    local tp = nGameObject.GetPosition(g)
+    if hpFraction(g) <= 0.5 or alliesAround(bot, team, tp, 30) >= 1 then
+      return g
+    end
+    for _, u in ipairs(query(tp, 27, nGetObjectsSortType.None, nTargetType.AllyNPCs, team, bot, 0)) do
+      local npc = nGameObject.GetNPCType(u)
+      if npc == nNPCType.MeleeMinion or npc == nNPCType.RangedMinion or npc == nNPCType.SuperMinion then
+        return g
+      end
     end
   end
   for _, o in ipairs(query(pos, cfg.fightNpc, nGetObjectsSortType.Distance, nTargetType.EnemyNPCs, team, bot, 0)) do
@@ -3393,6 +3765,7 @@ function B.HunterTaskPos(bot)
 end
 
 local function hunterPing(bot, pos, target, ptype, why)
+  if B.botPingsWanted ~= true then return false end
   local f = hostfn('TeamPing')
   if not f or pos == nil then return false end
   if f(bot, target or kObjIDNone, pos.x, pos.y, pos.z or 0, ptype, why) then
@@ -3521,7 +3894,7 @@ function B.OrderDecision(s, st, cfg)
     return nil, 'nothing to call off'
   elseif o.kind == 'parasite' then
     if cur == 'parasite' or cur == 'contest' then return nil, 'already at the parasite' end
-    if s.ftue or s.cheese or s.manyHumans then return nil, 'the data\'s veto' end
+    if s.ftue or s.cheese then return nil, 'the data\'s veto' end
     if not p.stands then return nil, 'the parasite does not stand or is not targetable yet' end
     if s.alliesHealthy < 2 or numbers < 0 then return nil, 'too few of us' end
     if p.humanOnIt or (p.alliesNear or 0) >= 2 then
@@ -3530,9 +3903,9 @@ function B.OrderDecision(s, st, cfg)
     return take({ call = 'parasite', phase = 'gather', reason = 'a human pinged the parasite' })
   elseif o.kind == 'push' then
     if cur == 'push' then return nil, 'a push is under way' end
-    if s.ftue or s.manyHumans then return nil, 'the data\'s veto' end
+    if s.ftue then return nil, 'the data\'s veto' end
     if not exists(o.target) or not standing(o.target) then return nil, 'the structure is down' end
-    if s.alliesAlive < cfg.pushMinAllies or numbers < 0 then return nil, 'too few of us' end
+    if s.alliesAlive < math.min(cfg.pushMinAllies, math.max(1, s.totalAllies or 5)) or numbers < 0 then return nil, 'too few of us' end
     return take({ call = 'push', lane = o.lane, target = o.target, reason = 'a human pinged ' .. tostring(o.what) })
   elseif o.kind == 'well' then
     if cur == 'well' then return nil, 'a well is under way' end
@@ -3701,7 +4074,24 @@ function B.ApplyTeamFixup()
   end
   local grouped = t.condition_Bot_GroupedWithAllies[1]
   t.condition_Bot_GroupedWithAllies[1] = function(bot, ...)
-    if exists(bot) and teamState(nGameObject.GetTeam(bot)).call ~= 'push' then return true end
+    if exists(bot) then
+      local team = nGameObject.GetTeam(bot)
+      local st = teamState(team)
+      if st.call ~= 'push' or st.baseOpen == true then return true end
+      local enemy = enemyOf(team)
+      local g = nBattlegrounds.GetGuardianOnTeam and nBattlegrounds.GetGuardianOnTeam(enemy)
+      if exists(g) and dist(nGameObject.GetPosition(bot), nGameObject.GetPosition(g)) <= B.siegeBaseRadius then
+        return true
+      end
+      local alive = 0
+      local players = nPlayer.GetPlayerControlledObjects()
+      if type(players) == 'table' then
+        for _, c in ipairs(players) do
+          if exists(c) and nGameObject.GetTeam(c) == team and nGameObject.IsAlive(c) == true then alive = alive + 1 end
+        end
+      end
+      if alive < 3 then return true end
+    end
     return grouped(bot, ...)
   end
   -- the siege scripts take the push lane (BOTLANE b answers 100 - n inside them; the push lane is the "fuller" one)

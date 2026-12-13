@@ -595,6 +595,15 @@ func (hg *hostedGame) events() gmshost.Events {
 			m := hg.historyMatch(f)
 			id := hg.storeMatch(m)      // M18: the match history (matchhistory.go)
 			hg.rate(m)                  // RATING1: the skill rating of a rated game (rating.go), from the same seats
+			// Clear in-game/spectating presence for every participant (including spectators) before pushing
+			// post-game extended data, so observers immediately see them as Available/invitable even before
+			// each client's 0x30001/0x1 presence update arrives.
+			hg.mu.Lock()
+			allPlayers := append([]*hostedPlayer(nil), hg.players...)
+			hg.mu.Unlock()
+			for _, hp := range allPlayers {
+				s.clearGamePresence(hp.p.ID)
+			}
 			hg.pushExtendedData(pushes) // the new wins and rating (RATING2: DMAP[0x00070035] for the lobby's BALANCE)
 			hg.postResult(f, m, id)     // DISCORD2c: the result on Discord (results.go), store or not; HOME1's ring with the id
 			hg.setState(GameStatePostGame)
@@ -663,11 +672,17 @@ func (hg *hostedGame) events() gmshost.Events {
 				hg.push(NotifyPlayerRemovedID, "NotifyPlayerRemoved", func(hp *hostedPlayer) []byte {
 					return PlayerRemovedNotification(gid, hp.p.ID, RemovedGameEnded)
 				})
+				for _, hp := range hg.players {
+					s.clearGamePresence(hp.p.ID)
+				}
 			default:
 				s.Log.Logf("blaze", "   game %d: match host aborted (%s)", gid, o.Reason)
 				hg.push(NotifyPlayerRemovedID, "NotifyPlayerRemoved", func(hp *hostedPlayer) []byte {
 					return PlayerRemovedNotification(gid, hp.p.ID, RemovedGameDestroyed)
 				})
+				for _, hp := range hg.players {
+					s.clearGamePresence(hp.p.ID)
+				}
 				hg.countLeftGame(o) // PROFILE3: a game its players left is a loss for each of them (leftgames.go)
 			}
 		},
