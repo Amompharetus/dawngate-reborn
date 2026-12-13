@@ -1039,19 +1039,26 @@ bool AnimationMessages(const NetObject& o, bool allOverrides, Bytes* overrides, 
       Log("replication: animation overrides of %08X (%s) not written (%d: %s)", o.id, o.name, n, WriteError(n));
     }
   }
-  if (a.state != 0 || a.overlay != 0) {
+  // On fog exit (allOverrides = true), always emit InitAnimationInfo (B1) even when state == 0 && overlay == 0:
+  // a looping SetAnimationState (e.g. Freia's W survivor_W_dash) whose ResetAnimationState (0xAF state=0) ran while
+  // hidden in fog of war was dropped by FOGSOUND, so without B1 (0, 0) the client's fog-exit re-sync (0x00570251 ->
+  // 0x0065FDC0) replays the stale looping mLastState forever.
+  if (allOverrides || a.state != 0 || a.overlay != 0) {
+    const std::uint64_t playTime = a.state != 0 ? a.playTime : 0;
+    const float timeScale = a.state != 0 ? a.timeScale : 1.0f;
+    const std::uint64_t overlayTime = a.overlay != 0 ? a.overlayTime : 0;
     Bytes& b = *init;
     b = IdMessage(gms::kGmsInitAnimationInfo, o.id);
     auto put32 = [&b](std::uint32_t v) { PutU32(b, v); };
     put32(a.state);
-    put32(static_cast<std::uint32_t>(a.playTime));
-    put32(static_cast<std::uint32_t>(a.playTime >> 32));
+    put32(static_cast<std::uint32_t>(playTime));
+    put32(static_cast<std::uint32_t>(playTime >> 32));
     std::uint32_t scale;
-    std::memcpy(&scale, &a.timeScale, 4);
+    std::memcpy(&scale, &timeScale, 4);
     put32(scale);
     put32(a.overlay);
-    put32(static_cast<std::uint32_t>(a.overlayTime));
-    put32(static_cast<std::uint32_t>(a.overlayTime >> 32));
+    put32(static_cast<std::uint32_t>(overlayTime));
+    put32(static_cast<std::uint32_t>(overlayTime >> 32));
   }
   return true;
 }

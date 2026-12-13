@@ -140,7 +140,8 @@ bool AttachedEffectsUpdate(const NetObject& o, Bytes* out, int* slots);
 int EffectSlotNames(void* object, char* buf, std::size_t size);
 // The animation state of an object with cAnimationData (+0x894): `overrides` = AnimationDataUpdate (9E) with members
 // 0-6 (mOverrideAnimations) when any is set or `allOverrides`; `init` = InitAnimationInfo (B1, 33 bytes with the wire
-// byte) when a last animation is recorded. Both empty without animation data.
+// byte) when a last animation is recorded or `allOverrides` (fog exit: clears stale client state if reset in fog).
+// Both empty without animation data.
 bool AnimationMessages(const NetObject& o, bool allOverrides, Bytes* overrides, Bytes* init);
 // A 9E with the overrides that differ from `shadow` (7 u32, the host's copy of what the players were sent; no field
 // state exists for cAnimationData), which it then updates. The first call (`*seeded` false) only fills the shadow.

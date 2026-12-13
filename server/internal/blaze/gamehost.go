@@ -718,8 +718,8 @@ func (hg *hostedGame) persist(mt *gmshost.Match, f gmshost.FinishGame) []afterGa
 	if s.Store == nil {
 		return nil
 	}
-	practice := hg.mode == gmshost.ModePractice
 	hg.mu.Lock()
+	practice := hg.mode == gmshost.ModePractice || hg.game.descriptors()&GameFlagBotsFillTeams != 0
 	ranked, withRules, unrated := hg.ranked(), hg.unratedRulesLocked(), hg.adminUnratedLocked()
 	mapVictory, lobbyVictory := hg.mapVictoryLocked(), hg.lobbyVictoryLocked().Victory() // MAPRULES5, WINLOBBY
 	var joined []*hostedPlayer

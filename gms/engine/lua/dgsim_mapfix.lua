@@ -782,6 +782,33 @@ local function fixKindraR()
   return 'applied'
 end
 
+-- Fix Freia (Survivor) W dash animation stuck on interrupt/cancel:
+-- survivor_W_dash and survivor_W_dash_friendly both loop survivor_w_dash_loop.banim indefinitely
+-- until ResetAnimationState runs. Tick resets the animation only after WaitForChargeComplete
+-- finishes normally, whereas Deactivate destroys self.cEffect and runs ChargeCleanup without
+-- calling ResetAnimationState. If W is interrupted mid-dash, self.cEffect is still non-nil
+-- when Deactivate runs, so reset her animation state there (leaving normal 4s W2 window
+-- expirations untouched since Tick already cleared self.cEffect).
+local function fixFreiaW()
+  local w = global('ability_Survivor_W_Dash')
+  if type(w) ~= 'table' or type(nAbilityFns) ~= 'table' or not nAbilityFns.Deactivate then
+    return 'waiting'
+  end
+  local origDeact = w[nAbilityFns.Deactivate]
+  if type(origDeact) ~= 'function' then
+    return 'waiting'
+  end
+  w[nAbilityFns.Deactivate] = function(self)
+    local midDash = (self ~= nil and self.cEffect ~= nil)
+    local r1, r2, r3 = origDeact(self)
+    if midDash and nGameObject and nGameObject.ResetAnimationState then
+      pcall(nGameObject.ResetAnimationState, self.myObjectID, false)
+    end
+    return r1, r2, r3
+  end
+  return 'applied'
+end
+
 local function applyReborn(parts)
   local pending = 0
   if not M.done.weaverW then
@@ -802,6 +829,11 @@ local function applyReborn(parts)
   end
   if M.done.kindraR == 'waiting' then pending = pending + 1 end
   parts[#parts + 1] = 'ability_ShadowAssassin_R_Multislash chargeEffect cleanup: ' .. (M.done.kindraR or 'waiting')
+  if not M.done.freiaW or M.done.freiaW == 'waiting' then
+    M.done.freiaW = fixFreiaW()
+  end
+  if M.done.freiaW == 'waiting' then pending = pending + 1 end
+  parts[#parts + 1] = 'ability_Survivor_W_Dash deactivate anim reset: ' .. (M.done.freiaW or 'waiting')
   if not M.done.creationShield or M.done.creationShield == 'waiting' then
     M.done.creationShield = fixCreationShield()
   end

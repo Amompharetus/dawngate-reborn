@@ -161,9 +161,20 @@ func (s *Server) applyGame(userID int64, g progress.Game, stats map[string]int64
 		res.NotInProfile = !inProfile
 		if inProfile {
 			// Only Custom & PvP wins count toward the main-menu cup icon (PlayerStats WINS);
-			// Practice games still grant rewards, XP, and stats without incrementing WINS.
+			// Practice games (solo & group) still grant rewards, XP, and stats without incrementing WINS.
 			a.Stats[progress.PlayerStats] = progress.ApplyPlayerStats(a.Stats[progress.PlayerStats], g.Won && !practice, stats)
 			a.History = progress.ApplyHistory(a.History, s.Now(), res.Shaper, res.Role, g.Won, stats, g.Seconds)
+		} else if g.Won && !practice {
+			// Unrated Custom matches still award a cup win (PlayerStats WINS) while leaving other profile stats untouched.
+			out := map[string]string{}
+			for k, v := range a.Stats[progress.PlayerStats] {
+				out[k] = v
+			}
+			out["WINS"] = strconv.FormatInt(progress.Wins(out)+1, 10)
+			if a.Stats == nil {
+				a.Stats = map[string]map[string]string{}
+			}
+			a.Stats[progress.PlayerStats] = out
 		}
 		if ranked {
 			a.History = progress.ApplyRanked(a.History, s.Now(), g.Won)
