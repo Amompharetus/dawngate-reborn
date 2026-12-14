@@ -397,6 +397,8 @@ type Options struct {
 	NoShopKeep bool
 	// NoKeyCam leaves out the keyboard arrow-key camera pan dt*60 speed fix
 	NoKeyCam bool
+	// NoFowHide leaves out the Fog-of-War hide & EnterFoW velocity-zero fix
+	NoFowHide bool
 }
 
 // Error is a refusal: the exe isn't the expected build, or the options don't fit the profile (patch_client.py's
@@ -1150,6 +1152,26 @@ func Patch(orig, modulus []byte, o Options) ([]byte, string, error) {
 		}
 		summary += fmt.Sprintf("; keyboard camera pan dt*60 speed match (cave at 0x%08x)", kcVA)
 	}
+	// --- hide fogged/faded objects past ignoreFrustumCheck and zero mVelocity on EnterFoW
+	fhSites := fowHideSites()
+	for _, s := range fhSites {
+		if err := expect(s.va, s.orig, "the Fog-of-War hide / EnterFoW velocity hook site"); err != nil {
+			return nil, "", err
+		}
+	}
+	if !o.NoDgx && !o.NoFowHide {
+		if img.dllChars&0x40 != 0 || img.characteristics&0x1 == 0 {
+			return nil, "", errorf("exe is relocatable (ASLR or relocations); absolute addresses in the cave would break")
+		}
+		fhVA, err := dgxPlace(data, "fowhide", fowHideCode())
+		if err != nil {
+			return nil, "", err
+		}
+		for _, s := range fhSites {
+			write(s.va, s.new)
+		}
+		summary += fmt.Sprintf("; hide fogged/faded objects past ignoreFrustumCheck and zero velocity on EnterFoW (cave at 0x%08x)", fhVA)
+	}
 	return data, summary, nil
 }
 
@@ -1159,7 +1181,7 @@ func Patch(orig, modulus []byte, o Options) ([]byte, string, error) {
 type Description map[string]string
 
 // DescriptionKeys are Description's keys in patch_client.py --show's order.
-var DescriptionKeys = []string{"redirector", "bind", "appdata", "documents", "raknet_loopback", "ca_sha256", "ca_flag", "laa", "preload", "maptable", "rating", "heaplocks", "numfmt", "averages", "fade", "dgx", "draggrab", "profilereload", "pausefx", "vanqbuff", "clockfix", "wardbush", "baseskin", "attackmovecursor", "fpslimit", "chatsfx", "winrestore", "spectimers", "shopkeep", "keycam"}
+var DescriptionKeys = []string{"redirector", "bind", "appdata", "documents", "raknet_loopback", "ca_sha256", "ca_flag", "laa", "preload", "maptable", "rating", "heaplocks", "numfmt", "averages", "fade", "dgx", "draggrab", "profilereload", "pausefx", "vanqbuff", "clockfix", "wardbush", "baseskin", "attackmovecursor", "fpslimit", "chatsfx", "winrestore", "spectimers", "shopkeep", "keycam", "fowhide"}
 
 // HostKeys are what a match host's copy must carry (setup_all.py's HOST_KEYS): its sockets are the harness's.
 var HostKeys = []string{"redirector", "appdata", "documents"}
@@ -1330,6 +1352,7 @@ func Describe(data []byte) (Description, error) {
 	out["spectimers"] = describeSpecTimers(img, out["dgx"])
 	out["shopkeep"] = describeShopKeep(img, out["dgx"])
 	out["keycam"] = describeKeyCam(img, out["dgx"])
+	out["fowhide"] = describeFowHide(img, out["dgx"])
 	return out, nil
 }
 

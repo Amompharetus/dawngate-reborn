@@ -47,6 +47,7 @@ var dgxLayout = []dgxPiece{
 	{"winrestore", 0xF80, 0x020},       // strip WS_MAXIMIZE & force SW_SHOWNORMAL when exiting fullscreen back to lobby
 	{"shopkeep", 0xFA0, 0x060},         // keep item selected across purchase in ItemShopUI_Update until ShopRefund reselects
 	{"keycam", 0x1000, 0x040},          // scale keyboard arrow-key camera pan speed by dt*60 to match mouse edge-scroll
+	{"fowhide", 0x1040, 0x080},         // hide fogged/faded objects past ignoreFrustumCheck and zero velocity on EnterFoW
 }
 
 // dgxPieceAt returns a piece's VA and room.
