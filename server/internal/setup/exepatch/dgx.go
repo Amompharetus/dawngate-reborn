@@ -15,7 +15,7 @@ import (
 const (
 	dgxName            = ".dgx"
 	dgxVA              = 0x01C84000 // the untouched SizeOfImage: .rsrc (0x01C01000, 0x82338 bytes) ends in the page before
-	dgxSize            = 0x1000     // one page; it may grow by whole pages, no piece ever moves
+	dgxSize            = 0x2000     // two pages; grows by whole pages, no piece ever moves
 	dgxCharacteristics = 0x60000020 // IMAGE_SCN_CNT_CODE | MEM_EXECUTE | MEM_READ
 	securityDir        = 4          // IMAGE_DIRECTORY_ENTRY_SECURITY
 )
@@ -46,6 +46,7 @@ var dgxLayout = []dgxPiece{
 	{"spectimers", 0xF30, 0x050},       // spectator fallback in Global.GetAbilityDescription for Parasite & camp timers
 	{"winrestore", 0xF80, 0x020},       // strip WS_MAXIMIZE & force SW_SHOWNORMAL when exiting fullscreen back to lobby
 	{"shopkeep", 0xFA0, 0x060},         // keep item selected across purchase in ItemShopUI_Update until ShopRefund reselects
+	{"keycam", 0x1000, 0x040},          // scale keyboard arrow-key camera pan speed by dt*60 to match mouse edge-scroll
 }
 
 // dgxPieceAt returns a piece's VA and room.
