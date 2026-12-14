@@ -116,7 +116,7 @@ func (t *presenceTracker) Activity() *discord.Activity {
 }
 
 func (t *presenceTracker) activity() *discord.Activity {
-	a := &discord.Activity{LargeImage: "logo", LargeText: "Dawngate"}
+	a := &discord.Activity{LargeImage: "logo", LargeText: "Dawngate Reborn", Buttons: discord.DefaultButtons}
 	with := func(s string) string {
 		if t.mode == "" {
 			return s
@@ -806,7 +806,7 @@ func startPresence(c discordConfig, pid int, t *presenceTracker, logf func(strin
 	if t != nil {
 		t.setOutput(p.Set)
 	} else {
-		p.Set(&discord.Activity{Details: "In the game", Start: time.Now(), LargeImage: "logo", LargeText: "Dawngate"})
+		p.Set(&discord.Activity{Details: "In the game", Start: time.Now(), LargeImage: "logo", LargeText: "Dawngate Reborn", Buttons: discord.DefaultButtons})
 	}
 	return func() {
 		if t != nil {

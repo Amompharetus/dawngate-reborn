@@ -33,8 +33,21 @@ import (
 )
 
 // DefaultAppID is the Discord application id used when none is configured (Start-Client.ini discord_app_id): the
-// project's application "OpenDawngate" (friends see "Playing OpenDawngate"), with the art asset "logo".
-const DefaultAppID = "1561733580789514310"
+// project's application "Dawngate Reborn" (friends see "Playing Dawngate Reborn"), with the app icon / "logo" asset.
+const DefaultAppID = "1582039280581087355"
+
+// Button is a URL button shown on the Discord Rich Presence card (up to 2; omitted while JoinSecret is active,
+// since Discord does not allow URL buttons and secrets.join on the same activity).
+type Button struct {
+	Label string
+	URL   string
+}
+
+// DefaultButtons are Dawngate Reborn's standard Play and Community Discord Rich Presence buttons.
+var DefaultButtons = [2]Button{
+	{Label: "Play", URL: "https://dawngatereborn.com/"},
+	{Label: "Join Community", URL: "https://discord.gg/6xxHSuSE9V"},
+}
 
 // Opcodes of the IPC frames.
 const (
@@ -61,6 +74,8 @@ type Activity struct {
 	// secrets.join, 2 to 128 characters, not the party id) gives friends a Join button: it is sent only with a party
 	// id and a size whose maximum is above the count, and makes the party public (party.privacy 1).
 	PartyID, JoinSecret string
+	// Buttons are optional URL buttons (up to 2), sent only when the activity is not joinable.
+	Buttons [2]Button
 }
 
 // String is the activity for a log line.
@@ -91,6 +106,12 @@ type activityJSON struct {
 	Assets     *assetsJSON     `json:"assets,omitempty"`
 	Party      *partyJSON      `json:"party,omitempty"`
 	Secrets    *secretsJSON    `json:"secrets,omitempty"`
+	Buttons    []buttonJSON    `json:"buttons,omitempty"`
+}
+
+type buttonJSON struct {
+	Label string `json:"label"`
+	URL   string `json:"url"`
 }
 
 type timestampsJSON struct {
@@ -145,6 +166,12 @@ func (a *Activity) JSON() any {
 	if a.joinable() {
 		j.Party.Privacy = 1
 		j.Secrets = &secretsJSON{Join: a.JoinSecret}
+	} else {
+		for _, b := range a.Buttons {
+			if b.Label != "" && b.URL != "" {
+				j.Buttons = append(j.Buttons, buttonJSON{Label: b.Label, URL: b.URL})
+			}
+		}
 	}
 	return j
 }
@@ -155,7 +182,7 @@ func (a *Activity) equal(b *Activity) bool {
 	}
 	return a.Details == b.Details && a.State == b.State && a.Start.Equal(b.Start) && a.PartySize == b.PartySize &&
 		a.PartyMax == b.PartyMax && a.LargeImage == b.LargeImage && a.LargeText == b.LargeText && a.PartyID == b.PartyID &&
-		a.JoinSecret == b.JoinSecret
+		a.JoinSecret == b.JoinSecret && a.Buttons == b.Buttons
 }
 
 // Conn is a connection to the app: the pipe, or one end of net.Pipe in the tests. A read past the deadline fails

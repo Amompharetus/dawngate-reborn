@@ -390,6 +390,15 @@ func TestJoinActivityJSON(t *testing.T) {
 	if !strings.HasSuffix(a.String(), ", joinable") {
 		t.Errorf("%s", a)
 	}
+	// Hybrid Option A: buttons are omitted while joinable, and included otherwise.
+	aBtn := &Activity{Details: "In the menu", State: "In a party", PartySize: 2, PartyMax: 5, PartyID: "p1", JoinSecret: "dg1/x/y/z", Buttons: DefaultButtons}
+	if jb, _ := json.Marshal(aBtn.JSON()); strings.Contains(string(jb), `"buttons"`) {
+		t.Errorf("joinable activity should omit buttons: %s", jb)
+	}
+	aSolo := &Activity{Details: "In match · PvP", LargeImage: "logo", LargeText: "Dawngate Reborn", Buttons: DefaultButtons}
+	if sb, _ := json.Marshal(aSolo.JSON()); !strings.Contains(string(sb), `"label":"Play"`) || !strings.Contains(string(sb), `"label":"Join Community"`) {
+		t.Errorf("non-joinable activity missing buttons: %s", sb)
+	}
 	// no secret without a free seat, without a party id, equal to the party id, or too long: no privacy either
 	for _, c := range []Activity{
 		{Details: "x", PartySize: 5, PartyMax: 5, PartyID: "p1", JoinSecret: "s1"},

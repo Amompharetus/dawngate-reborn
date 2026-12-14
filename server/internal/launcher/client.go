@@ -93,11 +93,11 @@ local_trust = on
 ; install it (a server plays only with Start-Client of its own release). off never asks.
 update_check = on
 
-; Discord status: off in Dawngate Reborn (Discord Rich Presence disabled).
-discord = off
+; Discord status: on (the default) shows what you do in the game on your Discord profile. off turns it off.
+discord = on
 
-; Join from Discord: off in Dawngate Reborn.
-discord_join = off
+; Join from Discord: on (the default) lets friends on Discord join your party or lobby. off turns it off.
+discord_join = on
 
 ; The Discord application the status is shown as (its id, a number). Empty: the one built into this release.
 discord_app_id =
@@ -293,10 +293,22 @@ func RunClient(args []string, o IO) int {
 	}
 	prefsPath := preferencesPropPath(*lane)
 	fpsCap := readPreferencesFPS(prefsPath)
-	// Discord Rich Presence is intentionally disabled in Dawngate Reborn so Discord never shows OpenDawngate activity.
-	_ = *discordFlag
-	_ = *discordJoinFlag
-	dc := discordConfig{on: false, join: false}
+	dc, err := discordSetting(*discordFlag, ccfg, *lane != "" || *park || *nonInteractive, discordEnv)
+	if err != nil {
+		return o.fail("%v", err)
+	}
+	var joinWhy string
+	dc.join, joinWhy, err = discordJoinSetting(*discordJoinFlag, ccfg, dc)
+	if err != nil {
+		return o.fail("%v", err)
+	}
+	fmt.Fprintf(o.Out, "  discord  %s\n", dc.why)
+	if joinWhy != "" {
+		fmt.Fprintf(o.Out, "  discord  %s\n", joinWhy)
+	}
+	if dc.join {
+		registerLaunch(o, dc)
+	}
 	mode, err := tunnelMode(firstNonEmpty(*tunnelFlag, ccfg["tunnel"]))
 	if err != nil {
 		return o.fail("%v", err)
@@ -523,7 +535,10 @@ func RunClient(args []string, o IO) int {
 			return o.fail("The server list of an earlier start can't be removed: %v (is the game running?)", err)
 		}
 	}
-	var tracker *presenceTracker // unused (Discord Rich Presence disabled)
+	var tracker *presenceTracker
+	if dc.on && picker {
+		tracker = newPresenceTracker(nil)
+	}
 	var joinFront *Front
 	if picker {
 		md, mdWhy, err := mapDownloadSetting(*mapDownloadFlag, ccfg, o.ExeDir, o.Out)
@@ -583,9 +598,17 @@ func RunClient(args []string, o IO) int {
 		defer signal.Stop(interrupt)
 		return runEditor(o, ed, c, game, !*nonInteractive && *lane == "" && !*park, interrupt)
 	}
-	_ = tracker
-	_ = joinFront
-	return play(o, l, *park, gameArgs, nil, rebornAcct)
+	var presence func(pid int) func()
+	if dc.on {
+		var onJoin func(string)
+		if dc.join && joinFront != nil {
+			onJoin = joinFront.DiscordJoinSecret
+		}
+		presence = func(pid int) func() {
+			return startPresence(dc, pid, tracker, func(f string, a ...any) { fmt.Fprintf(o.Out, "  discord  "+f+"\n", a...) }, onJoin)
+		}
+	}
+	return play(o, l, *park, gameArgs, presence, rebornAcct)
 }
 
 // ownServerDomain is the web domain the player copy's login links use: Start-Server.ini's web_domain when the

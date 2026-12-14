@@ -61,7 +61,7 @@ func (r *trackerRig) expect(step, details, state string, size int, start time.Ti
 	if size > 0 && a.PartyMax != 5 {
 		r.t.Errorf("%s: party max %d", step, a.PartyMax)
 	}
-	if a.LargeImage != "logo" || a.LargeText != "Dawngate" {
+	if a.LargeImage != "logo" || a.LargeText != "Dawngate Reborn" {
 		r.t.Errorf("%s: assets %q %q", step, a.LargeImage, a.LargeText)
 	}
 }
