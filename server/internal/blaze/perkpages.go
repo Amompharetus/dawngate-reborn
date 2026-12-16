@@ -270,30 +270,55 @@ func loadoutPages(a store.Account, c *content.Content) uint32 {
 	return n
 }
 
+// loadoutPageItemID returns the catalog ID of the loadout-page item in c, if present.
+func loadoutPageItemID(c *content.Content) (uint32, bool) {
+	for _, it := range c.Items {
+		if it.ItemType == content.ItemLoadoutPage {
+			return it.CatalogID, true
+		}
+	}
+	return 0, false
+}
+
 // ensurePages gives the account a perk page per loadout-page item it owns (a new account owns one: its
 // first page, R11: "a new account needs a page"); accounts made before B7c get theirs at their next
-// login. Then, if the content has the starter page's parts and no page was ever saved (starterDue), the
-// first page becomes the starter page and the account owns at least the items it uses; so a new account
-// starts with it and an older one gets it once. Without content nothing happens.
+// login. With Policy.UnlockAllPerkPages, accounts with fewer than pageLimit() loadout pages are topped
+// up to pageLimit() for free without touching currency or any existing pages. Then, if the content has
+// the starter page's parts and no page was ever saved (starterDue), the first page becomes the starter
+// page and the account owns at least the items it uses; so a new account starts with it and an older
+// one gets it once. Without content nothing happens.
 func (s *Server) ensurePages(acct store.Account) store.Account {
 	if s.Content.Empty() {
 		return acct
 	}
+	lpID, haveLP := loadoutPageItemID(s.Content)
+	limit := s.pageLimit()
 	starter, haveStarter := StarterPage(s.Content)
-	due := func(a store.Account) (pages, page bool) {
-		return uint32(len(a.PerkPages)) < loadoutPages(a, s.Content), haveStarter && starterDue(a.PerkPages)
+	needUnlock := func(a store.Account) bool {
+		return s.Policy.UnlockAllPerkPages && haveLP && loadoutPages(a, s.Content) < limit
 	}
-	if pages, page := due(acct); !pages && !page {
+	due := func(a store.Account) (unlock, pages, page bool) {
+		return needUnlock(a), uint32(len(a.PerkPages)) < loadoutPages(a, s.Content), haveStarter && starterDue(a.PerkPages)
+	}
+	if unlock, pages, page := due(acct); !unlock && !pages && !page {
 		return acct
 	}
 	var added []uint32
 	var starterID uint32
 	got, err := s.Store.Update(acct.UserID, func(a *store.Account) {
 		added, starterID = nil, 0
+		if needUnlock(*a) {
+			if a.Items == nil {
+				a.Items = map[uint32]uint32{}
+			}
+			if have := loadoutPages(*a, s.Content); have < limit {
+				a.Items[lpID] += limit - have
+			}
+		}
 		for uint32(len(a.PerkPages)) < loadoutPages(*a, s.Content) {
 			added = append(added, a.AddPage().ID)
 		}
-		if _, page := due(*a); page {
+		if _, _, page := due(*a); page {
 			first := &a.PerkPages[0]
 			first.Name, first.Shapes = starter.Name, store.ClonePages([]store.PerkPage{starter})[0].Shapes
 			if a.Items == nil {

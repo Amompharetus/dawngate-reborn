@@ -9,7 +9,7 @@ import (
 // In-game Frame rate limit (OptionFrameRateLimit, FNV-1 = 0x96C4FFC0), HUD Scale (OptionHudScale,
 // FNV-1 = 0x8BCFBBED), and Classic Music (OptionClassicMusic, FNV-1 = 0x8A1C1247) options.
 //
-// Four hooks share the .dgx piece "fpslimit" and a 16-byte writable .tls staging block at 0x01C00110:
+// Four hooks share the .dgx piece "fpslimit" and a 24-byte writable .tls staging block at 0x01C00110:
 //  1. FrameLimiter (0x006B1B0C, 8 bytes): when no -fps: command-line flag overrides it, reads the live
 //     OptionFrameRateLimit preset index (0..7) directly from ConfigManager::GetOption and writes the matching
 //     float from {30, 60, 100, 120, 144, 165, 240, 360} into the live foreground FPS cap float [0x01978A78].

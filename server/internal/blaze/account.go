@@ -26,6 +26,9 @@ type Policy struct {
 	// PerkPages is the most perk pages an account can have (B7c, dgserver --perk-pages; the loadout
 	// page's GameItem.STCK); 0 = DefaultPerkPages.
 	PerkPages uint32
+	// UnlockAllPerkPages tops up every account's loadout pages to pageLimit() for free at login
+	// (without spending currency or modifying any existing pages). True by default in DefaultPolicy.
+	UnlockAllPerkPages bool
 	// SpentElsewhere is a test aid (B7c-live, dgserver --test-spent-elsewhere): right before a purchase
 	// is checked, the account's balance in the purchase's currency drops to 0, as if spent in another
 	// session after the client last fetched it. The client never sends an unaffordable purchase by
@@ -44,7 +47,7 @@ const (
 // DefaultPolicy is everything owned, DefaultStartEC/DefaultStartPC, the first-time-user gate open for
 // every account (--ftue-required restores the original's closed gate), DefaultPerkPages.
 func DefaultPolicy() Policy {
-	return Policy{Owned: content.OwnAll, StartEC: DefaultStartEC, StartPC: DefaultStartPC, PerkPages: DefaultPerkPages, FTUEDone: true, NewsSeen: true}
+	return Policy{Owned: content.OwnAll, StartEC: DefaultStartEC, StartPC: DefaultStartPC, PerkPages: DefaultPerkPages, UnlockAllPerkPages: true, FTUEDone: true, NewsSeen: true}
 }
 
 // grant gives an account the new-account content once (inventory, avatar, currencies) and logs it.

@@ -50,6 +50,7 @@ var dgxLayout = []dgxPiece{
 	{"fowhide", 0x1040, 0x080},         // hide fogged/faded objects past ignoreFrustumCheck and zero velocity on EnterFoW
 	{"surroundclamp", 0x10C0, 0x060},   // clamp super-ultrawide / NVIDIA Surround lobby windows to 16:9 centered
 	{"clipboard", 0x1120, 0x0C0},       // implement Scaleform AS3 flash.system.System.setClipboard via Win32 clipboard APIs
+	{"gameovermusic", 0x11E0, 0x0C0},   // trigger Dynamic Music Victory/Defeat stingers in GameOverState::OnGameOver
 }
 
 // dgxPieceAt returns a piece's VA and room.

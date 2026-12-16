@@ -336,12 +336,13 @@ local function installDynamicMusic()
     smoothedDiff = 0.0,
     kills = { [1] = 0, [2] = 0 },
     wasAlive = {},
-    lastHp = {},
     lastCombat = {},
     intensity = {},
     intensityLastChange = {},
     teamState = { [1] = 2, [2] = 2 },       -- 0=Losing, 1=Disadvantage, 2=Neutral, 3=Advantage, 4=Winning
     teamLastChange = { [1] = -100.0, [2] = -100.0 },
+    specState = 2,                          -- Spectator |W|: 2=Neutral, 3=Advantage, 4=Winning
+    specLastChange = -100.0,
     lastProtoStop = -100.0,
     assets = {},
     hooked = {},
@@ -358,6 +359,76 @@ local function installDynamicMusic()
     [3] = 'Music_State_Advantage.ClientFeedbackDef',
     [4] = 'Music_State_Winning.ClientFeedbackDef',
   }
+
+  -- Only Shaper, Objective (Parasite / Spirit Wells), and Structure (Bindings / Guardian) combat
+  -- raises per-player music_intensity to high; lane minions (0..2), jungle camps (3,6,7), and wards (16) stay low.
+  local QUALIFYING_NPCS = {
+    [8] = true,   -- nNPCType.ObjectiveMajor (Parasite)
+    [9] = true,   -- nNPCType.Tower (Binding)
+    [10] = true,  -- nNPCType.GoldMine (Spirit Well)
+    [11] = true,  -- nNPCType.PlayerPet (Shaper summon/turret)
+    [12] = true,  -- nNPCType.Follower (Spirit Well worker)
+    [13] = true,  -- nNPCType.Guardian
+    [14] = true,  -- nNPCType.Nub (Guardian shield nub)
+    [15] = true,  -- nNPCType.Locus (Guardian/core destructible)
+  }
+
+  local function recordMusicDamage(me, other, dmg)
+    if st.stopped then return end
+    local none = kObjIDNone
+    if me == nil or me == none or other == nil or other == none or other == me then return end
+    if type(dmg) == 'number' and dmg <= 0.0 then return end
+    if not (nGameSimulator and nGameSimulator.GetMatchTime and nGameObject and nPlayer) then return end
+    local t = nGameSimulator.GetMatchTime()
+    if type(t) ~= 'number' or t < 0.2 then return end
+    if nPlayer.IsPlayerControlledObject and nPlayer.IsPlayerControlledObject(me) ~= true then return end
+    if nGameObject.IsAlive and nGameObject.IsAlive(me) ~= true then return end
+    local myTeam = (nGameObject.GetTeam and nGameObject.GetTeam(me)) or 0
+    local otherTeam = (nGameObject.GetTeam and nGameObject.GetTeam(other)) or 0
+    if myTeam ~= 0 and otherTeam == myTeam then return end
+
+    local qual = false
+    local petOwner = nil
+    if nPlayer.IsPlayerControlledObject and nPlayer.IsPlayerControlledObject(other) == true then
+      qual = true
+    else
+      if nGameObject.GetOwnerID then
+        local okO, own = pcall(nGameObject.GetOwnerID, other)
+        if okO and own ~= nil and own ~= none and own ~= me
+           and nPlayer.IsPlayerControlledObject and nPlayer.IsPlayerControlledObject(own) == true then
+          local oTeam = (nGameObject.GetTeam and nGameObject.GetTeam(own)) or 0
+          if myTeam == 0 or oTeam ~= myTeam then
+            qual = true
+            petOwner = own
+          end
+        end
+      end
+      if not qual and nDirector and nDirector.GetParasiteID then
+        local okP, para = pcall(nDirector.GetParasiteID)
+        if okP and para ~= nil and para ~= none and other == para then
+          qual = true
+        end
+      end
+      if not qual and nGameObject.GetNPCType then
+        local okN, npc = pcall(nGameObject.GetNPCType, other)
+        if okN and npc ~= nil and QUALIFYING_NPCS[npc] then
+          qual = true
+        end
+      end
+    end
+
+    if not qual then return end
+    if not (nPlayer.IsBot and nPlayer.IsBot(me) == true) then
+      st.lastCombat[tostring(me)] = t
+    end
+    if petOwner ~= nil and not (nPlayer.IsBot and nPlayer.IsBot(petOwner) == true) then
+      if not nGameObject.IsAlive or nGameObject.IsAlive(petOwner) == true then
+        st.lastCombat[tostring(petOwner)] = t
+      end
+    end
+  end
+
+  M.OnMusicDamage = function(me, other, dmg) pcall(recordMusicDamage, me, other, dmg) end
 
   local function getAsset(name)
     local a = st.assets[name]
@@ -538,10 +609,8 @@ local function installDynamicMusic()
     local g1 = guardRatio(1)
     local g2 = guardRatio(2)
     if (g1 <= 0.0 or g2 <= 0.0) and not st.stopped then
-      local aStopDyn = getAsset('Music_Stop_Dynamic.ClientFeedbackDef')
-      if aStopDyn ~= nil and nClientFeedback.SendEventToAllPlayers then
-        pcall(nClientFeedback.SendEventToAllPlayers, aStopDyn, none, none)
-      end
+      -- Leave Play_In_Game_Music_Default playing so the client GameOverState::OnGameOver hook
+      -- transitions cleanly into the composed Victory/Defeat stinger; GameOverState::Exit stops it.
       st.stopped = true
       return
     end
@@ -557,37 +626,64 @@ local function installDynamicMusic()
       st.smoothedDiff = 0.75 * st.smoothedDiff + 0.25 * rawDiff
     end
 
-    for team = 1, 2 do
-      local adv = (team == 1) and st.smoothedDiff or -st.smoothedDiff
-      local cur = st.teamState[team]
-      local nxt = evalTeamState(adv, cur)
-      -- Step at most +/-1 tier per transition so Wwise always uses an authored adjacent transition segment
-      if nxt > cur + 1 then nxt = cur + 1
-      elseif nxt < cur - 1 then nxt = cur - 1 end
-      if nxt ~= cur and (t - st.teamLastChange[team] >= 20.0) then
-        local a = getAsset(STATE_DEFS[nxt])
-        if a ~= nil and nClientFeedback.SendEventToPlayer and type(objs) == 'table' then
-          -- Send per-player instead of SendEventToPlayersOnTeam because Dawngate.exe
-          -- hardcodes includeSpectators=true for SendEventToPlayersOnTeam, which leaked
-          -- both teams' momentum states to spectators. Spectators stay on Neutral/Low.
-          for _, obj in ipairs(objs) do
-            if obj ~= nil and obj ~= none then
-              local isBot = nPlayer.IsBot and (nPlayer.IsBot(obj) == true)
-              if not isBot and nGameObject.GetTeam and nGameObject.GetTeam(obj) == team then
-                if aStopProto ~= nil then
-                  pcall(nClientFeedback.SendEventToPlayer, obj, aStopProto, none, none)
+    -- Hold off on match_status shifts for the first 75s, and enforce a 40s minimum cooldown
+    -- between in-match state changes so each composed transition segment finishes cleanly.
+    if t >= 75.0 then
+      for team = 1, 2 do
+        local adv = (team == 1) and st.smoothedDiff or -st.smoothedDiff
+        local cur = st.teamState[team]
+        local nxt = evalTeamState(adv, cur)
+        -- Step at most +/-1 tier per transition so Wwise always uses an authored adjacent transition segment
+        if nxt > cur + 1 then nxt = cur + 1
+        elseif nxt < cur - 1 then nxt = cur - 1 end
+        if nxt ~= cur and (t - st.teamLastChange[team] >= 40.0) then
+          local a = getAsset(STATE_DEFS[nxt])
+          if a ~= nil and nClientFeedback.SendEventToPlayer and type(objs) == 'table' then
+            -- Send per-player instead of SendEventToPlayersOnTeam because Dawngate.exe
+            -- hardcodes includeSpectators=true for SendEventToPlayersOnTeam, which would leak
+            -- both teams' momentum states to spectators.
+            for _, obj in ipairs(objs) do
+              if obj ~= nil and obj ~= none then
+                local isBot = nPlayer.IsBot and (nPlayer.IsBot(obj) == true)
+                if not isBot and nGameObject.GetTeam and nGameObject.GetTeam(obj) == team then
+                  if aStopProto ~= nil then
+                    pcall(nClientFeedback.SendEventToPlayer, obj, aStopProto, none, none)
+                  end
+                  pcall(nClientFeedback.SendEventToPlayer, obj, a, none, none)
                 end
-                pcall(nClientFeedback.SendEventToPlayer, obj, a, none, none)
               end
             end
+            st.teamState[team] = nxt
+            st.teamLastChange[team] = t
           end
-          st.teamState[team] = nxt
-          st.teamLastChange[team] = t
+        end
+      end
+
+      -- Spectator |W| momentum: follow whichever team is further ahead (Neutral / Advantage / Winning).
+      local absAdv = math.abs(st.smoothedDiff)
+      local sCur = st.specState or 2
+      local sNxt = evalTeamState(absAdv, sCur)
+      if sNxt > sCur + 1 then sNxt = sCur + 1
+      elseif sNxt < sCur - 1 then sNxt = sCur - 1 end
+      if sNxt < 2 then sNxt = 2 end
+      if sNxt ~= sCur and (t - (st.specLastChange or -100.0) >= 40.0) then
+        local sa = getAsset(STATE_DEFS[sNxt])
+        if sa ~= nil and nClientFeedback.SendEventToPlayersOnTeam then
+          -- Team 7 sets bit 0x80 (matches zero Team 1/2/neutral players); PlayerMaskForTeams
+          -- hardcodes includeSpectators=true, so team=7 delivers exclusively to spectators (slots 10..14).
+          if aStopProto ~= nil then
+            pcall(nClientFeedback.SendEventToPlayersOnTeam, 7, aStopProto, none, none)
+          end
+          pcall(nClientFeedback.SendEventToPlayersOnTeam, 7, sa, none, none)
+          st.specState = sNxt
+          st.specLastChange = t
         end
       end
     end
 
-    -- Pass 2: per-player combat intensity (locked out for 8.5s after a team momentum transition so stingers never overlap)
+    -- Pass 2: per-player Shaper/objective/structure combat intensity (10s timeout, driven by
+    -- modifier_DG_ParasiteTimer OnDealtDamage/OnTookDamage -> M.OnMusicDamage; locked out for 11.0s
+    -- after a team momentum transition so NextBar + 8.35s transition segments never overlap).
     if type(objs) == 'table' then
       local aHigh = getAsset('Music_Intensity_High.ClientFeedbackDef')
       local aLow  = getAsset('Music_Intensity_Low.ClientFeedbackDef')
@@ -598,35 +694,10 @@ local function installDynamicMusic()
             local key = tostring(obj)
             local alive = st.wasAlive[key] == true
             local team = nGameObject.GetTeam and nGameObject.GetTeam(obj) or 0
-            local hp = (nGameObject.GetHitPoints and nGameObject.GetHitPoints(obj)) or 0
-            local mhp = (nGameObject.GetMaxHitPoints and nGameObject.GetMaxHitPoints(obj)) or 0
-            local dmgThresh = mhp * 0.04
-            if dmgThresh < 25.0 then dmgThresh = 25.0 end
-            local tookDamage = alive and st.lastHp[key] ~= nil and (hp < st.lastHp[key] - dmgThresh)
-            local npcCombat = alive and nGameObject.IsInCombat and (nGameObject.IsInCombat(obj) == true)
-            local attackingHostile = false
-            if alive and nGameObject.GetTargetID then
-              local tgt = nGameObject.GetTargetID(obj)
-              if tgt ~= nil and tgt ~= none and nGameObject.IsAlive and nGameObject.IsAlive(tgt) == true then
-                local tTeam = nGameObject.GetTeam and nGameObject.GetTeam(tgt) or 0
-                if tTeam ~= team then
-                  local tNpc = nGameObject.GetNPCType and nGameObject.GetNPCType(tgt) or -1
-                  local tIsPlayer = nPlayer.IsPlayerControlledObject and (nPlayer.IsPlayerControlledObject(tgt) == true)
-                  if tIsPlayer or tNpc == 2 or tNpc == 3 or tNpc == 5 then
-                    attackingHostile = true
-                  end
-                end
-              end
-            end
-            if tookDamage or npcCombat or attackingHostile then
-              st.lastCombat[key] = t
-            end
-            st.lastHp[key] = alive and hp or nil
-
-            local desired = (alive and st.lastCombat[key] ~= nil and (t - st.lastCombat[key] <= 14.0)) and 1 or 0
+            local desired = (alive and st.lastCombat[key] ~= nil and (t - st.lastCombat[key] <= 10.0)) and 1 or 0
             local lastChg = st.intensityLastChange[key] or -100.0
-            local teamBusy = (team == 1 or team == 2) and ((t - (st.teamLastChange[team] or -100.0)) < 8.5)
-            local canSwitch = (not teamBusy) and ((desired == 1) or (st.intensity[key] == nil) or ((t - lastChg) >= 10.0))
+            local teamBusy = (team == 1 or team == 2) and ((t - (st.teamLastChange[team] or -100.0)) < 11.0)
+            local canSwitch = (not teamBusy) and ((desired == 1) or (not alive) or (st.intensity[key] == nil) or ((t - lastChg) >= 4.0))
             if desired ~= st.intensity[key] and canSwitch then
               local a = (desired == 1) and aHigh or aLow
               if a ~= nil and nClientFeedback.SendEventToPlayer then

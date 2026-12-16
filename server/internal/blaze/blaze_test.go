@@ -99,7 +99,8 @@ func newPipeSession(t *testing.T) *pipeSession { return newPipeSessionWith(t, ni
 func newPipeSessionWith(t *testing.T, setup func(s *Server)) *pipeSession {
 	ps := &pipeSession{t: t, g: golden.Load(t), done: make(chan struct{})}
 	s := NewServer(logging.New(&ps.log), "127.0.0.1", 17502)
-	s.Policy.NewsSeen = false // golden fixtures expect UATT 0; DefaultPolicy() sets NewsSeen=true
+	s.Policy.NewsSeen = false           // golden fixtures expect UATT 0; DefaultPolicy() sets NewsSeen=true
+	s.Policy.UnlockAllPerkPages = false // golden fixtures expect 1 starter page; DefaultPolicy() unlocks all
 	s.TelemetryPort = 9988
 	s.Now = func() time.Time { return time.Unix(testTime, 0) }
 	s.NewKey = func() string { return testKey }
