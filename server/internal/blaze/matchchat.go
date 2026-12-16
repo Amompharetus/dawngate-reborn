@@ -102,6 +102,32 @@ func (s *Server) matchTeamOf(game, persona int64) (team int64, in bool) {
 	return s.unhosted.teamOf(game, persona)
 }
 
+// matchTeamIfCompleted returns (game, team, true) when key is "GG-<game>" and persona is an active player of that
+// hosted game whose join already completed (NotifyPlayerJoinCompleted was already sent). BlazeRoomsManager only
+// registers its GameListener right before sending createPlaygroup("GG-<game>") (0x00AB1499), so if
+// updateMeshConnection arrived earlier, the client missed onPlayerJoinComplete and never joined TG-<game>-<team>.
+// Sending NotifyGamePlayerTeamChange right after GG-<game> runs the same handler (0x00AB15D0 -> 0x00AB1540) and is a
+// no-op when the client already set its team.
+func (s *Server) matchTeamIfCompleted(key string, persona int64) (game, team int64, ok bool) {
+	mc, parsed := parseMatchChatKey(key)
+	if !parsed || mc.tg {
+		return 0, 0, false
+	}
+	hg := s.hosted.get(mc.game)
+	if hg == nil {
+		return 0, 0, false
+	}
+	hg.mu.Lock()
+	defer hg.mu.Unlock()
+	if hg.ended {
+		return 0, 0, false
+	}
+	if hp := hg.playerLocked(persona); hp != nil && !hp.removed && hp.completed {
+		return mc.game, hp.p.Team, true
+	}
+	return 0, 0, false
+}
+
 // pruneMatchChats takes every member out of game's match chats who may no longer be in them (it left the game, was
 // removed, changed team). The members that stay get NotifyMemberRemovedFromPlaygroup (REAS 0, as for the client's
 // own leavePlaygroup); the one taken out gets nothing: its client leaves the group itself on its removal or team

@@ -152,6 +152,9 @@ func SyntheticExe() []byte {
 	for _, s := range fowHideSites() {
 		put(s.va, s.orig)
 	}
+	for _, s := range surroundClampSites() {
+		put(s.va, s.orig)
+	}
 	put(baseSkinSite, mustHex("3bc3750433c0eb028b008b7c247c508bcfe8d18f690089442410"))
 	put(optTable, optTableFirst)
 	return b

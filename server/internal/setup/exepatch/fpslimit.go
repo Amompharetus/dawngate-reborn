@@ -412,12 +412,13 @@ func buildFPSLimit() fpsLimitLayout {
 	short("eb", "ww_orig")
 
 	label("ww_play_dyn")
+	// Already in-match (DungeonState/SpectatorState already started the soundtrack):
+	// ALWAYS drop duplicate server Music_Start_Dynamic for both Dynamic and Classic (players & spectators)!
+	emit("803d", le32(classicMusicInMatch), []byte{0})
+	near("0f85", "ww_drop")                           // jne ww_drop
 	near("e8", "read_classic_opt")                    // eax = 0 or 1
 	emit("85c0")                                      // test eax, eax
 	short("74", "ww_play_proto")                      // jz ww_play_proto (Dynamic: mark in-match and allow)
-	// Classic Music ON: if already in-match, drop server Music_Start_Dynamic
-	emit("803d", le32(classicMusicInMatch), []byte{0})
-	near("0f85", "ww_drop")                           // jne ww_drop
 	emit("c7442408", le32(wwPlayProto))               // mov dword ptr [esp+8], Play_Prototype_Music
 	short("eb", "ww_play_proto")                      // jmp ww_play_proto
 

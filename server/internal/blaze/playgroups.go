@@ -374,7 +374,14 @@ func registerPlaygroups(s *Server) {
 			how = "created"
 		}
 		// A closed connection takes its member along (a duplicate hook finds nothing to remove).
-		return r.Server.answerJoin(r, res, m.BlazeID, how)
+		reply := r.Server.answerJoin(r, res, m.BlazeID, how)
+		if !res.again {
+			if gid, team, ok := r.Server.matchTeamIfCompleted(req.Key, m.BlazeID); ok {
+				r.Server.Log.Logf("blaze", "   game %d: player %d joined %q after join completion; syncing team %d (NotifyGamePlayerTeamChange)", gid, m.BlazeID, req.Key, team)
+				r.Notify(ComponentGameManager, NotifyGamePlayerTeamChangeID, "NotifyGamePlayerTeamChange", GamePlayerTeamChangeNotification(gid, m.BlazeID, team))
+			}
+		}
+		return reply
 	})
 	// leavePlaygroup (Blaze::Playgroups::LeavePlaygroupRequest 0x012ED2D0: PGID) is what the chat sends
 	// when its key is cleared (game over; cBlazeClientPlaygroup::Leave 0x00AAE170 -> Playgroup 0x00C8F630).

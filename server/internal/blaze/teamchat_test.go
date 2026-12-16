@@ -113,3 +113,78 @@ func TestHostedJoinCompletedMatchmade(t *testing.T) {
 		t.Errorf("log:\n%s", log)
 	}
 }
+
+// TestLateGGJoinSyncsTeamChat verifies that if updateMeshConnection (NotifyPlayerJoinCompleted) arrives before the
+// client's createPlaygroup("GG-<game>"), joining GG-<game> pushes NotifyGamePlayerTeamChange to that player so
+// BlazeRoomsManager sets its team and joins TG-<game>-<team>, while joining GG-<game> before join completion does not.
+func TestLateGGJoinSyncsTeamChat(t *testing.T) {
+	var hosts *gmshost.Manager
+	ts := newTCPServer(t, func(s *Server) {
+		s.MM = matchmaker.New(matchmaker.Config{TeamSize: 1, MinPlayers: 2})
+		l := &gmshost.FakeLauncher{Run: func(env gmshost.Env, p *gmshost.FakeProcess) {
+			gmshost.PlayHost(env, p, func(h *gmshost.HostConn, cg gmshost.CreateGame) error {
+				for _, r := range cg.Roster {
+					if err := h.Send(gmshost.AddPlayer{User: r.User, Index: r.Index}); err != nil {
+						return err
+					}
+				}
+				if err := h.Send(gmshost.GMSUpdate{Phase: gmshost.PhaseInGame}); err != nil {
+					return err
+				}
+				for {
+					if _, err := h.Recv(0); err != nil {
+						return err
+					}
+				}
+			})
+		}}
+		hosts = gmshost.NewManager(gmshost.Config{Log: s.Log, Launcher: l, Pool: gmshost.NewPool(GMSPort+7, GMSPort+7),
+			ExitTimeout: time.Second})
+		if err := hosts.Listen("127.0.0.1:0"); err != nil {
+			t.Fatal(err)
+		}
+		s.Hosts = hosts
+	})
+	t.Cleanup(hosts.Close)
+
+	a, b := ts.client("alpha@example.com"), ts.client("bravo@example.com")
+	a.queue(0)
+	b.queue(0)
+	for _, c := range []*tcpClient{a, b} {
+		c.note(ComponentGameManager, NotifyGameSetupID)
+		c.note(ComponentGameManager, NotifyGameStateChangeID)
+	}
+
+	// Player A joins GG-1 BEFORE updateMeshConnection: should NOT receive NotifyGamePlayerTeamChange.
+	wantOK(t, "A: GG-1 early", a.pgCall(CmdPlaygroupsCreatePlaygroup, chatCreate("GG-1", MatchChatMemberLimit, "GG-1")))
+	a.note(ComponentPlaygroups, NotifyJoinPlaygroupID)
+	a.none(ComponentGameManager, NotifyGamePlayerTeamChangeID, 50*time.Millisecond)
+
+	// Player B completes mesh connection BEFORE joining GG-1 (the race).
+	mesh := tdf.NewWriter().Int("GID", 1).List("TARG", tdf.TypeStruct, []*tdf.Writer{
+		tdf.NewWriter().Int("FLGS", 0).Int("PID", DedicatedServerID).Int("STAT", 2)}).Bytes()
+	wantReply(t, "B mesh", b.gm(CmdGameManagerUpdateMeshConnection, mesh))
+	b.note(ComponentGameManager, NotifyPlayerJoinCompletedID)
+	a.note(ComponentGameManager, NotifyPlayerJoinCompletedID)
+
+	// Now B joins GG-1: B MUST receive NotifyGamePlayerTeamChange for its own team (1); A must NOT.
+	wantOK(t, "B: GG-1 late", b.pgCall(CmdPlaygroupsCreatePlaygroup, chatCreate("GG-1", MatchChatMemberLimit, "GG-1")))
+	b.note(ComponentPlaygroups, NotifyJoinPlaygroupID)
+	tc := decode(t, b.note(ComponentGameManager, NotifyGamePlayerTeamChangeID))
+	tdfcheck.Require(t, "Blaze::GameManager::NotifyGamePlayerTeamChange", GamePlayerTeamChangeNotification(1, b.id, 1))
+	if gid, _ := tc.Int("GID"); gid != 1 {
+		t.Errorf("B team change GID=%d, want 1", gid)
+	}
+	if pid, _ := tc.Int("PID"); pid != b.id {
+		t.Errorf("B team change PID=%d, want %d", pid, b.id)
+	}
+	if tidx, _ := tc.Int("TIDX"); tidx != 1 {
+		t.Errorf("B team change TIDX=%d, want 1", tidx)
+	}
+	a.none(ComponentGameManager, NotifyGamePlayerTeamChangeID, 50*time.Millisecond)
+
+	// B joining TG-1-1 itself should NOT trigger another NotifyGamePlayerTeamChange.
+	wantOK(t, "B: TG-1-1", b.pgCall(CmdPlaygroupsCreatePlaygroup, chatCreate("TG-1-1", MatchChatMemberLimit, "TG-1-1")))
+	b.note(ComponentPlaygroups, NotifyJoinPlaygroupID)
+	b.none(ComponentGameManager, NotifyGamePlayerTeamChangeID, 50*time.Millisecond)
+}
