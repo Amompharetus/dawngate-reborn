@@ -377,7 +377,7 @@ func TestJoinCodeGames(t *testing.T) {
 	wantReply(t, "create practice group", q.gm(CmdGameManagerResetDedicatedServer, practiceGroupRequest(t, g)))
 	q.note(ComponentGameManager, NotifyGameSetupID)
 	qi := q.issueCode(JoinTargetGame, 3)
-	if qi.Code == "" || !qi.Joinable || qi.Kind != JoinKindPracticeGroup || qi.Size != 1 || qi.Max != 5 {
+	if qi.Code == "" || !qi.Joinable || qi.Kind != JoinKindPracticeGroup || qi.Size != 1 || qi.Max != 10 {
 		t.Fatalf("practice group: %+v", qi)
 	}
 	r := ts.client("romeo@example.com")

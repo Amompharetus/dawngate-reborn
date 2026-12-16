@@ -1,6 +1,7 @@
 package launcher
 
 import (
+	"encoding/base64"
 	"errors"
 	"fmt"
 	"net"
@@ -242,6 +243,11 @@ func (f *Front) ServerList() []byte {
 		}
 		fmt.Fprintf(&sb, "server\t%s\t%s\t%s\t%d\t%s\t%d\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n", s.Tag, listField(s.Name), s.Address,
 			s.GatewayPort, s.status(), s.PingMS, s.Served, s.Trusted, fixed, version.Clean(s.Version), s.VState, s.Signup, link)
+	}
+	if f.Layout.Root != "" {
+		if rp, ok := loadRememberedPassword(f.Layout.Root); ok {
+			fmt.Fprintf(&sb, "remember_pw\t1\t%s\t%s\n", listField(rp.Account), base64.StdEncoding.EncodeToString([]byte(rp.Password)))
+		}
 	}
 	sb.WriteString("end\n")
 	f.keepStatuses(sts)

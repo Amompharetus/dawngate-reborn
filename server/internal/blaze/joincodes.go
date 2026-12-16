@@ -285,14 +285,14 @@ func (s *Server) joinStateOf(t joinTarget) (st joinState, ok bool) {
 		if hg.custom.browsable {
 			st.kind, st.size, st.max = JoinKindCustomGame, counts[0]+counts[1], 2*teamCap
 		} else {
-			st.kind, st.size, st.max = JoinKindPracticeGroup, counts[0], teamCap
+			st.kind, st.size, st.max = JoinKindPracticeGroup, counts[0]+counts[1], 2*teamCap
 		}
 		switch {
 		case attrValue(hg.game.Attrs, AttrPrivateMatch) == "1":
 			st.why, st.final = JoinPrivate, true
 		case hg.custom.started:
 			st.why, st.final = JoinStarted, true
-		case hg.custom.browsable && counts[0] >= teamCap && counts[1] >= teamCap, !hg.custom.browsable && counts[0] >= teamCap:
+		case counts[0] >= teamCap && counts[1] >= teamCap:
 			st.why = JoinFull
 		}
 		return st, true

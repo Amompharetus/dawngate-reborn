@@ -1,6 +1,9 @@
 package blaze
 
-import "dawngate/server/internal/progress"
+import (
+	"dawngate/server/internal/progress"
+	"dawngate/server/internal/store"
+)
 
 // UserInfoNewsSeen is the user info attribute bit the client sets when the player dismisses the main
 // menu's news overlay (NewFeatureNotify, roadmap B6, docs/BLAZE.md *The news overlay and the user info
@@ -11,6 +14,15 @@ import "dawngate/server/internal/progress"
 // 0x40000000 on the high word). That reader has one caller and the request's sender (0x00AD3530) one
 // caller, so this is the only bit the client uses.
 const UserInfoNewsSeen = uint64(1) << 62
+
+// userInfoOf returns the account's UATT value sent to the client. With Policy.NewsSeen every
+// account carries UserInfoNewsSeen so the first-login NewFeatureNotify popup never shows.
+func (s *Server) userInfoOf(a store.Account) uint64 {
+	if s.Policy.NewsSeen {
+		return a.UserInfo | UserInfoNewsSeen
+	}
+	return a.UserInfo
+}
 
 // userInfoChanged answers a stored setUserInfoAttribute with UserSessionExtendedDataUpdate, so the
 // client's copy of UATT matches the account: the request itself doesn't change that copy, so without
@@ -24,6 +36,6 @@ func userInfoChanged(r *Request) {
 	}
 	acct := sess.Account
 	r.Notify(ComponentUserSessions, NotifyUserSessionExtendedDataUpdate, "UserSessionExtendedDataUpdate",
-		ExtendedDataUpdateNotification(sess.Persona.ID, acct.UserInfo, progress.Wins(acct.Stats[progress.PlayerStats]), RatingValue(acct),
+		ExtendedDataUpdateNotification(sess.Persona.ID, r.Server.userInfoOf(acct), progress.Wins(acct.Stats[progress.PlayerStats]), RatingValue(acct),
 			r.Server.ShownValue(acct)))
 }

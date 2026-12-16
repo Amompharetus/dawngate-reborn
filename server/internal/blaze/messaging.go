@@ -423,7 +423,7 @@ func (s *Server) dropNonMatchSync(msg ClientMessage) bool {
 	} else if v, ok := msgAttr(msg, MsgAttrTextUnfiltered); ok && v != "" {
 		text = v
 	}
-	if !strings.HasPrefix(text, "~DS|") && text != "~DQ" && !strings.HasPrefix(text, "~DQ|") && !strings.HasPrefix(text, "~DP|") {
+	if !strings.HasPrefix(text, "~DS|") && text != "~DQ" && !strings.HasPrefix(text, "~DQ|") && !strings.HasPrefix(text, "~DP|") && !strings.HasPrefix(text, "~DGLM|") {
 		return false
 	}
 	if msg.TargetType != ObjTypePlaygroup || len(msg.Targets) == 0 {
@@ -443,6 +443,39 @@ func (s *Server) dropNonMatchSync(msg ClientMessage) bool {
 		inGame := hg.state == GameStateInGame
 		hg.mu.Unlock()
 		if !inGame {
+			return true
+		}
+	}
+	return false
+}
+
+// isLightningMatchQuery reports whether msg is a ~DQ sync query sent to an active Lightning items only match's TG chat.
+func (s *Server) isLightningMatchQuery(msg ClientMessage) bool {
+	if msg.Type != MessageTypeChat || msg.TargetType != ObjTypePlaygroup || len(msg.Targets) == 0 {
+		return false
+	}
+	text := ""
+	if v, ok := msgAttr(msg, MsgAttrText); ok && v != "" {
+		text = v
+	} else if v, ok := msgAttr(msg, MsgAttrTextUnfiltered); ok && v != "" {
+		text = v
+	}
+	if text != "~DQ" && !strings.HasPrefix(text, "~DQ|") {
+		return false
+	}
+	for _, id := range msg.Targets {
+		mc, ok := parseMatchChatKey(s.groups.keyOf(id))
+		if !ok || !mc.tg {
+			continue
+		}
+		hg := s.hosted.get(mc.game)
+		if hg == nil {
+			continue
+		}
+		hg.mu.Lock()
+		isL := hg.state == GameStateInGame && hg.custom != nil && hg.custom.rules.ItemPool == "lightning"
+		hg.mu.Unlock()
+		if isL {
 			return true
 		}
 	}
@@ -707,6 +740,21 @@ func registerMessaging(s *Server) {
 			} else {
 				others = append(others, c)
 			}
+		}
+		if r.Server.isLightningMatchQuery(msg) {
+			lmPayload := msg
+			lmPayload.Attrs = []MsgAttr{
+				{Key: MsgAttrText, Value: "~DGLM|1"},
+				{Key: MsgAttrTextUnfiltered, Value: "~DGLM|1"},
+			}
+			lmNote := ServerMessage{
+				ID:      r.Server.msgs.newID(),
+				Name:    sess.Persona.Name,
+				Payload: lmPayload,
+				Source:  sess.Persona.ID,
+				Time:    r.Server.Now().Unix(),
+			}
+			r.Notify(ComponentMessaging, NotifyMessageID, "NotifyMessage", MessageNotification(lmNote))
 		}
 		if len(others) > 0 {
 			r.After(func() {

@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"net"
+	"strings"
 	"sync"
 	"time"
 
@@ -48,8 +49,11 @@ type blazeConn struct {
 	upDone chan struct{} // closed when up's reader has stopped
 	// loginID is the msgId of a login passed to the server whose reply hasn't come yet (loginWait): only a reply
 	// leaves the login screen; after the server's refusal (a wrong password) the login screen still shows
-	loginID   uint32
-	loginWait bool
+	loginID         uint32
+	loginWait       bool
+	pendingRemember int    // +1 remember checked (~r), -1 unchecked (~n), 0 not signaled
+	pendingName     string // account name for remember_pw commit on login reply
+	pendingPass     string // password for remember_pw commit on login reply (never logged)
 
 	upw sync.Mutex // whole frames to the server (the game's and the front's own, writeUp)
 
@@ -222,6 +226,8 @@ func (bc *blazeConn) login(fr fire.Frame, raw []byte) {
 		bc.errorReply(fr, frontErr(FrontErrServer, "the login request: %v", err))
 		return
 	}
+	tag, rememberFlag := splitRememberFlag(tag)
+	pass := extractLoginPass(raw)
 	var b Bookmark
 	switch {
 	case len(tag) > 0 && tag[0] == pickRemove:
@@ -253,7 +259,7 @@ func (bc *blazeConn) login(fr fire.Frame, raw []byte) {
 	}
 	f.logf("Blaze %s: login as %q (typed %q) to %s (%s)", bc.peer, name, mail, b.Tag, b.Gateway())
 	if up, s := bc.upstreamOf(); up != nil && s == f.current() && s.b.Tag == b.Tag && s.b.Gateway() == b.Gateway() {
-		bc.awaitLogin(fr.ID)
+		bc.awaitLogin(fr.ID, rememberFlag, name, pass)
 		if err := bc.writeUp(up, out); err != nil {
 			f.logf("Blaze %s: the server's connection failed: %v", bc.peer, err)
 			bc.gc.Close()
@@ -273,7 +279,7 @@ func (bc *blazeConn) login(fr fire.Frame, raw []byte) {
 		bc.errorReply(fr, asFrontError(err))
 		return
 	}
-	bc.awaitLogin(fr.ID)
+	bc.awaitLogin(fr.ID, rememberFlag, name, pass)
 	if _, err := up.Write(out); err != nil {
 		up.Close()
 		bc.errorReply(fr, frontErr(FrontErrServer, "the login to %s: %v", b.Tag, err))
@@ -340,6 +346,31 @@ func cleanLogin(raw []byte) (mail, name, tag string, out []byte, err error) {
 	return mail, name, tag, out, nil
 }
 
+// splitRememberFlag strips an optional "~r" (remember password checked) or "~n" (unchecked) suffix
+// appended by RememberPassword.as onto the login tag.
+func splitRememberFlag(tag string) (string, int) {
+	if strings.HasSuffix(tag, "~r") {
+		return strings.TrimSuffix(tag, "~r"), 1
+	}
+	if strings.HasSuffix(tag, "~n") {
+		return strings.TrimSuffix(tag, "~n"), -1
+	}
+	return tag, 0
+}
+
+// extractLoginPass reads PASS from an Authentication::login TDF payload without logging it.
+func extractLoginPass(raw []byte) string {
+	if len(raw) <= fire.HeaderLen {
+		return ""
+	}
+	st, err := tdf.Decode(raw[fire.HeaderLen:])
+	if err != nil {
+		return ""
+	}
+	pass, _ := st.Str("PASS")
+	return pass
+}
+
 func (bc *blazeConn) upstream() net.Conn {
 	up, _ := bc.upstreamOf()
 	return up
@@ -397,9 +428,10 @@ func (bc *blazeConn) setUp(up net.Conn, s *frontSession) {
 }
 
 // awaitLogin notes a login passed to the server (its msgId): loginAnswered then looks for its reply.
-func (bc *blazeConn) awaitLogin(id uint32) {
+func (bc *blazeConn) awaitLogin(id uint32, remember int, name, pass string) {
 	bc.umu.Lock()
 	bc.loginID, bc.loginWait = id, true
+	bc.pendingRemember, bc.pendingName, bc.pendingPass = remember, name, pass
 	bc.umu.Unlock()
 }
 
@@ -413,14 +445,27 @@ func (bc *blazeConn) loginAnswered(fr fire.Frame, s *frontSession) {
 	}
 	bc.umu.Lock()
 	match := bc.loginWait && fr.ID == bc.loginID
+	var rem int
+	var rName, rPass string
 	if match {
 		bc.loginWait = false
+		rem, rName, rPass = bc.pendingRemember, bc.pendingName, bc.pendingPass
+		bc.pendingRemember, bc.pendingName, bc.pendingPass = 0, "", ""
 	}
 	bc.umu.Unlock()
 	if !match {
 		return
 	}
 	if fr.Type == fire.Reply {
+		if bc.f.Layout.Root != "" {
+			if rem > 0 && rPass != "" {
+				_ = saveRememberedPassword(bc.f.Layout.Root, rName, rPass)
+				bc.f.wantList()
+			} else if rem < 0 {
+				clearRememberedPassword(bc.f.Layout.Root)
+				bc.f.wantList()
+			}
+		}
 		bc.f.setAtLogin(false)
 		bc.f.setAuthed(bc, true)
 		return

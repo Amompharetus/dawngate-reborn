@@ -677,12 +677,12 @@ func (s *Server) joinCustomGame(r *Request, hg *hostedGame) []byte {
 			return fail(ErrGameInProgress, "started: only a spectator may join")
 		case hg.custom.draft != nil: // RULES5b: the draft's seats are fixed
 			return fail(ErrGameInProgress, "a draft runs: only a spectator may join")
-		case !hg.custom.browsable: // a practice group
-			if tidx != 0 && tidx != 0xFFFF {
-				s.Log.Logf("blaze", "   joinGame: game %d: player %d asked for team %d; a practice group's players join team 0",
-					gid, me, tidx)
-			}
+		case !hg.custom.browsable && (tidx == 0 || tidx == 1):
+		case !hg.custom.browsable: // a practice group: fill team 0 first (up to TeamCap), then team 1
 			tidx = 0
+			if counts[0] >= hg.game.TeamCap {
+				tidx = 1
+			}
 		case tidx == 0 || tidx == 1:
 		default: // 0xFFFF: any player team, the one with fewer players
 			tidx = 0
@@ -1032,13 +1032,8 @@ func registerCustomGames(s *Server) {
 				teams[hp.p.ID] = hp.p.Team
 			}
 		}
-		ignored := 0
 		for _, m := range moves {
 			if _, ok := teams[m.pid]; ok && m.team >= 0 && m.team < int64(len(hg.game.TeamIDs)) {
-				if !hg.custom.browsable && m.team != 0 {
-					ignored++
-					continue
-				}
 				teams[m.pid] = m.team
 			}
 		}
@@ -1076,9 +1071,6 @@ func registerCustomGames(s *Server) {
 		r.Server.Log.Logf("blaze", "   game %d: teams swapped: %d asked, %d moved %v", gid, len(moves), len(moved), moved)
 		if len(moved) > 0 { // SEC6: a moved player leaves its old team chat (matchchat.go)
 			r.Server.pruneMatchChats(gid)
-		}
-		if ignored > 0 {
-			r.Server.Log.Logf("blaze", "   game %d: %d moves off team 0 ignored (a practice group)", gid, ignored)
 		}
 		r.After(func() {
 			for _, m := range moved {

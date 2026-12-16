@@ -807,7 +807,7 @@ func (hg *hostedGame) pushExtendedData(ps []afterGamePush) {
 		}
 		if p.own {
 			p.hp.conn.Push(s, ComponentUserSessions, NotifyUserSessionExtendedDataUpdate, "UserSessionExtendedDataUpdate",
-				ExtendedDataUpdateNotification(p.hp.p.ID, acct.UserInfo, progress.Wins(acct.Stats[progress.PlayerStats]),
+				ExtendedDataUpdateNotification(p.hp.p.ID, s.userInfoOf(acct), progress.Wins(acct.Stats[progress.PlayerStats]),
 					RatingValue(acct), s.ShownValue(acct)))
 		}
 		if p.others {

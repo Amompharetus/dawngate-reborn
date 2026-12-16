@@ -750,9 +750,9 @@ func practiceGroupRequest(t *testing.T, g *golden.Data) []byte {
 	return createRequest(t, g, "1042", "")
 }
 
-// A practice group's players are all on team 0, the group's own, whatever TIDX their join asks for (VPSLIVE: a client
-// answering a stale invite asked for TIDX 1 and played against its group, unseen in the group's lobby); the admin's
-// swap can't move one off it; a sixth player finds the team full; the host's start has the five on team 1.
+// A practice group supports two teams of 5 (10 players total): default joins (0xFFFF) fill team 0 first then team 1,
+// explicit team 1 joins go to team 1, the admin can swap players between team 0 and team 1, and an 11th player finds
+// both teams full.
 func TestPracticeGroupTeams(t *testing.T) {
 	ts, host := newCustomHostServer(t, nil)
 	g := golden.Load(t)
@@ -764,46 +764,51 @@ func TestPracticeGroupTeams(t *testing.T) {
 	a.note(ComponentGameManager, NotifyGameSetupID)
 
 	var others []*tcpClient
-	for i, tidx := range []int64{1, 0, 0xFFFF, 1} { // the stale invite's TIDX 1 first
+	// 4 more on team 0 (via 0xFFFF -> fills team 0 to 5), then 5 on team 1 (via 0xFFFF -> spills into team 1)
+	for i := 0; i < 9; i++ {
 		c := ts.client(fmt.Sprintf("p%d@example.com", i))
 		others = append(others, c)
-		ts.s.noteGameInvite(1, a.id, []int64{c.id}, "") // a practice group takes those its members invited
-		wantReply(t, fmt.Sprintf("join %d (TIDX %d)", i, tidx),
-			c.gm(CmdGameManagerJoinGame, tdf.NewWriter().Int("GID", 1).Int("TIDX", tidx).Bytes()))
+		ts.s.noteGameInvite(1, a.id, []int64{c.id}, "")
+		wantReply(t, fmt.Sprintf("join %d", i),
+			c.gm(CmdGameManagerJoinGame, tdf.NewWriter().Int("GID", 1).Int("TIDX", 0xFFFF).Bytes()))
 		pj := decode(t, a.note(ComponentGameManager, NotifyPlayerJoiningID))
 		pdat, _ := pj.Sub("PDAT")
-		if team, _ := pdat.Int("TIDX"); team != 0 {
-			t.Errorf("player %d (asked TIDX %d): team %d", i, tidx, team)
+		wantTeam := int64(0)
+		if i >= 4 {
+			wantTeam = 1
+		}
+		if team, _ := pdat.Int("TIDX"); team != wantTeam {
+			t.Errorf("player %d: team %d, want %d", i, team, wantTeam)
 		}
 	}
 	f := ts.client("full@example.com")
 	ts.s.noteGameInvite(1, a.id, []int64{f.id}, "")
-	wantError(t, "a sixth joins", f.gm(CmdGameManagerJoinGame, tdf.NewWriter().Int("GID", 1).Int("TIDX", 1).Bytes()), ErrTeamFull)
+	wantError(t, "an 11th joins", f.gm(CmdGameManagerJoinGame, tdf.NewWriter().Int("GID", 1).Int("TIDX", 0xFFFF).Bytes()), ErrGameFull)
 
+	// Host swaps a team-0 player with a team-1 player
 	swap := tdf.NewWriter().Int("GID", 1).List("LGAM", tdf.TypeStruct, []*tdf.Writer{
-		tdf.NewWriter().Int("PID", others[0].id).Int("TIDX", 1)})
-	wantReply(t, "swap to team 1", a.gm(CmdGameManagerSwapPlayersTeam, swap.Bytes()))
-	a.none(ComponentGameManager, NotifyGamePlayerTeamChangeID, 50*time.Millisecond)
+		tdf.NewWriter().Int("PID", others[0].id).Int("TIDX", 1),
+		tdf.NewWriter().Int("PID", others[4].id).Int("TIDX", 0),
+	})
+	wantReply(t, "swap teams", a.gm(CmdGameManagerSwapPlayersTeam, swap.Bytes()))
+	a.note(ComponentGameManager, NotifyGamePlayerTeamChangeID)
+	a.note(ComponentGameManager, NotifyGamePlayerTeamChangeID)
 
 	wantReply(t, "start", a.gm(CmdGameManagerAdvanceGameState, golden.Bytes(t, decodeCase(t, g, "advancegamestate_request"))))
 	sg := hostNext[gmshost.StartGame](t, host)
-	if len(sg.Roster) != 5 {
+	if len(sg.Roster) != 10 {
 		t.Fatalf("startGame roster %s", describeRoster(sg.Roster))
 	}
+	var c1, c2 int
 	for _, e := range sg.Roster {
-		if e.Team != 1 || e.Spectator {
-			t.Errorf("startGame roster %s", describeRoster(sg.Roster))
-			break
+		if e.Team == 1 {
+			c1++
+		} else if e.Team == 2 {
+			c2++
 		}
 	}
-	log := ts.log.String()
-	for _, want := range []string{`a practice group game (GameFlags 0x412`,
-		"joinGame: game 1: player 2000000002 asked for team 1; a practice group's players join team 0",
-		"joinGame: game 1: team 0 full; error reply",
-		"game 1: 1 moves off team 0 ignored (a practice group)"} {
-		if !strings.Contains(log, want) {
-			t.Errorf("log lacks %q", want)
-		}
+	if c1 != 5 || c2 != 5 {
+		t.Errorf("startGame team counts (%d, %d), want (5, 5)", c1, c2)
 	}
 }
 

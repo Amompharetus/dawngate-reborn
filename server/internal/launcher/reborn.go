@@ -664,6 +664,7 @@ func saveRebornAccount(exeDir string, a savedRebornAccount) error {
 		_ = os.Remove(tmp)
 		return err
 	}
+	clearRememberedIfDifferent(filepath.Join(exeDir, "Dawngate-Data"), a.Account)
 	return nil
 }
 
@@ -672,6 +673,7 @@ func clearSavedRebornAccount(exeDir string) {
 	for _, legacy := range legacyAccountFiles {
 		_ = os.Remove(filepath.Join(exeDir, legacy))
 	}
+	clearRememberedPassword(filepath.Join(exeDir, "Dawngate-Data"))
 }
 
 type apiAccountResp struct {
@@ -957,6 +959,7 @@ func rebornChangeUsername(o IO, in *bufio.Reader, apiBase string, cur *savedRebo
 		if err := saveRebornAccount(o.ExeDir, *updated); err != nil {
 			fmt.Fprintf(o.Out, "    note: could not save %s: %v\n", rebornAccountFile, err)
 		}
+		updateRememberedAccount(filepath.Join(o.ExeDir, "Dawngate-Data"), updated.Account)
 		fmt.Fprintf(o.Out, "  Username updated to %q! Use %q on the in-game login screen.\n", updated.Account, updated.Account)
 		return updated, nil
 	}
@@ -1005,6 +1008,7 @@ func rebornChangePassword(o IO, in *bufio.Reader, apiBase string, cur *savedRebo
 		if err := saveRebornAccount(o.ExeDir, *updated); err != nil {
 			fmt.Fprintf(o.Out, "    note: could not save %s: %v\n", rebornAccountFile, err)
 		}
+		updateRememberedPassword(filepath.Join(o.ExeDir, "Dawngate-Data"), updated.Account, pw)
 		fmt.Fprintln(o.Out, "  Password updated! You can now log in from any PC with your new password.")
 		return updated, nil
 	}

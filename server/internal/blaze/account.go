@@ -19,6 +19,10 @@ type Policy struct {
 	// B10). True by default; dgserver --ftue-required clears it, then only accounts whose
 	// stored Flags have the bit pass the gate (the original game's behavior).
 	FTUEDone bool
+	// NewsSeen gives every account UserInfoNewsSeen (bit 62) in UserSessionExtendedData.UATT, so the
+	// obsolete first-login news popup (European Alpha / NA servers / Living Lore, NewFeatureNotifyUI)
+	// never appears on new or existing accounts. True by default in DefaultPolicy.
+	NewsSeen bool
 	// PerkPages is the most perk pages an account can have (B7c, dgserver --perk-pages; the loadout
 	// page's GameItem.STCK); 0 = DefaultPerkPages.
 	PerkPages uint32
@@ -40,7 +44,7 @@ const (
 // DefaultPolicy is everything owned, DefaultStartEC/DefaultStartPC, the first-time-user gate open for
 // every account (--ftue-required restores the original's closed gate), DefaultPerkPages.
 func DefaultPolicy() Policy {
-	return Policy{Owned: content.OwnAll, StartEC: DefaultStartEC, StartPC: DefaultStartPC, PerkPages: DefaultPerkPages, FTUEDone: true}
+	return Policy{Owned: content.OwnAll, StartEC: DefaultStartEC, StartPC: DefaultStartPC, PerkPages: DefaultPerkPages, FTUEDone: true, NewsSeen: true}
 }
 
 // grant gives an account the new-account content once (inventory, avatar, currencies) and logs it.
@@ -64,6 +68,9 @@ func (s *Server) grant(acct store.Account) store.Account {
 		}
 		a.EC += s.Policy.StartEC
 		a.PC += s.Policy.StartPC
+		if s.Policy.NewsSeen {
+			a.UserInfo |= UserInfoNewsSeen
+		}
 		a.Granted = true
 	})
 	if err != nil && err != store.ErrNoAccount {

@@ -401,6 +401,12 @@ type Options struct {
 	NoFowHide bool
 	// NoSurroundClamp leaves out the NVIDIA Surround / super-ultrawide lobby 16:9 clamp
 	NoSurroundClamp bool
+	// NoMemberInvite leaves out allowing non-host lobby/party members to invite players via context menu
+	NoMemberInvite bool
+	// NoClipboard leaves out implementing Scaleform AS3 System.setClipboard via Win32 clipboard APIs
+	NoClipboard bool
+	// NoPracticeLobby leaves out opening the 10-slot two-team lobby UI for Practice Group games
+	NoPracticeLobby bool
 }
 
 // Error is a refusal: the exe isn't the expected build, or the options don't fit the profile (patch_client.py's
@@ -1194,6 +1200,52 @@ func Patch(orig, modulus []byte, o Options) ([]byte, string, error) {
 		}
 		summary += fmt.Sprintf("; clamp super-ultrawide / NVIDIA Surround lobby windows to 16:9 centered (cave at 0x%08x)", scVA)
 	}
+	// --- allow non-host members of Custom, Practice, and Versus lobbies to invite players
+	miSites := memberInviteSites()
+	for _, s := range miSites {
+		if err := expect(s.va, s.orig, "the BuildPlayerContextMenu / HandlePlayerContextMenu admin invite check"); err != nil {
+			return nil, "", err
+		}
+	}
+	if !o.NoMemberInvite {
+		for _, s := range miSites {
+			write(s.va, s.new)
+		}
+		summary += "; allow non-host lobby/party members to invite players"
+	}
+	// --- implement Scaleform AS3 flash.system.System.setClipboard(str) via Win32 clipboard APIs
+	cbSites := clipboardSites()
+	for _, s := range cbSites {
+		if err := expect(s.va, s.orig, "the Scaleform System::setClipboard stub site"); err != nil {
+			return nil, "", err
+		}
+	}
+	if !o.NoDgx && !o.NoClipboard {
+		if img.dllChars&0x40 != 0 || img.characteristics&0x1 == 0 {
+			return nil, "", errorf("exe is relocatable (ASLR or relocations); absolute addresses in the cave would break")
+		}
+		cbVA, err := dgxPlace(data, "clipboard", clipboardCode())
+		if err != nil {
+			return nil, "", err
+		}
+		for _, s := range cbSites {
+			write(s.va, s.new)
+		}
+		summary += fmt.Sprintf("; implement Scaleform System.setClipboard via Win32 clipboard APIs (cave at 0x%08x)", cbVA)
+	}
+	// --- open the 10-slot two-team CustomMatchLobbyUI for Practice Group games (supports drag-and-drop + 2 teams)
+	plSites := practiceLobbySites()
+	for _, s := range plSites {
+		if err := expect(s.va, s.orig, "the MainMenuUI PracticeGroupLobbyUI site"); err != nil {
+			return nil, "", err
+		}
+	}
+	if !o.NoPracticeLobby {
+		for _, s := range plSites {
+			write(s.va, s.new)
+		}
+		summary += "; open 10-slot two-team lobby for Practice Group"
+	}
 	return data, summary, nil
 }
 
@@ -1203,7 +1255,7 @@ func Patch(orig, modulus []byte, o Options) ([]byte, string, error) {
 type Description map[string]string
 
 // DescriptionKeys are Description's keys in patch_client.py --show's order.
-var DescriptionKeys = []string{"redirector", "bind", "appdata", "documents", "raknet_loopback", "ca_sha256", "ca_flag", "laa", "preload", "maptable", "rating", "heaplocks", "numfmt", "averages", "fade", "dgx", "draggrab", "profilereload", "pausefx", "vanqbuff", "clockfix", "wardbush", "baseskin", "attackmovecursor", "fpslimit", "chatsfx", "winrestore", "spectimers", "shopkeep", "keycam", "fowhide", "surroundclamp"}
+var DescriptionKeys = []string{"redirector", "bind", "appdata", "documents", "raknet_loopback", "ca_sha256", "ca_flag", "laa", "preload", "maptable", "rating", "heaplocks", "numfmt", "averages", "fade", "dgx", "draggrab", "profilereload", "pausefx", "vanqbuff", "clockfix", "wardbush", "baseskin", "attackmovecursor", "fpslimit", "chatsfx", "winrestore", "spectimers", "shopkeep", "keycam", "fowhide", "surroundclamp", "memberinvite", "clipboard", "practicelobby"}
 
 // HostKeys are what a match host's copy must carry (setup_all.py's HOST_KEYS): its sockets are the harness's.
 var HostKeys = []string{"redirector", "appdata", "documents"}
@@ -1376,6 +1428,9 @@ func Describe(data []byte) (Description, error) {
 	out["keycam"] = describeKeyCam(img, out["dgx"])
 	out["fowhide"] = describeFowHide(img, out["dgx"])
 	out["surroundclamp"] = describeSurroundClamp(img, out["dgx"])
+	out["memberinvite"] = describeMemberInvite(img)
+	out["clipboard"] = describeClipboard(img, out["dgx"])
+	out["practicelobby"] = describePracticeLobby(img)
 	return out, nil
 }
 

@@ -337,6 +337,6 @@ func (s *Server) OwnExtendedData(id int64) []byte {
 	if !ok {
 		return nil
 	}
-	return ExtendedDataUpdateNotification(id, acct.UserInfo, progress.Wins(acct.Stats[progress.PlayerStats]), RatingValue(acct),
+	return ExtendedDataUpdateNotification(id, s.userInfoOf(acct), progress.Wins(acct.Stats[progress.PlayerStats]), RatingValue(acct),
 		s.ShownValue(acct))
 }

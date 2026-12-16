@@ -71,6 +71,33 @@ func TestNewsOverlaySeen(t *testing.T) {
 	ps.close()
 }
 
+// DefaultPolicy enables NewsSeen so first-time logins immediately receive UserInfoNewsSeen
+// and skip the obsolete European Alpha / Living Lore intro popup.
+func TestNewsOverlaySkippedByDefaultPolicy(t *testing.T) {
+	ps := newPipeSessionWith(t, func(s *Server) {
+		s.Policy = DefaultPolicy()
+	})
+	ps.send(1, 0x28, 1, tdf.NewWriter().String("MAIL", "fresh@example.com").String("PASS", testPassword).String("TOKN", "").Int("TYPE", 0).Bytes())
+	ps.next("login reply")
+	ps.send(1, 0x6E, 2, tdf.NewWriter().String("PNAM", store.PersonaName("fresh@example.com")).Bytes())
+	ps.next("loginPersona reply")
+	ps.next("UserAuthenticated")
+	f := ps.next("UserSessionExtendedDataUpdate")
+	body, err := tdf.Decode(f.Payload)
+	if err != nil {
+		t.Fatalf("decode extended data: %v", err)
+	}
+	data, ok := body.Sub("DATA")
+	if !ok {
+		t.Fatal("no DATA")
+	}
+	v, _ := data.Int("UATT")
+	if uint64(v)&UserInfoNewsSeen == 0 {
+		t.Errorf("first-login UATT %#x lacks UserInfoNewsSeen", uint64(v))
+	}
+	ps.close()
+}
+
 func mustOpen(t *testing.T, path string) *store.Store {
 	t.Helper()
 	st, err := openTestStore(t, path)
