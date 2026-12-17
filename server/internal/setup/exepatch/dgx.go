@@ -43,7 +43,7 @@ var dgxLayout = []dgxPiece{
 	{"attackmovecursor", 0x900, 0x200}, // Attack Move on Cursor (OptionAttackMoveCursor)
 	{"fpslimit", 0xB00, 0x400},         // in-game Frame rate limit & HUD Scale options (OptionFrameRateLimit, OptionHudScale)
 	{"chatsfx", 0xF00, 0x030},          // suppress native Play_UI_chat SFX for internal ~D team-chat protocol messages
-	{"spectimers", 0xF30, 0x050},       // spectator fallback in Global.GetAbilityDescription for Parasite & camp timers
+	{"spectimers", 0xF30, 0x050},       // reserved (old spectimers slot; superseded by spectimers2)
 	{"winrestore", 0xF80, 0x020},       // strip WS_MAXIMIZE & force SW_SHOWNORMAL when exiting fullscreen back to lobby
 	{"shopkeep", 0xFA0, 0x060},         // keep item selected across purchase in ItemShopUI_Update until ShopRefund reselects
 	{"keycam", 0x1000, 0x040},          // scale keyboard arrow-key camera pan speed by dt*60 to match mouse edge-scroll
@@ -51,6 +51,7 @@ var dgxLayout = []dgxPiece{
 	{"surroundclamp", 0x10C0, 0x060},   // clamp super-ultrawide / NVIDIA Surround lobby windows to 16:9 centered
 	{"clipboard", 0x1120, 0x0C0},       // implement Scaleform AS3 flash.system.System.setClipboard via Win32 clipboard APIs
 	{"gameovermusic", 0x11E0, 0x0C0},   // trigger Dynamic Music Victory/Defeat stingers in GameOverState::OnGameOver
+	{"spectimers2", 0x12A0, 0x180},     // spectator Parasite + vision-aware team jungle camp timers in Global.GetAbilityDescription
 }
 
 // dgxPieceAt returns a piece's VA and room.

@@ -1113,7 +1113,7 @@ func Patch(orig, modulus []byte, o Options) ([]byte, string, error) {
 		if img.dllChars&0x40 != 0 || img.characteristics&0x1 == 0 {
 			return nil, "", errorf("exe is relocatable (ASLR or relocations); absolute addresses in the cave would break")
 		}
-		stVA, err := dgxPlace(data, "spectimers", specTimersCode())
+		stVA, err := dgxPlace(data, "spectimers2", specTimersCode())
 		if err != nil {
 			return nil, "", err
 		}

@@ -56,11 +56,22 @@ inline uint8_t CampAudienceKeep(int audience) {
   return 0x01;
 }
 
-// The entry's byte as `audience` gets it: `players` = the server's entry (every team's knowledge), `truth` = the
-// spectators' value of the camp (CampTruthBits; < 0 = none, then the spectators get the server's byte as it is). A
-// team never gets another team's bit, whatever `truth` says.
+// The entry's byte as `audience` gets it: `players` = the server's entry (every team's knowledge: bit 1 Mortal, bit 2
+// Spirit), `truth` = the camp's true alive state (CampTruthBits: 0x07 alive, 0x01 empty; < 0 = none, then the
+// spectators get the server's byte as it is). A team never gets another team's bit, whatever `truth` says.
+//
+// For spectators, GGMinimap_UpdateObjectIcon (0x005802C3) draws a camp icon iff `(byte & viewMask) == viewMask`, where
+// SpectatorState::GetVisionMask (+0x1F) is 0x02 (Mortal), 0x04 (Spirit), 0x06 (Both), or 0x07 (All / no fog).
+// Keeping each team's knowledge in bits 1..2 and putting the true alive state in bit 0 makes all four modes accurate:
+//   - Mortal (0x02) / Spirit (0x04): follows that team's own fog-of-war knowledge (stale icons stay until seen empty);
+//   - Both (0x06): hides the icon as soon as either team knows it was cleared;
+//   - All (0x07): hides the icon whenever the camp is actually empty (bit 0 = 0), even if neither team witnessed it.
 inline uint8_t CampAudienceBits(int audience, uint8_t players, int truth) {
-  if (audience == kCampAudienceSpectators) return truth >= 0 ? static_cast<uint8_t>(truth) : players;
+  if (audience == kCampAudienceSpectators) {
+    if (truth < 0) return players;
+    const uint8_t aliveBit = (truth & 0x06) ? 0x01 : 0x00;
+    return static_cast<uint8_t>(aliveBit | (players & 0x06));
+  }
   return static_cast<uint8_t>(players & CampAudienceKeep(audience));
 }
 

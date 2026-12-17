@@ -202,10 +202,20 @@ GMS_TEST(Sec4CampTeamGetsOnlyItsOwnBit) {
   }
 }
 
-GMS_TEST(Sec4CampSpectatorsGetTheTruth) {
-  // a camp Mortal saw cleared (0x05) that is empty: the spectators 0x01; alive but stale for Spirit (0x03): 0x07
-  CHECK_EQ(static_cast<int>(CampAudienceBits(kSpectators, 0x05, gms::flow::CampTruthBits(false))), 0x01);
-  CHECK_EQ(static_cast<int>(CampAudienceBits(kSpectators, 0x03, gms::flow::CampTruthBits(true))), 0x07);
+GMS_TEST(Sec4CampSpectatorsFollowVisionModes) {
+  // Camp cleared by Mortal in fog (players=0x05: Mortal=0, Spirit=1) while empty: byte is 0x04 so Spirit (0x04) keeps
+  // its stale icon, while Mortal (0x02), Both (0x06), and All (0x07) hide it under `(byte & mask) == mask`.
+  CHECK_EQ(static_cast<int>(CampAudienceBits(kSpectators, 0x05, gms::flow::CampTruthBits(false))), 0x04);
+  // Camp cleared by Spirit in fog (players=0x03: Mortal=1, Spirit=0) while empty: byte is 0x02 so Mortal (0x02) keeps
+  // its stale icon, while Spirit (0x04), Both (0x06), and All (0x07) hide it.
+  CHECK_EQ(static_cast<int>(CampAudienceBits(kSpectators, 0x03, gms::flow::CampTruthBits(false))), 0x02);
+  // Camp seen empty by both teams (players=0x01) while empty: byte is 0x00 (hidden in all 4 modes).
+  CHECK_EQ(static_cast<int>(CampAudienceBits(kSpectators, 0x01, gms::flow::CampTruthBits(false))), 0x00);
+  // Camp alive and known by both teams (players=0x07): byte is 0x07 (shown in all 4 modes).
+  CHECK_EQ(static_cast<int>(CampAudienceBits(kSpectators, 0x07, gms::flow::CampTruthBits(true))), 0x07);
+  // Camp died unwitnessed by either team (players=0x07, empty): byte is 0x06 (Mortal/Spirit/Both keep stale icon; All
+  // 0x07 sees truth and hides it because bit 0 is 0).
+  CHECK_EQ(static_cast<int>(CampAudienceBits(kSpectators, 0x07, gms::flow::CampTruthBits(false))), 0x06);
   // no truth (the parasite's camp, camp_icons other than 3): the server's byte as it is, both bits
   CHECK_EQ(static_cast<int>(CampAudienceBits(kSpectators, 0x07, -1)), 0x07);
   CHECK_EQ(static_cast<int>(CampAudienceBits(kSpectators, 0x05, -1)), 0x05);
