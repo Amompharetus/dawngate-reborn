@@ -21,14 +21,14 @@ func withWithheld(t *testing.T) *Content {
 	t.Helper()
 	c := Fixture(t)
 	c.Items = append(c.Items,
-		Item{CatalogID: idTestVanguard, Name: "vanguard", Type: "perk", ItemType: ItemPerkShape, Status: StatusNone,
+		Item{CatalogID: idTestVanguard, Name: "dreamer_badger", Type: "perk", ItemType: ItemPerkShape, Status: StatusNone,
 			Asset: "vanguard.PerkShape", Title: "Spiritstone of the Vanguard", MaxOwnable: 1},
-		Item{CatalogID: idTestColossus, Name: "Colossus", Type: "perk", ItemType: ItemPerkShape, Status: StatusAlwaysOwned,
+		Item{CatalogID: idTestColossus, Name: "Survivor_Ice", Type: "perk", ItemType: ItemPerkShape, Status: StatusAlwaysOwned,
 			Asset: "Colossus.PerkShape", Title: "Spiritstone of the Colossus", MaxOwnable: 1})
 	c.Perks = append(c.Perks,
-		Perk{Name: "vanguard", Kind: KindShape, CatalogID: idTestVanguard, MaxOwnable: 1, Sockets: []string{"red"},
+		Perk{Name: "dreamer_badger", Kind: KindShape, CatalogID: idTestVanguard, MaxOwnable: 1, Sockets: []string{"red"},
 			Modifiers: []string{"modifier_PerkHandler_ProtectDistantAllies"}},
-		Perk{Name: "Colossus", Kind: KindShape, CatalogID: idTestColossus, MaxOwnable: 1})
+		Perk{Name: "Survivor_Ice", Kind: KindShape, CatalogID: idTestColossus, MaxOwnable: 1})
 	c.FTUELoot = append(c.FTUELoot, idTestVanguard, idTestColossus)
 	if err := c.index(); err != nil {
 		t.Fatal(err)
@@ -120,15 +120,15 @@ func TestWithheldItems(t *testing.T) {
 	// a name that left the list: back in Items, in catalogID order
 	saved := withheldItems
 	t.Cleanup(func() { withheldItems = saved })
-	withheldItems = []withheld{{Name: "vanguard"}}
+	withheldItems = []withheld{{Name: "dreamer_badger"}}
 	if err := c.Write(path); err != nil {
 		t.Fatal(err)
 	}
 	if loaded, err = Load(path); err != nil {
 		t.Fatal(err)
 	}
-	if it, ok := loaded.Item(idTestColossus); !ok || it.Name != "Colossus" || loaded.IsWithheld(idTestColossus) {
-		t.Errorf("Colossus not back: %+v %v", it, ok)
+	if it, ok := loaded.Item(idTestColossus); !ok || it.Name != "Survivor_Ice" || loaded.IsWithheld(idTestColossus) {
+		t.Errorf("Survivor_Ice not back: %+v %v", it, ok)
 	}
 	if !loaded.IsWithheld(idTestVanguard) || len(loaded.Withheld) != 1 {
 		t.Errorf("Withheld %+v", loaded.Withheld)
@@ -176,13 +176,13 @@ func TestWithheldRealContent(t *testing.T) {
 	want := WithheldNames()
 	slices.Sort(held)
 	slices.Sort(want)
-	if !slices.Equal(held, want) || stones != 6 || skins != 8 || wards != 2 {
+	if !slices.Equal(held, want) || stones != 0 || skins != 8 || wards != 2 {
 		t.Errorf("withheld %v (%d stones, %d skins, %d wards), want %v", held, stones, skins, wards, want)
 	}
 	stay := map[string]bool{"gunman_anzerani": true, "gunman_hounds": true, "golem_anzerani": true, "wardskin_south": true,
 		"wardskin_wsmagma": true}
 	for _, n := range []string{"Adventurer", "Berserker", "Bravado", "Brawler", "Bulwark", "Forcebubble", "Harrier", "Lurker",
-		"Reaper", "Resonance", "Scavenger"} {
+		"Reaper", "Resonance", "Scavenger", "vanguard", "savant", "piledriver", "colossus", "spellweaver", "marauder"} {
 		stay[strings.ToLower(n)] = true
 	}
 	all, _, _ := c.Grant(OwnAll)

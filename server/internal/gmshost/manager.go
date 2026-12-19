@@ -867,6 +867,11 @@ func (mt *Match) SetPause(paused bool) {
 	mt.command(SetPause{Paused: paused})
 }
 
+// SetPerk updates a player's perk page attributes and passive modifiers in place during Shaper Select.
+func (mt *Match) SetPerk(sp SetPerk) {
+	mt.command(sp)
+}
+
 func (mt *Match) command(msg Message) {
 	select {
 	case mt.cmds <- msg:
@@ -1158,7 +1163,7 @@ func (mt *Match) run() {
 					since = time.Now()
 					setTimer(cfg.ReadyTimeout, fmt.Sprintf("no gameReady within %v", cfg.ReadyTimeout))
 					send(m.gameFor(mt, who))
-				case RemovePlayer, PlayerRewards, SetPause:
+				case RemovePlayer, PlayerRewards, SetPause, SetPerk:
 					send(v)
 				case UpdateRoster: // B15: createGame (not sent yet: before the hello, or a warm host's) carries it then
 					mt.Game.Roster = v.Roster

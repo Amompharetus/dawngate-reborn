@@ -149,12 +149,13 @@ type hostedGame struct {
 	// state after a newer one, and a lobby would show it until the next change.
 	lobbySend sync.Mutex
 
-	mu       sync.Mutex
-	match    *gmshost.Match
-	players  []*hostedPlayer
-	state    int64     // the GSTA the clients know
-	inGameAt time.Time // when state first became IN_GAME (zero before)
-	ended    bool
+	mu        sync.Mutex
+	match     *gmshost.Match
+	players   []*hostedPlayer
+	state     int64     // the GSTA the clients know
+	hostPhase string    // last reportGMSUpdate.Phase from the match host (loading, preGame, inGame, postGame)
+	inGameAt  time.Time // when state first became IN_GAME (zero before)
+	ended     bool
 	finishes map[int64]gmshost.PlayerFinish // the host's playerFinish per user (B7c), used at finishGame
 	held     map[int64]*heldRewards         // D8c: the rewards that wait for the karma vote, by user
 
@@ -570,6 +571,9 @@ func (hg *hostedGame) events() gmshost.Events {
 			s.Log.Logf("blaze", "   game %d: player %d left the GMS (%s)", gid, d.User, d.Reason)
 		},
 		Update: func(mt *gmshost.Match, u gmshost.GMSUpdate) {
+			hg.mu.Lock()
+			hg.hostPhase = u.Phase
+			hg.mu.Unlock()
 			switch u.Phase {
 			case gmshost.PhaseInGame:
 				hg.setState(GameStateInGame)

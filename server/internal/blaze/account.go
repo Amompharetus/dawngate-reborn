@@ -54,8 +54,39 @@ func DefaultPolicy() Policy {
 // Without content it does nothing, so an account made before the content file existed gets it at a
 // later login.
 func (s *Server) grant(acct store.Account) store.Account {
-	if acct.Granted || s.Content.Empty() {
+	if s.Content.Empty() {
 		return acct
+	}
+	if acct.Granted {
+		if s.Policy.Owned != content.OwnAll {
+			return acct
+		}
+		items, _, err := s.Content.Grant(s.Policy.Owned)
+		if err != nil {
+			return acct
+		}
+		missing := false
+		for id, n := range items {
+			if acct.Items[id] < n {
+				missing = true
+				break
+			}
+		}
+		if !missing {
+			return acct
+		}
+		got, err := s.Store.Update(acct.UserID, func(a *store.Account) {
+			for id, n := range items {
+				a.Items[id] = max(a.Items[id], n)
+			}
+		})
+		if err != nil {
+			if err != store.ErrNoAccount {
+				s.Log.Logf("blaze", "   (%v)", err)
+			}
+			return acct
+		}
+		return got
 	}
 	items, avatar, err := s.Content.Grant(s.Policy.Owned)
 	if err != nil {

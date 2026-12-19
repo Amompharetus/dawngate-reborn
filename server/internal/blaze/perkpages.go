@@ -71,6 +71,7 @@ func registerPerkPages(s *Server) {
 		}
 		r.Server.Log.Logf("blaze", "   account %d: perk page %d %q stored (version %d, %d shapes)",
 			r.Conn.Session.Account.UserID, page.ID, page.Name, page.Version, len(page.Shapes))
+		r.Server.pushPerkToMatch(r.Conn.Session.Persona.ID, page)
 		return UpdatePerkPageReply(PerkPageUpdateSuccess)
 	})
 	// validatePerkPage (0x82) has no sender, request or response class in the client (R11). We read it

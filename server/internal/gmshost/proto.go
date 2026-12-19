@@ -59,6 +59,7 @@ const (
 	TUpdateRoster     = "updateRoster" // B15
 	TStartGame        = "startGame"    // B15
 	TSetPause         = "setPause"     // Custom/Practice match pause toggle
+	TSetPerk          = "setPerk"      // Live Shaper Select perk page update
 	TVerifyHello      = "verifyHello"  // SEATAUTH
 	THelloVerdict     = "helloVerdict" // SEATAUTH
 
@@ -584,6 +585,16 @@ type SetPause struct {
 	Paused bool `json:"paused"`
 }
 
+// SetPerk (server -> host) updates a player's perk page stats and modifiers in place during Shaper Select.
+// Fixed JSON field order (i, p, v, a, m) matches dgsim.dll's ControlClient::Take setPerk hook.
+type SetPerk struct {
+	Index   int    `json:"i"`
+	Page    uint32 `json:"p"`
+	Version uint32 `json:"v"`
+	Attrs   string `json:"a"`
+	Mods    string `json:"m"`
+}
+
 // VerifyHello is the host asking who is behind a GMS connection: Addr is the connection's address as the host sees it
 // ("ip:port"), User the id its HelloReq claims. The host holds the HelloReq until the verdict.
 type VerifyHello struct {
@@ -701,6 +712,7 @@ func (PlayerKarma) Type() string      { return TPlayerKarma }
 func (UpdateRoster) Type() string     { return TUpdateRoster }
 func (StartGame) Type() string        { return TStartGame }
 func (SetPause) Type() string         { return TSetPause }
+func (SetPerk) Type() string          { return TSetPerk }
 func (SeatStats) Type() string        { return TSeatStats }
 func (MatchTimeline) Type() string    { return TMatchTimeline }
 func (VerifyHello) Type() string      { return TVerifyHello }
@@ -749,7 +761,7 @@ var messageTypes = func() map[string]Message {
 	out := map[string]Message{}
 	for _, m := range []Message{Hello{}, CreateGame{}, GameReady{}, AddPlayer{}, DisconnectPlayer{}, GMSUpdate{},
 		PlayerFinish{}, FinishGame{}, GMSError{}, LogoutGMS{}, RemovePlayer{}, AbortGame{}, PlayerRewards{},
-		PlayerKarma{}, UpdateRoster{}, StartGame{}, SetPause{}, SeatStats{}, MatchTimeline{}, VerifyHello{}, HelloVerdict{}, AgentHello{}, AgentChallenge{}, AgentAuth{}, AgentReady{}, AgentStatus{}, LaunchHost{}, HostStarted{},
+		PlayerKarma{}, UpdateRoster{}, StartGame{}, SetPause{}, SetPerk{}, SeatStats{}, MatchTimeline{}, VerifyHello{}, HelloVerdict{}, AgentHello{}, AgentChallenge{}, AgentAuth{}, AgentReady{}, AgentStatus{}, LaunchHost{}, HostStarted{},
 		HostFailed{}, KillHost{}, HostExited{}} {
 		out[m.Type()] = m
 	}

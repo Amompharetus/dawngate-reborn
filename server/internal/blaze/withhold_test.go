@@ -25,14 +25,14 @@ func withheldContent(t *testing.T) *content.Content {
 	t.Helper()
 	c := starterContent(t)
 	c.Items = append(c.Items,
-		content.Item{CatalogID: idVanguard, Name: "vanguard", Type: "perk", ItemType: content.ItemPerkShape,
+		content.Item{CatalogID: idVanguard, Name: "dreamer_badger", Type: "perk", ItemType: content.ItemPerkShape,
 			Status: content.StatusNone, Asset: "vanguard.PerkShape", Title: "Spiritstone of the Vanguard", MaxOwnable: 1},
-		content.Item{CatalogID: idColossus, Name: "colossus", Type: "perk", ItemType: content.ItemPerkShape,
+		content.Item{CatalogID: idColossus, Name: "survivor_ice", Type: "perk", ItemType: content.ItemPerkShape,
 			Status: content.StatusNone, Asset: "colossus.PerkShape", Title: "Spiritstone of the Colossus", MaxOwnable: 1})
 	c.Perks = append(c.Perks,
-		content.Perk{Name: "vanguard", Kind: content.KindShape, CatalogID: idVanguard, MaxOwnable: 1, Category: "defense",
+		content.Perk{Name: "dreamer_badger", Kind: content.KindShape, CatalogID: idVanguard, MaxOwnable: 1, Category: "defense",
 			Sockets: []string{"red"}, Modifiers: []string{"modifier_PerkHandler_ProtectDistantAllies"}},
-		content.Perk{Name: "colossus", Kind: content.KindShape, CatalogID: idColossus, MaxOwnable: 1, Category: "defense",
+		content.Perk{Name: "survivor_ice", Kind: content.KindShape, CatalogID: idColossus, MaxOwnable: 1, Category: "defense",
 			Sockets: []string{"any"}, Modifiers: []string{"modifier_PerkHandler_ShieldFromBurstDamage"}})
 	c.Items = append(c.Items,
 		content.Item{CatalogID: idGolem, Name: "golem", Type: "shaper", ItemType: content.ItemShaper, Status: content.StatusNone,

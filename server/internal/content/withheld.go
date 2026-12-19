@@ -31,12 +31,6 @@ type withheld struct{ Name, Why string }
 // ward leaves the host's ward list (the host refuses a pick of it) and a saved WARD choice; the client's own ward
 // carousel in shaper select may still show it.
 var withheldItems = []withheld{
-	{"vanguard", "Spiritstone of the Vanguard (modifier_PerkHandler_ProtectDistantAllies): never live, the user's knowledge of the original"},
-	{"savant", "Spiritstone of the Savant (_TemporaryCooldownReduction): never live, the user's knowledge of the original"},
-	{"piledriver", "Spiritstone of the Piledriver (_PiercingAttacks): never live, the user's knowledge of the original"},
-	{"colossus", "Spiritstone of the Colossus (_AttackDamageUpSpeedDown): never live, confirmed by the user from a website"},
-	{"spellweaver", "Spiritstone of the Spellweaver (_ShieldFromBurstDamage): never live, confirmed by the user from a website"},
-	{"marauder", "Spiritstone of the Marauder (_AttackSpeedAgainstSameTarget): never live, confirmed by the user from a website"},
 	{"dreamer_badger", "a Dibs skin without a title"},
 	{"survivor_ice", "a Freia skin without a title"},
 	{"survivor_dark", "a Freia skin without a title"},

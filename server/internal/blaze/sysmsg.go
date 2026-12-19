@@ -11,6 +11,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"dawngate/server/internal/gmshost"
 	"dawngate/server/internal/store"
 	"dawngate/server/internal/tdf"
 )
@@ -374,6 +375,45 @@ func (s *Server) OnlineUsers() int {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	return len(m.online)
+}
+
+// OnlineUserNames returns the sorted display names of currently logged-in personas
+// whose in-game presence is not set to Invisible.
+func (s *Server) OnlineUserNames() []string {
+	m := &s.msgs
+	m.mu.Lock()
+	type entry struct {
+		id   int64
+		name string
+	}
+	list := make([]entry, 0, len(m.online))
+	for pid, cs := range m.online {
+		for _, c := range cs {
+			if c != nil && c.Session != nil && c.Session.Persona.Name != "" {
+				list = append(list, entry{id: pid, name: c.Session.Persona.Name})
+				break
+			}
+		}
+	}
+	m.mu.Unlock()
+	names := make([]string, 0, len(list))
+	for _, e := range list {
+		if !s.isPresenceInvisible(e.id) {
+			names = append(names, e.name)
+		}
+	}
+	slices.SortFunc(names, func(a, b string) int {
+		return strings.Compare(strings.ToLower(a), strings.ToLower(b))
+	})
+	return names
+}
+
+// PvPQueueCount returns the number of human players currently waiting in the Versus matchmaking queue.
+func (s *Server) PvPQueueCount() int {
+	if s.MM == nil {
+		return 0
+	}
+	return s.MM.Snapshot(gmshost.ModePvP).Players
 }
 
 // onlineConns returns every logged-in connection once (the messaging relay's, B10c).
