@@ -42,7 +42,7 @@ const (
 	classicMusicKey = 0x8A1C1247 // FNV-1 of "optionclassicmusic"
 
 	fpsLimitState             = 0x01C00110 // in .tls's slack after wardBushState (0x01C00100..0x01C0010F)
-	fpsLimitStateRoom         = 0x18
+	fpsLimitStateRoom         = 0x28       // 0x18 for fps/hud/music + 0x10 for QPC pacer (qpf + nextDeadline)
 	fpsPendingDirty           = fpsLimitState + 0  // uint8: 1 when Options UI staged a new FPS limit index
 	fpsPendingIdx             = fpsLimitState + 1  // uint8: staged FPS preset index (0..7)
 	hudPendingDirty           = fpsLimitState + 2  // uint8: 1 when Options UI staged a new HUD scale index
@@ -56,9 +56,21 @@ const (
 	classicMusicLastState     = fpsLimitState + 16 // uint32: latest server Set_Music_State_* event ID in current match
 	classicMusicLastIntensity = fpsLimitState + 20 // uint32: latest server Set_Music_Intensity_* event ID in current match
 
-	fpsLimSite   = 0x006B1B0C // movss xmm0, [0x011E2A20] (8 bytes)
-	fpsLimResume = 0x006B1B14
-	fpsFgFloat   = 0x01978A78 // live foreground FPS cap float in FrameLimiter
+	fpsLimSite    = 0x006B1B0C // movss xmm0, [0x011E2A20] (8 bytes)
+	fpsLimResume  = 0x006B1B14
+	fpsPacerSite  = 0x006B1B23 // movss xmm0, [0x011C4EE8] (8 bytes) in FrameLimiter sleep block
+	fpsPacerRet   = 0x006B1B7C // pop ecx; ret epilogue of FrameLimiter
+	fpsBgFloat    = 0x01978A74 // live background FPS cap float in FrameLimiter
+	fpsFgFloat    = 0x01978A78 // live foreground FPS cap float in FrameLimiter
+
+	fpsQpfLo      = 0x01C00128 // uint32: cached QPF low32 (in .tls slack after fpsLimitState)
+	fpsQpfHi      = 0x01C0012C // uint32: cached QPF high32
+	fpsNextLo     = 0x01C00130 // uint32: next frame QPC deadline low32
+	fpsNextHi     = 0x01C00134 // uint32: next frame QPC deadline high32
+
+	iatQPC        = 0x011AC08C // KERNEL32.dll!QueryPerformanceCounter IAT slot
+	iatQPF        = 0x011AC0E4 // KERNEL32.dll!QueryPerformanceFrequency IAT slot
+	iatSleep      = 0x011AC0F8 // KERNEL32.dll!Sleep IAT slot
 
 	fpsSaveSite = 0x004D66F6 // call 0x00A6F930 before CommitOptions in OptionsUI_SaveSettings (5 bytes)
 	fpsSaveRes  = 0x004D66FB
@@ -101,6 +113,7 @@ const (
 
 var (
 	fpsLimOrig    = mustHex("f30f1005202a1e01")   // movss xmm0, dword ptr [0x011E2A20]
+	fpsPacerOrig  = mustHex("f30f1005e84e1c01")   // movss xmm0, dword ptr [0x011C4EE8] (1000.0f)
 	fpsSaveOrig   = mustHex("e835925900")         // call 0x00A6F930 from 0x004D66F6
 	ftsOrig       = mustHex("3bc37505b850a81b01") // cmp eax,ebx; jne +5; mov eax,0x011BA850
 	wwisePostOrig = mustHex("33c0380590929701")   // xor eax,eax; cmp byte ptr [0x01979290],al
@@ -535,19 +548,162 @@ func buildFPSLimit() fpsLimitLayout {
 	return fpsLimitLayout{code: c, limOff: limOff, saveOff: saveOff, ftsOff: ftsOff, wwiseOff: wwiseOff}
 }
 
+// fpsPacerCode builds the .dgx "fpspacer" piece: a high-precision QPC sub-millisecond
+// frame pacer hooked at 0x006B1B23 -> 0x006B1B70.
+func fpsPacerCode() []byte {
+	va, room, _ := dgxPieceAt("fpspacer")
+	var c []byte
+	labels := map[string]int{}
+	type fixup struct {
+		at, size int
+		label    string
+	}
+	var fixups []fixup
+	emit := func(h string, tail ...[]byte) {
+		c = append(c, mustHex(h)...)
+		for _, t := range tail {
+			c = append(c, t...)
+		}
+	}
+	to := func(op string, target uint32) {
+		emit(op)
+		c = append(c, le32(target-(va+uint32(len(c))+4))...)
+	}
+	short := func(op, label string) {
+		emit(op)
+		fixups = append(fixups, fixup{len(c), 1, label})
+		c = append(c, 0)
+	}
+	near := func(op, label string) {
+		emit(op)
+		fixups = append(fixups, fixup{len(c), 4, label})
+		c = append(c, 0, 0, 0, 0)
+	}
+	label := func(name string) { labels[name] = len(c) }
+
+	emit("88d8")                                      // mov al, bl (0=fg, nonzero=bg)
+	emit("5b")                                        // pop ebx (matches 0x006B1B52)
+	emit("84c0")                                      // test al, al
+	short("75", "pacer_bg")                           // jne pacer_bg
+	emit("f30f1005", le32(fpsFgFloat))                // movss xmm0, [fpsFgFloat]
+	short("eb", "pacer_got_fps")                      // jmp pacer_got_fps
+	label("pacer_bg")
+	emit("f30f1005", le32(fpsBgFloat))                // movss xmm0, [fpsBgFloat]
+	label("pacer_got_fps")
+	emit("f30f2cc8")                                  // cvttss2si ecx, xmm0 (targetFps)
+	emit("85c9")                                      // test ecx, ecx
+	near("0f8e", "pacer_exit_direct")                 // jle pacer_exit_direct (uncapped)
+
+	emit("56" + "57")                                 // push esi; push edi
+	emit("83ec10")                                    // sub esp, 16 ([esp+0..7]=now, [esp+8]=frameTicks, [esp+12]=sleepThresh)
+
+	// Init cached QPF once
+	emit("a1", le32(fpsQpfLo))                        // mov eax, [fpsQpfLo]
+	emit("0b05", le32(fpsQpfHi))                      // or eax, [fpsQpfHi]
+	short("75", "pacer_have_qpf")                     // jne pacer_have_qpf
+	emit("51")                                        // push ecx (save targetFps)
+	emit("68", le32(fpsQpfLo))                        // push &fpsQpf
+	emit("ff15", le32(iatQPF))                        // call [QueryPerformanceFrequency]
+	emit("59")                                        // pop ecx
+	label("pacer_have_qpf")
+
+	// frameTicks = qpf / targetFps; sleepThresh = qpf / 500 (~2ms)
+	emit("a1", le32(fpsQpfLo))                        // mov eax, [fpsQpfLo]
+	emit("8b15", le32(fpsQpfHi))                      // mov edx, [fpsQpfHi]
+	emit("f7f1")                                      // div ecx
+	emit("89442408")                                  // mov [esp+8], eax (frameTicks)
+	emit("a1", le32(fpsQpfLo))                        // mov eax, [fpsQpfLo]
+	emit("8b15", le32(fpsQpfHi))                      // mov edx, [fpsQpfHi]
+	emit("b9", le32(500))                             // mov ecx, 500
+	emit("f7f1")                                      // div ecx
+	emit("8944240c")                                  // mov [esp+12], eax (sleepThresh)
+
+	// QueryPerformanceCounter(&now)
+	emit("54")                                        // push esp
+	emit("ff15", le32(iatQPC))                        // call [QueryPerformanceCounter]
+
+	// Load nextDeadline into edi:esi
+	emit("8b35", le32(fpsNextLo))                     // mov esi, [fpsNextLo]
+	emit("8b3d", le32(fpsNextHi))                     // mov edi, [fpsNextHi]
+	emit("8bc6" + "0bc7")                             // mov eax, esi; or eax, edi
+	short("74", "pacer_resync")                       // jz pacer_resync
+
+	// rem = nextDeadline - now
+	emit("8bc6" + "8bd7")                             // mov eax, esi; mov edx, edi
+	emit("2b0424" + "1b542404")                       // sub eax, [esp]; sbb edx, [esp+4]
+	short("78", "pacer_resync")                       // js pacer_resync (already past deadline)
+	emit("85d2")                                      // test edx, edx
+	short("75", "pacer_resync")                       // jnz pacer_resync (>4B ticks ahead)
+	emit("8b4c2408" + "d1e1")                         // mov ecx, [esp+8]; shl ecx, 1 (2*frameTicks)
+	emit("3bc1")                                      // cmp eax, ecx
+	short("77", "pacer_resync")                       // ja pacer_resync (cap was just raised, don't stall!)
+
+	// Wait loop: Sleep(1) while rem > 2ms, else pause spin-wait
+	label("pacer_wait")
+	emit("3b44240c")                                  // cmp eax, [esp+12]
+	short("76", "pacer_spin")                         // jbe pacer_spin
+	emit("6a01")                                      // push 1
+	emit("ff15", le32(iatSleep))                      // call [Sleep]
+	short("eb", "pacer_recheck")                      // jmp pacer_recheck
+	label("pacer_spin")
+	emit("f390")                                      // pause
+	label("pacer_recheck")
+	emit("54")                                        // push esp
+	emit("ff15", le32(iatQPC))                        // call [QueryPerformanceCounter]
+	emit("8bc6" + "8bd7")                             // mov eax, esi; mov edx, edi
+	emit("2b0424" + "1b542404")                       // sub eax, [esp]; sbb edx, [esp+4]
+	short("79", "pacer_wait")                         // jns pacer_wait (rem >= 0)
+
+	// Advance nextDeadline += frameTicks; resync if still behind now
+	emit("03742408" + "83d700")                       // add esi, [esp+8]; adc edi, 0
+	emit("8bc6" + "8bd7")                             // mov eax, esi; mov edx, edi
+	emit("2b0424" + "1b542404")                       // sub eax, [esp]; sbb edx, [esp+4]
+	short("79", "pacer_store")                        // jns pacer_store
+
+	label("pacer_resync")
+	emit("8b3424" + "8b7c2404")                       // mov esi, [esp]; mov edi, [esp+4]
+	emit("03742408" + "83d700")                       // add esi, [esp+8]; adc edi, 0
+
+	label("pacer_store")
+	emit("8935", le32(fpsNextLo))                     // mov [fpsNextLo], esi
+	emit("893d", le32(fpsNextHi))                     // mov [fpsNextHi], edi
+	emit("83c410" + "5f" + "5e")                      // add esp, 16; pop edi; pop esi
+	label("pacer_exit_direct")
+	to("e9", fpsPacerRet)                             // jmp 0x006B1B70 (pop ecx; ret)
+
+	for _, f := range fixups {
+		rel := labels[f.label] - (f.at + f.size)
+		if f.size == 1 {
+			if rel < -128 || rel > 127 {
+				panic("fpspacer: short jump to " + f.label + " out of range")
+			}
+			c[f.at] = byte(int8(rel))
+		} else {
+			binary.LittleEndian.PutUint32(c[f.at:], uint32(int32(rel)))
+		}
+	}
+	if uint32(len(c)) > room {
+		panic("fpspacer: cave exceeds .dgx room")
+	}
+	return c
+}
+
 func fpsLimitCode() []byte {
 	return buildFPSLimit().code
 }
 
 func fpsLimitSites() []dragGrabSite {
 	va, _, _ := dgxPieceAt("fpslimit")
+	pacerVA, _, _ := dgxPieceAt("fpspacer")
 	lay := buildFPSLimit()
 	limJmp := append(append([]byte{0xE9}, le32((va+lay.limOff)-(fpsLimSite+5))...), 0x90, 0x90, 0x90)
+	pacerJmp := append(append([]byte{0xE9}, le32(pacerVA-(fpsPacerSite+5))...), 0x90, 0x90, 0x90)
 	saveJmp := append([]byte{0xE9}, le32((va+lay.saveOff)-(fpsSaveSite+5))...)
 	ftsJmp := append(append([]byte{0xE9}, le32((va+lay.ftsOff)-(ftsSite+5))...), 0x90, 0x90, 0x90, 0x90)
 	wwJmp := append(append([]byte{0xE9}, le32((va+lay.wwiseOff)-(wwisePostSite+5))...), 0x90, 0x90, 0x90)
 	return []dragGrabSite{
 		{fpsLimSite, fpsLimOrig, limJmp},
+		{fpsPacerSite, fpsPacerOrig, pacerJmp},
 		{fpsSaveSite, fpsSaveOrig, saveJmp},
 		{ftsSite, ftsOrig, ftsJmp},
 		{wwisePostSite, wwisePostOrig, wwJmp},
@@ -571,8 +727,12 @@ func describeFPSLimit(img *peImage, dgx string) string {
 	if patched {
 		va, _, _ := dgxPieceAt("fpslimit")
 		code := fpsLimitCode()
+		pva, _, _ := dgxPieceAt("fpspacer")
+		pcode := fpsPacerCode()
 		if got, err := img.bytesAt(va, len(code)); err == nil && bytes.Equal(got, code) {
-			return "on"
+			if pgot, perr := img.bytesAt(pva, len(pcode)); perr == nil && bytes.Equal(pgot, pcode) {
+				return "on"
+			}
 		}
 	}
 	return "unknown"

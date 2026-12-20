@@ -1057,6 +1057,9 @@ func Patch(orig, modulus []byte, o Options) ([]byte, string, error) {
 		if err != nil {
 			return nil, "", err
 		}
+		if _, err := dgxPlace(data, "fpspacer", fpsPacerCode()); err != nil {
+			return nil, "", err
+		}
 		for _, s := range fpsSites {
 			write(s.va, s.new)
 		}

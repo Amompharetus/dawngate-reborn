@@ -52,6 +52,7 @@ var dgxLayout = []dgxPiece{
 	{"clipboard", 0x1120, 0x0C0},       // implement Scaleform AS3 flash.system.System.setClipboard via Win32 clipboard APIs
 	{"gameovermusic", 0x11E0, 0x0C0},   // trigger Dynamic Music Victory/Defeat stingers in GameOverState::OnGameOver
 	{"spectimers2", 0x12A0, 0x180},     // spectator Parasite + vision-aware team jungle camp timers in Global.GetAbilityDescription
+	{"fpspacer", 0x1420, 0x180},        // high-precision QPC sub-millisecond frame pacer for OptionFrameRateLimit
 }
 
 // dgxPieceAt returns a piece's VA and room.
