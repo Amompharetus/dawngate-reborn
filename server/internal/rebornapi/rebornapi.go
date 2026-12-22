@@ -34,16 +34,52 @@ import (
 )
 
 const (
-	keyFileName = "reborn_api.key"
-	retiredFile = "retired.json"
-	tokenTTL    = 90 * 24 * time.Hour
-	maxBodySize = 8192
+	keyFileName       = "reborn_api.key"
+	retiredFile       = "retired.json"
+	manifestFile      = "manifest.json"
+	manifestSigFile   = "manifest.json.sig"
+	ManifestSigHeader = "X-Reborn-Manifest-Sig"
+	tokenTTL          = 90 * 24 * time.Hour
+	maxBodySize       = 8192
 )
 
 // Status holds live server counts exposed to authenticated website sessions.
 type Status struct {
 	PlayersOnline  int
 	MatchesRunning int
+}
+
+// LiveLobby describes an open pre-start custom/practice lobby for local status consumers (e.g. Discord status bot).
+type LiveLobby struct {
+	Name        string `json:"name"`
+	Kind        string `json:"kind"`
+	Region      string `json:"region,omitempty"`
+	Players     int    `json:"players"`
+	Spectators  int    `json:"spectators,omitempty"`
+	Private     bool   `json:"private,omitempty"`
+	BotsEnabled bool   `json:"bots_enabled,omitempty"`
+}
+
+// LiveMatch describes an active running match for local status consumers.
+type LiveMatch struct {
+	Name       string `json:"name,omitempty"`
+	Kind       string `json:"kind"`
+	Region     string `json:"region,omitempty"`
+	State      string `json:"state"`
+	Players    int    `json:"players"`
+	Spectators int    `json:"spectators,omitempty"`
+	Bots       int    `json:"bots,omitempty"`
+	ElapsedSec int    `json:"elapsed_sec"`
+}
+
+// LiveStatus holds detailed live state for localhost-only consumers (never exposed publicly).
+type LiveStatus struct {
+	PlayersOnline  int         `json:"players_online"`
+	MatchesRunning int         `json:"matches_running"`
+	PvPQueue       int         `json:"pvp_queue"`
+	Players        []string    `json:"players"`
+	OpenLobbies    []LiveLobby `json:"open_lobbies"`
+	RunningGames   []LiveMatch `json:"running_games"`
 }
 
 // Config configures the DawngateReborn account & update HTTP API.
@@ -55,6 +91,7 @@ type Config struct {
 	Version     string
 	Store       *store.Store
 	Status      func() Status
+	Live        func() LiveStatus
 	EndSessions func(userID int64)
 	Logf        func(format string, a ...any)
 }
@@ -148,7 +185,9 @@ func Start(cfg Config) (*Server, error) {
 	mux := http.NewServeMux()
 	mux.HandleFunc("/api/health", s.handleHealth)
 	mux.HandleFunc("/api/status", s.handleStatus)
+	mux.HandleFunc("/api/live", s.handleLive)
 	mux.HandleFunc("/api/manifest", s.handleManifest)
+	mux.HandleFunc("/api/manifest.sig", s.handleManifestSig)
 	mux.HandleFunc("/files/", s.handleFile)
 	mux.HandleFunc("/api/account/register", s.handleRegister)
 	mux.HandleFunc("/api/account/login", s.handleLogin)
@@ -232,11 +271,27 @@ func loadOrCreateKey(dataDir string) ([]byte, error) {
 	return k, nil
 }
 
-func (s *Server) allowAuth(r *http.Request) bool {
+func clientIP(r *http.Request) string {
 	host, _, err := net.SplitHostPort(r.RemoteAddr)
 	if err != nil {
 		host = r.RemoteAddr
 	}
+	if isLocalRemote(r.RemoteAddr) {
+		if xri := strings.TrimSpace(r.Header.Get("X-Real-IP")); xri != "" {
+			return xri
+		}
+		if xff := strings.TrimSpace(r.Header.Get("X-Forwarded-For")); xff != "" {
+			first, _, _ := strings.Cut(xff, ",")
+			if ip := strings.TrimSpace(first); ip != "" {
+				return ip
+			}
+		}
+	}
+	return host
+}
+
+func (s *Server) allowAuth(r *http.Request) bool {
+	host := clientIP(r)
 	now := time.Now()
 	cutoff := now.Add(-time.Minute)
 	s.rateMu.Lock()
@@ -311,6 +366,7 @@ func (s *Server) handleStatus(w http.ResponseWriter, r *http.Request) {
 		"version":       s.cfg.Version,
 		"authenticated": false,
 	}
+	isLocal := isLocalRequest(r)
 	if cred, name, err := s.verifyBearer(r); err == nil {
 		display := name
 		if acct, ok := s.cfg.Store.Account(cred.UserID); ok && acct.Email != "" {
@@ -323,13 +379,90 @@ func (s *Server) handleStatus(w http.ResponseWriter, r *http.Request) {
 			resp["players_online"] = st.PlayersOnline
 			resp["matches_running"] = st.MatchesRunning
 		}
+	} else if isLocal && s.cfg.Status != nil {
+		st := s.cfg.Status()
+		resp["players_online"] = st.PlayersOnline
+		resp["matches_running"] = st.MatchesRunning
 	}
 	writeJSON(w, http.StatusOK, resp)
+}
+
+func isLocalRemote(remoteAddr string) bool {
+	if host, _, err := net.SplitHostPort(remoteAddr); err == nil {
+		if ip := net.ParseIP(host); ip != nil && ip.IsLoopback() {
+			return true
+		}
+		if host == "72.60.164.124" {
+			return true
+		}
+	}
+	return false
+}
+
+func isLocalRequest(r *http.Request) bool {
+	if strings.TrimSpace(r.Header.Get("X-Forwarded-For")) != "" || strings.TrimSpace(r.Header.Get("X-Real-IP")) != "" {
+		return false
+	}
+	return isLocalRemote(r.RemoteAddr)
+}
+
+func (s *Server) handleLive(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		writeErr(w, http.StatusMethodNotAllowed, "method not allowed")
+		return
+	}
+	if !isLocalRequest(r) {
+		writeErr(w, http.StatusForbidden, "local access only")
+		return
+	}
+	resp := map[string]any{
+		"ok":      true,
+		"online":  true,
+		"name":    "Dawngate Reborn",
+		"version": s.cfg.Version,
+	}
+	if s.cfg.Live != nil {
+		lv := s.cfg.Live()
+		resp["players_online"] = lv.PlayersOnline
+		resp["matches_running"] = lv.MatchesRunning
+		resp["pvp_queue"] = lv.PvPQueue
+		resp["players"] = lv.Players
+		resp["open_lobbies"] = lv.OpenLobbies
+		resp["running_games"] = lv.RunningGames
+	}
+	writeJSON(w, http.StatusOK, resp)
+}
+
+func (s *Server) readSignedManifest() ([]byte, string, bool) {
+	if s.upAbs == "" {
+		return nil, "", false
+	}
+	raw, err := os.ReadFile(filepath.Join(s.upAbs, manifestFile))
+	if err != nil || len(raw) == 0 {
+		return nil, "", false
+	}
+	sigRaw, err := os.ReadFile(filepath.Join(s.upAbs, manifestSigFile))
+	if err != nil {
+		return nil, "", false
+	}
+	sig := strings.TrimSpace(string(sigRaw))
+	if sig == "" {
+		return nil, "", false
+	}
+	return raw, sig, true
 }
 
 func (s *Server) handleManifest(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
 		writeErr(w, http.StatusMethodNotAllowed, "method not allowed")
+		return
+	}
+	if raw, sig, ok := s.readSignedManifest(); ok {
+		w.Header().Set("Content-Type", "application/json; charset=utf-8")
+		w.Header().Set("Cache-Control", "no-store")
+		w.Header().Set(ManifestSigHeader, sig)
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write(raw)
 		return
 	}
 	m, err := s.buildManifest()
@@ -339,6 +472,22 @@ func (s *Server) handleManifest(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, m)
+}
+
+func (s *Server) handleManifestSig(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		writeErr(w, http.StatusMethodNotAllowed, "method not allowed")
+		return
+	}
+	_, sig, ok := s.readSignedManifest()
+	if !ok {
+		http.NotFound(w, r)
+		return
+	}
+	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+	w.Header().Set("Cache-Control", "no-store")
+	w.WriteHeader(http.StatusOK)
+	_, _ = w.Write([]byte(sig + "\n"))
 }
 
 func (s *Server) buildManifest() (Manifest, error) {
@@ -385,7 +534,7 @@ func (s *Server) buildManifest() (Manifest, error) {
 			return nil
 		}
 		lower := strings.ToLower(name)
-		if lower == retiredFile || strings.HasSuffix(lower, ".tmp") || strings.HasSuffix(lower, ".bak") || strings.HasSuffix(lower, ".old") {
+		if lower == retiredFile || lower == manifestFile || lower == manifestSigFile || strings.HasSuffix(lower, ".tmp") || strings.HasSuffix(lower, ".bak") || strings.HasSuffix(lower, ".old") {
 			return nil
 		}
 		info, err := d.Info()
@@ -533,7 +682,7 @@ func (s *Server) handleFile(w http.ResponseWriter, r *http.Request) {
 	}
 	relRaw := strings.TrimPrefix(r.URL.Path, "/files/")
 	rel, ok := cleanRelSlash(relRaw)
-	if !ok || strings.EqualFold(rel, retiredFile) {
+	if !ok || strings.EqualFold(rel, retiredFile) || strings.EqualFold(rel, manifestFile) || strings.EqualFold(rel, manifestSigFile) {
 		http.NotFound(w, r)
 		return
 	}
@@ -702,7 +851,7 @@ func (s *Server) handleRegister(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusInternalServerError, "Could not issue session token.")
 		return
 	}
-	s.logf("rebornapi: account %d (%q) created via launcher from %s", acct.UserID, name, r.RemoteAddr)
+	s.logf("rebornapi: account %d (%q) created via launcher from %s", acct.UserID, name, clientIP(r))
 	writeJSON(w, http.StatusCreated, map[string]any{
 		"ok":      true,
 		"name":    acct.Email,
@@ -752,7 +901,7 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 	if acct, ok := s.cfg.Store.Account(cred.UserID); ok && acct.Email != "" {
 		display = acct.Email
 	}
-	s.logf("rebornapi: account %d (%q) logged in via launcher from %s", cred.UserID, name, r.RemoteAddr)
+	s.logf("rebornapi: account %d (%q) logged in via launcher from %s", cred.UserID, name, clientIP(r))
 	writeJSON(w, http.StatusOK, map[string]any{
 		"ok":    true,
 		"name":  display,
@@ -824,7 +973,7 @@ func (s *Server) handleUsername(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusInternalServerError, "Username updated, but could not issue new token.")
 		return
 	}
-	s.logf("rebornapi: account %d renamed %q -> %q via launcher from %s", cred.UserID, oldName, updated, r.RemoteAddr)
+	s.logf("rebornapi: account %d renamed %q -> %q via launcher from %s", cred.UserID, oldName, updated, clientIP(r))
 	writeJSON(w, http.StatusOK, map[string]any{
 		"ok":    true,
 		"name":  updated,
@@ -896,7 +1045,7 @@ func (s *Server) handlePassword(w http.ResponseWriter, r *http.Request) {
 	if acct, ok := s.cfg.Store.Account(cred.UserID); ok && acct.Email != "" {
 		display = acct.Email
 	}
-	s.logf("rebornapi: account %d (%q) changed password via launcher from %s", cred.UserID, name, r.RemoteAddr)
+	s.logf("rebornapi: account %d (%q) changed password via launcher from %s", cred.UserID, name, clientIP(r))
 	writeJSON(w, http.StatusOK, map[string]any{
 		"ok":    true,
 		"name":  display,

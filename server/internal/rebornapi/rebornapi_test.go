@@ -229,3 +229,96 @@ func TestAccountAndManifestFlow(t *testing.T) {
 		t.Fatalf("gzipped body did not round-trip cleanly: err=%v len=%d", err, len(plain))
 	}
 }
+
+func TestSignedManifestAndProxyGuards(t *testing.T) {
+	dir := t.TempDir()
+	upDir := filepath.Join(dir, "updates")
+	dataDir := filepath.Join(dir, "data")
+	if err := os.MkdirAll(upDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	signedJSON := []byte(`{"version":"v1.1.9","files":[{"path":"Dawngate Reborn.exe","size":4,"sha256":"deadbeef"}]}` + "\n")
+	sigHex := "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+	if err := os.WriteFile(filepath.Join(upDir, manifestFile), signedJSON, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(upDir, manifestSigFile), []byte(sigHex+"\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	st, err := store.Open(filepath.Join(dataDir, store.FileName))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+
+	srv, err := Start(Config{
+		Bind:       "127.0.0.1",
+		Port:       0,
+		UpdatesDir: upDir,
+		DataDir:    dataDir,
+		Version:    "v1.1.9",
+		Store:      st,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer srv.Close()
+	base := "http://" + srv.Addr()
+
+	// Exact signed manifest bytes + header
+	resp, err := http.Get(base + "/api/manifest")
+	if err != nil {
+		t.Fatal(err)
+	}
+	gotBody, _ := io.ReadAll(resp.Body)
+	resp.Body.Close()
+	if !bytes.Equal(gotBody, signedJSON) {
+		t.Fatalf("manifest bytes changed: got %q want %q", gotBody, signedJSON)
+	}
+	if gotSig := resp.Header.Get(ManifestSigHeader); gotSig != sigHex {
+		t.Fatalf("manifest sig header = %q, want %q", gotSig, sigHex)
+	}
+
+	// /api/manifest.sig returns signature
+	resp, err = http.Get(base + "/api/manifest.sig")
+	if err != nil {
+		t.Fatal(err)
+	}
+	sigBody, _ := io.ReadAll(resp.Body)
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusOK || string(bytes.TrimSpace(sigBody)) != sigHex {
+		t.Fatalf("/api/manifest.sig status=%d body=%q", resp.StatusCode, string(sigBody))
+	}
+
+	// manifest.json and manifest.json.sig must not be served under /files/
+	for _, hidden := range []string{"manifest.json", "manifest.json.sig"} {
+		resp, err = http.Get(base + "/files/" + hidden)
+		if err != nil {
+			t.Fatal(err)
+		}
+		resp.Body.Close()
+		if resp.StatusCode != http.StatusNotFound {
+			t.Fatalf("expected 404 for /files/%s, got %d", hidden, resp.StatusCode)
+		}
+	}
+
+	// /api/live allowed directly from localhost, rejected if X-Real-IP / X-Forwarded-For present
+	resp, err = http.Get(base + "/api/live")
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("expected 200 on direct localhost /api/live, got %d", resp.StatusCode)
+	}
+	req, _ := http.NewRequest("GET", base+"/api/live", nil)
+	req.Header.Set("X-Real-IP", "203.0.113.5")
+	resp, err = http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusForbidden {
+		t.Fatalf("expected 403 on proxied /api/live, got %d", resp.StatusCode)
+	}
+}

@@ -3,6 +3,7 @@ package launcher
 import (
 	"bufio"
 	"bytes"
+	"crypto/ed25519"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -13,6 +14,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"time"
 
@@ -32,8 +34,16 @@ const (
 	rebornOldExeName  = "Dawngate Reborn.old.exe"
 	rebornAccountFile = "Dawngate Reborn Account.json"
 
-	rebornCleanupEnv = "DAWNGATE_CLEANUP_FILES"
+	rebornCleanupEnv        = "DAWNGATE_CLEANUP_FILES"
+	defaultRebornAPIBase    = "https://dawngatereborn.com/reborn-api"
+	legacyRebornAPIHost     = "72.60.164.124:42129"
+	rebornManifestSigHeader = "X-Reborn-Manifest-Sig"
 )
+
+// rebornManifestPubKeyHex is the Ed25519 public key (32 bytes hex) used to verify
+// /api/manifest responses before applying any update. The matching private key stays
+// strictly on the offline release build PC and is never placed on the server.
+var rebornManifestPubKeyHex = "4e044bff358a5d2619bd67e8641b17231427f4a73e0f082240ef264e62a253e6"
 
 var (
 	legacyExeNames     = []string{"DawngateReborn.exe", "Start-Client.exe"}
@@ -62,7 +72,14 @@ var rebornHTTPClient = &http.Client{Timeout: 15 * time.Second}
 var rebornDownloadClient = &http.Client{Timeout: 10 * time.Minute}
 
 func rebornAPIBase(ccfg Config) string {
-	return strings.TrimRight(strings.TrimSpace(ccfg[RebornAPIKey]), "/")
+	raw := strings.TrimRight(strings.TrimSpace(ccfg[RebornAPIKey]), "/")
+	if raw == "" {
+		return ""
+	}
+	if u, err := url.Parse(raw); err == nil && strings.EqualFold(u.Scheme, "http") && strings.EqualFold(u.Host, legacyRebornAPIHost) && (u.Path == "" || u.Path == "/") {
+		return defaultRebornAPIBase
+	}
+	return raw
 }
 
 func isLauncherManifestFile(p string) bool {
@@ -230,6 +247,89 @@ func replaceFile(tmp, dst string) error {
 	return nil
 }
 
+func verifyRebornManifestSig(raw []byte, sigHex string) error {
+	pub, err := hex.DecodeString(strings.TrimSpace(rebornManifestPubKeyHex))
+	if err != nil || len(pub) != ed25519.PublicKeySize {
+		return fmt.Errorf("invalid embedded manifest public key")
+	}
+	sigHex = strings.TrimSpace(sigHex)
+	if sigHex == "" {
+		return fmt.Errorf("update manifest is missing signature")
+	}
+	sig, err := hex.DecodeString(sigHex)
+	if err != nil || len(sig) != ed25519.SignatureSize {
+		return fmt.Errorf("update manifest has malformed signature")
+	}
+	if !ed25519.Verify(ed25519.PublicKey(pub), raw, sig) {
+		return fmt.Errorf("update manifest signature verification failed")
+	}
+	return nil
+}
+
+func parseSemverTriplet(s string) ([3]int, bool) {
+	s = strings.TrimSpace(s)
+	if s == "" {
+		return [3]int{}, false
+	}
+	if s[0] == 'v' || s[0] == 'V' {
+		s = s[1:]
+	}
+	if i := strings.IndexAny(s, "-+"); i >= 0 {
+		s = s[:i]
+	}
+	parts := strings.Split(s, ".")
+	if len(parts) != 3 {
+		return [3]int{}, false
+	}
+	var out [3]int
+	for i, p := range parts {
+		n, err := strconv.Atoi(p)
+		if err != nil || n < 0 {
+			return [3]int{}, false
+		}
+		out[i] = n
+	}
+	return out, true
+}
+
+func checkManifestRollback(runningVer, manifestVer string) error {
+	cur, okCur := parseSemverTriplet(runningVer)
+	next, okNext := parseSemverTriplet(manifestVer)
+	if !okCur || !okNext {
+		return nil
+	}
+	for i := 0; i < 3; i++ {
+		if next[i] > cur[i] {
+			return nil
+		}
+		if next[i] < cur[i] {
+			return fmt.Errorf("refusing rollback from %s to older manifest %s", runningVer, manifestVer)
+		}
+	}
+	return nil
+}
+
+func fetchRebornManifestSig(apiBase string) (string, error) {
+	req, err := http.NewRequest("GET", apiBase+"/api/manifest.sig", nil)
+	if err != nil {
+		return "", err
+	}
+	req.Header.Set("User-Agent", "Dawngate-Reborn/"+version.String())
+	resp, err := rebornHTTPClient.Do(req)
+	if err != nil {
+		return "", err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return "", fmt.Errorf("HTTP %d from %s/api/manifest.sig", resp.StatusCode, apiBase)
+	}
+	b, err := io.ReadAll(io.LimitReader(resp.Body, 4096))
+	if err != nil {
+		return "", err
+	}
+	return strings.TrimSpace(string(b)), nil
+}
+
 func fetchRebornManifest(apiBase string) (*rebornManifest, error) {
 	req, err := http.NewRequest("GET", apiBase+"/api/manifest", nil)
 	if err != nil {
@@ -244,8 +344,25 @@ func fetchRebornManifest(apiBase string) (*rebornManifest, error) {
 	if resp.StatusCode != http.StatusOK {
 		return nil, fmt.Errorf("HTTP %d from %s/api/manifest", resp.StatusCode, apiBase)
 	}
+	raw, err := io.ReadAll(io.LimitReader(resp.Body, 4<<20))
+	if err != nil {
+		return nil, err
+	}
+	sigHex := strings.TrimSpace(resp.Header.Get(rebornManifestSigHeader))
+	if sigHex == "" {
+		sigHex, err = fetchRebornManifestSig(apiBase)
+		if err != nil {
+			return nil, fmt.Errorf("update manifest signature unavailable: %w", err)
+		}
+	}
+	if err := verifyRebornManifestSig(raw, sigHex); err != nil {
+		return nil, err
+	}
 	var m rebornManifest
-	if err := json.NewDecoder(io.LimitReader(resp.Body, 4<<20)).Decode(&m); err != nil {
+	if err := json.Unmarshal(raw, &m); err != nil {
+		return nil, err
+	}
+	if err := checkManifestRollback(version.String(), m.Version); err != nil {
 		return nil, err
 	}
 	return &m, nil
