@@ -20,8 +20,10 @@ import (
 
 // presenceState is each online persona's presence value.
 type presenceState struct {
-	mu    sync.Mutex
-	value map[int64]int64
+	mu          sync.Mutex
+	value       map[int64]int64
+	everVisible map[int64]bool // true once the session sent a visible userPresence (1=Available, 2=Away)
+	invisible   map[int64]bool // true when the player explicitly set status to Invisible (userPresence 0 or -1)
 }
 
 // presenceOf returns persona id's broadcast presence: 0 when offline, otherwise the client's
@@ -58,9 +60,50 @@ func (s *Server) setPresence(id, v int64) {
 	}
 	if v == 0 {
 		delete(s.presence.value, id)
+		delete(s.presence.everVisible, id)
+		delete(s.presence.invisible, id)
 	} else {
 		s.presence.value[id] = v
 	}
+}
+
+// setClientPresence records a client-sent PresenceAttribute update (updateExtendedDataAttribute)
+// and tracks whether the user explicitly set their status to Invisible (userPresence 0 or 0xFFFF).
+func (s *Server) setClientPresence(id, v int64) {
+	s.presence.mu.Lock()
+	defer s.presence.mu.Unlock()
+	if s.presence.value == nil {
+		s.presence.value = map[int64]int64{}
+	}
+	if s.presence.everVisible == nil {
+		s.presence.everVisible = map[int64]bool{}
+	}
+	if s.presence.invisible == nil {
+		s.presence.invisible = map[int64]bool{}
+	}
+	user := v & 0xFFFF
+	if user == 0xFFFF {
+		s.presence.invisible[id] = true
+	} else if user == 0 {
+		if s.presence.everVisible[id] {
+			s.presence.invisible[id] = true
+		}
+	} else {
+		s.presence.everVisible[id] = true
+		delete(s.presence.invisible, id)
+	}
+	if v == 0 {
+		delete(s.presence.value, id)
+	} else {
+		s.presence.value[id] = v
+	}
+}
+
+// isPresenceInvisible reports whether persona id currently has Invisible status set in-game.
+func (s *Server) isPresenceInvisible(id int64) bool {
+	s.presence.mu.Lock()
+	defer s.presence.mu.Unlock()
+	return s.presence.invisible[id]
 }
 
 // connsOf returns persona id's logged-in connections (the messaging relay's, B10c).
@@ -374,7 +417,7 @@ func (s *Server) clearGamePresence(id int64) {
 // UserSessionExtendedDataUpdate so recipients with stale FLGS=1 recover cleanly.
 func (s *Server) presenceChanged(r *Request, v int64) {
 	p := r.Conn.Session.Persona
-	s.setPresence(p.ID, v)
+	s.setClientPresence(p.ID, v)
 	s.Log.Logf("blaze", "   presence of %d %q: %#x", p.ID, p.Name, v)
 	r.After(func() {
 		s.tellFriends(p, func(acct store.Account) []userNote {

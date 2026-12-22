@@ -1,0 +1,3823 @@
+// Dawngate Reborn — League-style HUD & Scoreboard Information Pings + Live Tab Ally Spell Cooldowns.
+//
+// Injected into UI/Scaleform/CDN/swf/code/UIRuntime.gfx (charID=2006, depth=2006, right beside ParasiteTimerTip).
+// Compiled with Apache Flex 4.16.1 mxmlc (-target-player=11.1 -swf-version=13).
+//
+// Features:
+//   - Alt + Left-Click OR Ctrl + Left-Click on HUD & Shop (intercepted in capture phase so it never casts/buys/ranks)
+//   - Plain Left-Click (or Alt/Ctrl + Left-Click) on Tab Scoreboard rows (portraits, levels, spells, items, consumables)
+//   - Strict League timer format: Xs for abilities/spells/items/respawn/Parasite (including 120s)
+//   - Silent team-only (~DS / ~DQ) Blaze sync for teammates' Battle Spell & Ultimate (R) exact cooldowns
+//   - Live countdown overlay right on teammate Spell icons in Tab Scoreboard (strictly allies only, zero enemy CD leak)
+//   - League 6-ping burst spam throttle with 5-second lockout and local-only chat notice
+package {
+    import flash.display.DisplayObject;
+    import flash.display.DisplayObjectContainer;
+    import flash.display.MovieClip;
+    import flash.display.Shape;
+    import flash.display.Sprite;
+    import flash.display.Stage;
+    import flash.events.Event;
+    import flash.events.KeyboardEvent;
+    import flash.events.MouseEvent;
+    import flash.external.ExternalInterface;
+    import flash.filters.DropShadowFilter;
+    import flash.filters.GlowFilter;
+    import flash.geom.Point;
+    import flash.geom.Rectangle;
+    import flash.text.TextField;
+    import flash.text.TextFormat;
+    import flash.text.TextFormatAlign;
+    import flash.ui.Keyboard;
+    import flash.utils.getDefinitionByName;
+    import flash.utils.getTimer;
+
+    public class HudInfoPing extends MovieClip {
+        private static const START_MS:int = 5000;
+        private static const WALK_MS:int = 500;
+        private static const POLL_MS:int = 250;
+        private static const SYNC_MIN_MS:int = 1200;
+        private static const HEARTBEAT_MS:int = 25000;
+        private static const SPAM_WINDOW_MS:int = 5000;
+        private static const SPAM_BURST:int = 6;
+        private static const SPAM_LOCK_MS:int = 5000;
+
+        // HUD Scale presets matching OptionHudScale indices 0..7 (default 3 = 100%)
+        private static const HUD_SCALES:Array = [0.75, 0.80, 0.90, 1.00, 1.10, 1.25, 1.40, 1.50];
+        private static const HUD_SCALE_DEFAULT_IDX:int = 3;
+        private static const HUD_OPT_POLL_MS:int = 200;
+        private static const HUD_OPT_FALLBACK_MS:int = 500;
+
+        private static const ABILITY_KEYS:Array = ["Q", "W", "E", "R"];
+
+        // SM_Map_v5 levelSize & exact 22 jungle camp world coordinates [wx, wy, nudgePxX, nudgePxY]
+        // (matching modifier_Item_Vanquish_Watcher.campDefs; slight symmetric nudge on the 2 dense Fungus triplets)
+        private static const LEVEL_W:Number = 525.434;
+        private static const LEVEL_H:Number = 525.283;
+        private static const CAMP_COORDS:Array = [
+            [  68.0, -165.6,  0,  0],
+            [ -67.6,  165.9,  0,  0],
+            [ -59.4,  -57.4,  4,  1],
+            [  59.0,   58.7, -4, -1],
+            [-169.1,   61.5,  0,  0],
+            [ 167.5,  -62.7,  0,  0],
+            [ 176.1, -147.5,  0,  0],
+            [-175.8,  147.9,  0,  0],
+            [  65.7, -132.2,  0,  0],
+            [ -65.0,  130.7,  0,  0],
+            [  -4.8, -163.7,  0,  0],
+            [   4.4,  164.7,  0,  0],
+            [  54.1,   88.0,  0, -1],
+            [ -54.4,  -88.7,  0,  1],
+            [ -67.4,    3.3,  0,  0],
+            [  67.6,   -3.2,  0,  0],
+            [  86.4,   52.5,  5,  3],
+            [ -87.5,  -52.6, -5, -3],
+            [ 170.3,    8.9,  0,  0],
+            [-170.9,   -9.4,  0,  0],
+            [-219.8,   76.9,  0,  0],
+            [ 221.0,  -76.5,  0,  0]
+        ];
+
+        // Role icon / internal name -> Dawngate localized Role name (from Tuning.RolesTuning.bin)
+        private static const ROLE_MAP:Object = {
+            "role_carry": "Gladiator",
+            "gladiator": "Gladiator",
+            "carry": "Gladiator",
+            "role_support": "Tactician",
+            "tactician": "Tactician",
+            "support": "Tactician",
+            "role_jungler": "Hunter",
+            "hunter": "Hunter",
+            "jungler": "Hunter",
+            "role_roamer": "Predator",
+            "predator": "Predator",
+            "roamer": "Predator"
+        };
+
+        // Complete Dawngate portrait folder -> localized display name map (all 42 shapers incl. Rezen)
+        private static const SHAPER_MAP:Object = {
+            "alpha": "Fenmore",
+            "artificer": "Petrus",
+            "artist": "Zeri",
+            "battlesisters": "Battle Sisters",
+            "bloodmage": "Viyana",
+            "creature": "Vex",
+            "dancer": "Ashabel",
+            "deepone": "Viridian",
+            "desecrator": "Desecrator",
+            "destroyer": "Destroyer",
+            "doll": "Mina",
+            "dreamer": "Dibs",
+            "druid": "Marah",
+            "enforcer": "Basko",
+            "golem": "Faris",
+            "guardian": "Raina",
+            "gunman": "Varion",
+            "highhuntress": "Nissa",
+            "hutank": "Flin & Sgt. Buttersworth",
+            "kingofmasks": "King of Masks",
+            "loremaster": "Zalgus",
+            "merchantprincess": "Mikella",
+            "ooze": "Ooze",
+            "otter": "Moya",
+            "outlaw": "Ronan",
+            "paladin": "Paladin",
+            "salousthepenitent": "Salous",
+            "penitent": "Salous",
+            "planeswalker": "Lillin",
+            "raider": "Kahgen",
+            "savage": "Kensu",
+            "sculptor": "Renzo",
+            "shadowassassin": "Kindra",
+            "shepherd": "Kel",
+            "skycaptain": "Tess",
+            "sloth": "Sloth",
+            "snowqueen": "Sakari",
+            "survivor": "Freia",
+            "tidalqueen": "Amarynth",
+            "warden": "Cerulean",
+            "warlockknight": "Voluc",
+            "weaponmaster": "Weapon Master",
+            "weaver": "Rezen"
+        };
+
+        private var off:Boolean = false;
+        private var errCnt:int = 0;
+        private var t0:int = 0;
+        private var lastWalk:int = -10000;
+        private var lastPoll:int = -10000;
+
+        private var stageRef:Stage = null;
+        private var listenersBound:Boolean = false;
+        private var hudRoot:DisplayObjectContainer = null;
+        private var lastMouseDownEvt:MouseEvent = null;
+        private var buffHitProxy:Sprite = null;
+        private var modKeysHeld:Boolean = false;
+        private var hud2Root:DisplayObjectContainer = null;
+        private var hud3Root:DisplayObjectContainer = null;
+        private var hud4Root:DisplayObjectContainer = null;
+        private var gameplayRoot:DisplayObjectContainer = null;
+        private var scoreboardHitEnabled:Boolean = false;
+
+        // Discovered HUD panel references
+        private var abilityPanel:DisplayObjectContainer = null;
+        private var shaperPanel:DisplayObjectContainer = null;
+        private var targetPanel:DisplayObjectContainer = null;
+        private var scoreboard:DisplayObjectContainer = null;
+        private var teamPanel:DisplayObjectContainer = null;
+        private var enemyTeamPanel:DisplayObjectContainer = null;
+        private var scorePanel:DisplayObjectContainer = null;
+        private var buffsPanel:DisplayObjectContainer = null;
+        private var targetBuffsPanel:DisplayObjectContainer = null;
+        private var channelBarPanel:DisplayObjectContainer = null;
+        private var hudMessagesPanel:DisplayObjectContainer = null;
+        private var minimapPanel:DisplayObjectContainer = null;
+        private var itemShop:DisplayObjectContainer = null;
+        private var chatWinRef:DisplayObjectContainer = null;
+
+        // Live anchored HUD scaling (OptionHudScale 0..7)
+        private var hudScaleIdx:int = HUD_SCALE_DEFAULT_IDX;
+        private var hudScale:Number = 1.0;
+        private var hudEntries:Object = {};
+        private var hudOptWasOpen:Boolean = false;
+        private var lastHudOptCheck:int = -10000;
+        private var lastHudOptRead:int = -10000;
+        private var hudLastSW:Number = -1;
+        private var hudLastSH:Number = -1;
+        private var hudRebaseFrames:int = 0;
+        private var hudInitialRead:Boolean = false;
+        private var pingAlignRef:Object = null;
+        private var pingBaseLblX:Number = 237.0;
+        private var pingBaseValX:Number = 364.0;
+        private var lastMmX:Number = -1;
+        private var lastMmY:Number = -1;
+        private var lastMmW:Number = -1;
+        private var lastMmH:Number = -1;
+        private var lastMmSync:int = 0;
+
+        // Click suppression
+        private var suppressUntil:int = 0;
+
+        // Anti-spam burst limiter
+        private var pingTimes:Array = [];
+        private var spamLockUntil:int = 0;
+        private var lastSpamNotice:int = -10000;
+
+        // Own Spell / Ultimate sync state (for silent ~DS team broadcast)
+        private var sentQuery:Boolean = false;
+        private var lastSyncSentAt:int = -10000;
+        private var lastSyncReqHandled:int = 0;
+        private var prevRState:int = -99;
+        private var prevS0:int = -99;
+        private var prevS1:int = -99;
+        private var prevS2:int = -99;
+        private var prevSyncAt:int = 0;
+
+        // Cached name lookups (asset ID -> display name)
+        private var abilityNameCache:Object = {};
+        private var itemNameCache:Object = {};
+
+        // Tab-triggered minimap jungle camp respawn timers
+        private var campLayer:Sprite = null;
+        private var campLabels:Array = null;
+        private var campTabWasOpen:Boolean = false;
+        private var lastCampPoll:int = -10000;
+        private var campLastW:Number = -1;
+        private var campLastH:Number = -1;
+        private var isSpectating:Boolean = false;
+        private var lastSpecCheck:int = -10000;
+        private var lastFowDropIdx:int = -1;
+
+        // Center-screen match pause / resume countdown banner
+        private var pauseLayer:Sprite = null;
+        private var pauseShadows:Array = null;
+        private var pauseTF:TextField = null;
+        private var pauseLastText:String = "";
+        private var pauseLastSW:Number = -1;
+        private var pauseLastSH:Number = -1;
+        private var wasInMatchHud:Boolean = false;
+
+        public function HudInfoPing() {
+            super();
+            mouseEnabled = false;
+            mouseChildren = false;
+            t0 = getTimer();
+            addEventListener(Event.ENTER_FRAME, onFrame, false, 0, false);
+        }
+
+        private function onFrame(e:Event):void {
+            if (off) {
+                return;
+            }
+            try {
+                tick();
+            } catch (err:Error) {
+                errCnt++;
+                try {
+                    ExternalInterface.call("Assert", "HudInfoPing err: " + err.message);
+                } catch (e2:Error) {
+                }
+                if (errCnt >= 15) {
+                    off = true;
+                    detachAll();
+                    removeEventListener(Event.ENTER_FRAME, onFrame);
+                }
+            }
+        }
+
+        private function tick():void {
+            var now:int = getTimer();
+            if (now - t0 < START_MS) {
+                return;
+            }
+
+            if (stageRef == null) {
+                if (now - lastWalk < WALK_MS) {
+                    return;
+                }
+                lastWalk = now;
+                stageRef = findStage();
+                if (stageRef == null) {
+                    return;
+                }
+            }
+
+            if (!listenersBound) {
+                bindStageListeners();
+            }
+
+            // Detect match end (previously found HUD removed from stage)
+            if (hudRoot != null && hudRoot.stage == null) {
+                wasInMatchHud = false;
+                resetMatchState();
+                return;
+            }
+
+            // Periodically discover any HUD panels across all HUD layers (hud, hud2=ItemShop, hud3=Scoreboard, hud4)
+            if (now - lastWalk >= WALK_MS) {
+                lastWalk = now;
+                discoverAllLayers();
+            }
+
+            var bus:Object = PingChatFmt.getBus(stageRef);
+
+            var hasPlayerHud:Boolean = isOnScreen(abilityPanel);
+            var hasSpecHud:Boolean = isOnScreen(minimapPanel) || isOnScreen(scorePanel);
+            var hasAnyHudObj:Boolean = (abilityPanel != null && abilityPanel.stage != null) ||
+                (minimapPanel != null && minimapPanel.stage != null) ||
+                (scorePanel != null && scorePanel.stage != null);
+            var inMatchHud:Boolean = (hudRoot != null && hudRoot.stage != null && hasAnyHudObj);
+
+            // If a pause banner message arrived before the 500ms discovery tick, re-scan once before clearing
+            if (!inMatchHud && bus != null && bus["pauseText"] != "") {
+                lastWalk = now;
+                discoverAllLayers();
+                hasPlayerHud = isOnScreen(abilityPanel);
+                hasSpecHud = isOnScreen(minimapPanel) || isOnScreen(scorePanel);
+                hasAnyHudObj = (abilityPanel != null && abilityPanel.stage != null) ||
+                    (minimapPanel != null && minimapPanel.stage != null) ||
+                    (scorePanel != null && scorePanel.stage != null);
+                inMatchHud = (hudRoot != null && hudRoot.stage != null && hasAnyHudObj);
+            }
+
+            if (!inMatchHud) {
+                if (wasInMatchHud) {
+                    wasInMatchHud = false;
+                    resetMatchState();
+                } else {
+                    resetHudScale();
+                    clearJungleCampTimers();
+                    clearPauseBanner();
+                    if (bus != null && (bus["pauseText"] != "" || int(bus["pauseExpireAt"]) != 0)) {
+                        bus["pauseText"] = "";
+                        bus["pauseExpireAt"] = 0;
+                    }
+                }
+                return;
+            }
+            if (!wasInMatchHud || now - lastSpecCheck >= WALK_MS) {
+                lastSpecCheck = now;
+                isSpectating = readIsSpectating();
+            }
+            wasInMatchHud = true;
+
+            // Center-screen pause / resume countdown banner (only while match HUD is actively visible)
+            var hudVisible:Boolean = isOnScreen(abilityPanel) || isOnScreen(minimapPanel) || isOnScreen(scorePanel);
+            if (!hudVisible) {
+                clearPauseBanner();
+                if (bus != null && (bus["pauseText"] != "" || int(bus["pauseExpireAt"]) != 0)) {
+                    bus["pauseText"] = "";
+                    bus["pauseExpireAt"] = 0;
+                }
+            } else {
+                updatePauseBanner(now, bus);
+            }
+
+            // Apply & maintain anchored HUD scaling (OptionHudScale) for both players and spectators.
+            // Automatically unwraps chat & HUD panels when match HUD hides at Victory/Defeat so chat never drifts.
+            updateHudScale(now);
+
+            var activePlayerHud:Boolean = hasPlayerHud && !isSpectating;
+
+            // Mark bus so ShopInfoPing only defers when HudInfoPing genuinely owns ItemShopUI on this stage
+            bus["hudActive"] = activePlayerHud;
+            bus["hudOwnsShop"] = (activePlayerHud && itemShop != null && itemShop.stage != null);
+
+            if (bus["lightningMode"] === true && stageRef != null) {
+                patchMotivationHudTips(stageRef, 0);
+            }
+
+            // Minimap jungle camp timers: Tab-toggled for both players and spectators; spectators update live on vision mode changes
+            var showCamps:Boolean = isOnScreen(scoreboard);
+            var fowIdx:int = isSpectating ? readMinimapFowIndex() : -1;
+            var fowChanged:Boolean = (isSpectating && showCamps && fowIdx != lastFowDropIdx);
+            if (showCamps != campTabWasOpen) {
+                campTabWasOpen = showCamps;
+                if (showCamps) {
+                    lastFowDropIdx = fowIdx;
+                    updateJungleCampTimers(now, isSpectating);
+                } else if (campLayer != null) {
+                    campLayer.visible = false;
+                    lastFowDropIdx = -1;
+                }
+            } else if (showCamps && (fowChanged || now - lastCampPoll >= POLL_MS)) {
+                lastFowDropIdx = fowIdx;
+                updateJungleCampTimers(now, isSpectating);
+            }
+
+            if (now - lastPoll < POLL_MS) {
+                return;
+            }
+            lastPoll = now;
+
+            // Update shared match time for Shop pings & fallback timestamps
+            var mt:String = readMatchTime();
+            if (mt != "") {
+                bus["matchTime"] = mt;
+            }
+
+            if (!activePlayerHud) {
+                return;
+            }
+
+            // Send one initial ~DQ sync request immediately once active player HUD mounts (never wait for match timer)
+            if (!sentQuery && hudRoot != null && hudRoot.stage != null) {
+                sentQuery = true;
+                try {
+                    ExternalInterface.call("MaxisChat.EXSendMessageToTeam", PingChatFmt.PREFIX_QUERY);
+                } catch (qe:Error) {
+                }
+            }
+
+            // Broadcast own Spell/R cooldown changes silently to teammates via ~DS
+            checkOwnCooldownSync(now, bus);
+
+            // Keep newly appearing buff icons clickable while keeping empty buff slots pass-through
+            if (buffsPanel != null && buffsPanel.stage != null) {
+                enableBuffsPanelHits(buffsPanel);
+            }
+            if (targetBuffsPanel != null && targetBuffsPanel.stage != null) {
+                enableBuffsPanelHits(targetBuffsPanel);
+            }
+            if (modKeysHeld && ((buffsPanel != null && buffsPanel.stage != null) || (targetBuffsPanel != null && targetBuffsPanel.stage != null))) {
+                syncBuffHitProxy(true);
+            }
+
+            // Update live ally Spell cooldown overlays on Tab Scoreboard while visible
+            if (isOnScreen(scoreboard)) {
+                updateScoreboardAllyOverlays(now, bus);
+            }
+        }
+
+        private function resetMatchState():void {
+            wasInMatchHud = false;
+            resetHudScale();
+            hudRoot = null;
+            hud2Root = null;
+            hud3Root = null;
+            hud4Root = null;
+            gameplayRoot = null;
+            scoreboardHitEnabled = false;
+            abilityPanel = null;
+            shaperPanel = null;
+            targetPanel = null;
+            scoreboard = null;
+            teamPanel = null;
+            enemyTeamPanel = null;
+            scorePanel = null;
+            buffsPanel = null;
+            targetBuffsPanel = null;
+            channelBarPanel = null;
+            hudMessagesPanel = null;
+            minimapPanel = null;
+            itemShop = null;
+            chatWinRef = null;
+            hudInitialRead = false;
+            hudOptWasOpen = false;
+            hudLastSW = -1;
+            hudLastSH = -1;
+            hudRebaseFrames = 0;
+            sentQuery = false;
+            prevRState = -99;
+            prevS0 = -99;
+            prevS1 = -99;
+            prevS2 = -99;
+            lastSyncSentAt = -10000;
+            lastSyncReqHandled = 0;
+            pingTimes = [];
+            spamLockUntil = 0;
+            isSpectating = false;
+            lastSpecCheck = -10000;
+            lastFowDropIdx = -1;
+            clearJungleCampTimers();
+            clearPauseBanner();
+            clearBuffHitProxy();
+            if (stageRef != null) {
+                var bus:Object = PingChatFmt.getBus(stageRef);
+                bus["allyCD"] = {};
+                bus["matchTime"] = "";
+                bus["hudActive"] = false;
+                bus["hudOwnsShop"] = false;
+                bus["pauseText"] = "";
+                bus["pauseExpireAt"] = 0;
+                bus["lightningMode"] = false;
+            }
+        }
+
+        private function detachAll():void {
+            resetHudScale();
+            clearJungleCampTimers();
+            clearPauseBanner();
+            clearBuffHitProxy();
+            if (stageRef != null && listenersBound) {
+                try {
+                    stageRef.removeEventListener(MouseEvent.MOUSE_DOWN, onStageMouseDown, true);
+                    stageRef.removeEventListener(MouseEvent.MOUSE_DOWN, onStageMouseDown, false);
+                    stageRef.removeEventListener(MouseEvent.MOUSE_UP, onStageMouseSuppress, true);
+                    stageRef.removeEventListener(MouseEvent.MOUSE_UP, onStageMouseSuppress, false);
+                    stageRef.removeEventListener(MouseEvent.CLICK, onStageMouseSuppress, true);
+                    stageRef.removeEventListener(MouseEvent.CLICK, onStageMouseSuppress, false);
+                    stageRef.removeEventListener(KeyboardEvent.KEY_DOWN, onStageKeyDown, true);
+                    stageRef.removeEventListener(KeyboardEvent.KEY_DOWN, onStageKeyDown, false);
+                    stageRef.removeEventListener(KeyboardEvent.KEY_UP, onStageKeyUp, true);
+                    stageRef.removeEventListener(KeyboardEvent.KEY_UP, onStageKeyUp, false);
+                    stageRef.removeEventListener(Event.DEACTIVATE, onStageDeactivate, false);
+                    stageRef.removeEventListener(Event.RESIZE, onStageResize, false);
+                } catch (e:Error) {
+                }
+                listenersBound = false;
+            }
+        }
+
+        private function bindStageListeners():void {
+            if (stageRef == null || listenersBound) {
+                return;
+            }
+            stageRef.addEventListener(MouseEvent.MOUSE_DOWN, onStageMouseDown, true, 999999, false);
+            stageRef.addEventListener(MouseEvent.MOUSE_DOWN, onStageMouseDown, false, 999999, false);
+            stageRef.addEventListener(MouseEvent.MOUSE_UP, onStageMouseSuppress, true, 999999, false);
+            stageRef.addEventListener(MouseEvent.MOUSE_UP, onStageMouseSuppress, false, 999999, false);
+            stageRef.addEventListener(MouseEvent.CLICK, onStageMouseSuppress, true, 999999, false);
+            stageRef.addEventListener(MouseEvent.CLICK, onStageMouseSuppress, false, 999999, false);
+            stageRef.addEventListener(KeyboardEvent.KEY_DOWN, onStageKeyDown, true, 999999, false);
+            stageRef.addEventListener(KeyboardEvent.KEY_DOWN, onStageKeyDown, false, 999999, false);
+            stageRef.addEventListener(KeyboardEvent.KEY_UP, onStageKeyUp, true, 999999, false);
+            stageRef.addEventListener(KeyboardEvent.KEY_UP, onStageKeyUp, false, 999999, false);
+            stageRef.addEventListener(Event.DEACTIVATE, onStageDeactivate, false, 0, false);
+            stageRef.addEventListener(Event.RESIZE, onStageResize, false, 999999, false);
+            listenersBound = true;
+        }
+
+        private function onStageKeyDown(e:KeyboardEvent):void {
+            if (e == null) return;
+            if (e.keyCode == Keyboard.TAB && (scoreboard == null || scoreboard.stage == null)) {
+                ensureScoreboardFound();
+            }
+            if (!isSpectating && (e.altKey || e.ctrlKey || e.keyCode == Keyboard.ALTERNATE || e.keyCode == Keyboard.CONTROL || e.keyCode == 18 || e.keyCode == 17)) {
+                modKeysHeld = true;
+                if (buffsPanel == null || buffsPanel.stage == null || targetBuffsPanel == null || targetBuffsPanel.stage == null) {
+                    ensureBuffsPanelsFound();
+                }
+                syncBuffHitProxy(true);
+            }
+        }
+
+        private function onStageKeyUp(e:KeyboardEvent):void {
+            if (e == null) return;
+            if (!e.altKey && !e.ctrlKey) {
+                modKeysHeld = false;
+                syncBuffHitProxy(false);
+            }
+        }
+
+        private function onStageDeactivate(e:Event):void {
+            modKeysHeld = false;
+            syncBuffHitProxy(false);
+        }
+
+        private function disposeBuffHitProxy():void {
+            if (buffHitProxy != null) {
+                try {
+                    buffHitProxy.removeEventListener(MouseEvent.MOUSE_DOWN, onBuffBtnMouseDown, false);
+                    if (buffHitProxy.parent != null) {
+                        buffHitProxy.parent.removeChild(buffHitProxy);
+                    }
+                } catch (e:Error) {
+                }
+                buffHitProxy = null;
+            }
+        }
+
+        private function clearBuffHitProxy():void {
+            modKeysHeld = false;
+            disposeBuffHitProxy();
+        }
+
+        private function drawBuffProxyPanel(g:Object, panel:DisplayObjectContainer):int {
+            if (panel == null || !isOnScreen(panel)) return 0;
+            var arr:Array = getProp(panel, "BuffButtons") as Array;
+            var count:int = (arr != null && arr.length > 0) ? arr.length : 12;
+            if (count > 12) count = 12;
+            var drew:int = 0;
+            for (var i:int = 0; i < count; i++) {
+                var btn:Object = (arr != null && i < arr.length && arr[i] != null) ? arr[i] : getProp(panel, "mcB" + i);
+                if (btn is DisplayObject && DisplayObject(btn).visible && DisplayObject(btn).alpha > 0.01) {
+                    var r:Rectangle = DisplayObject(btn).getBounds(stageRef);
+                    if (r != null && r.width > 2 && r.height > 2) {
+                        var tl:Point = hudRoot.globalToLocal(new Point(r.x - 2, r.y - 2));
+                        var br:Point = hudRoot.globalToLocal(new Point(r.x + r.width + 2, r.y + r.height + 2));
+                        g.beginFill(0x000000, 0.004);
+                        g.drawRect(tl.x, tl.y, br.x - tl.x, br.y - tl.y);
+                        g.endFill();
+                        drew++;
+                    }
+                }
+            }
+            return drew;
+        }
+
+        /**
+         * Dawngate's C++ engine only blocks 3D world clicks (and Alt+Click retreat pings) for objects inside
+         * the `hud` layer (`hudRoot`), ignoring the `gameplay` layer where both `Buffs.gfx` and `TargetBuffs.gfx` live.
+         * While Alt or Ctrl is held, we mirror each visible buff/debuff icon's exact bounds from BOTH bars onto an
+         * invisible hit-catcher Sprite inside `hudRoot` so Alt+Click and Ctrl+Click are cleanly intercepted by HUD
+         * instead of triggering a world retreat ping or clicking through to the 3D world.
+         */
+        private function syncBuffHitProxy(show:Boolean):void {
+            var hasOwn:Boolean = isOnScreen(buffsPanel);
+            var hasTgt:Boolean = isOnScreen(targetBuffsPanel);
+            if (!show || isSpectating || hudRoot == null || hudRoot.stage == null || (!hasOwn && !hasTgt) || isChatInputFocused()) {
+                if (buffHitProxy != null) {
+                    buffHitProxy.visible = false;
+                    buffHitProxy.mouseEnabled = false;
+                    try {
+                        var ioexOff:Object = getDefinitionByName("scaleform.gfx.InteractiveObjectEx");
+                        if (ioexOff != null) ioexOff["setHitTestDisable"](buffHitProxy, true);
+                    } catch (eo:Error) {
+                    }
+                }
+                return;
+            }
+            if (buffHitProxy == null || buffHitProxy.parent !== hudRoot) {
+                disposeBuffHitProxy();
+                buffHitProxy = new Sprite();
+                buffHitProxy.name = "__dgBuffHitProxy";
+                buffHitProxy.mouseChildren = false;
+                buffHitProxy.buttonMode = true;
+                buffHitProxy.addEventListener(MouseEvent.MOUSE_DOWN, onBuffBtnMouseDown, false, 999999, false);
+                hudRoot.addChild(buffHitProxy);
+            }
+            var g:Object = buffHitProxy.graphics;
+            g.clear();
+            var drew:int = 0;
+            if (hasOwn) {
+                drew += drawBuffProxyPanel(g, buffsPanel);
+            }
+            if (hasTgt) {
+                drew += drawBuffProxyPanel(g, targetBuffsPanel);
+            }
+            buffHitProxy.visible = (drew > 0);
+            buffHitProxy.mouseEnabled = (drew > 0);
+            try {
+                var ioexOn:Object = getDefinitionByName("scaleform.gfx.InteractiveObjectEx");
+                if (ioexOn != null) ioexOn["setHitTestDisable"](buffHitProxy, drew == 0);
+            } catch (e2:Error) {
+            }
+        }
+
+        private function onStageResize(e:Event):void {
+            // Runs before game HUD resize handlers (priority 999999): restore panels to 1.0 baselines
+            // so Dawngate lays them out cleanly for the new stage dimensions, then re-scale after 2 frames.
+            resetHudScale();
+            hudLastSW = -1;
+            hudLastSH = -1;
+            hudRebaseFrames = 2;
+        }
+
+        private function onStageMouseSuppress(e:MouseEvent):void {
+            if (getTimer() <= suppressUntil) {
+                e.stopImmediatePropagation();
+                e.preventDefault();
+            }
+        }
+
+        // =========================================================================
+        // Main Click Dispatch (Capture Phase)
+        // =========================================================================
+        private function onStageMouseDown(e:MouseEvent):void {
+            if (e == null || e === lastMouseDownEvt) {
+                return;
+            }
+            lastMouseDownEvt = e;
+            if (isSpectating) {
+                return;
+            }
+            if (hudRoot == null || hudRoot.stage == null || abilityPanel == null || abilityPanel.stage == null) {
+                return;
+            }
+            // Left mouse button only (Scaleform MouseEventEx.buttonIdx == 0)
+            if (e.hasOwnProperty("buttonIdx") && e["buttonIdx"] != 0) {
+                return;
+            }
+            // Do not intercept while typing in chat
+            if (isChatInputFocused()) {
+                return;
+            }
+
+            var sx:Number = e.stageX;
+            var sy:Number = e.stageY;
+            var modHeld:Boolean = e.ctrlKey || e.altKey;
+            var handled:Boolean = false;
+
+            // Lazy instant lookup for Scoreboard (hud3) & ItemShopUI (hud2) in case just opened before next 500ms tick
+            if (scoreboard == null || scoreboard.stage == null) {
+                ensureScoreboardFound();
+            }
+            if (modHeld && (itemShop == null || itemShop.stage == null)) {
+                ensureItemShopFound();
+            }
+            if (modHeld && (targetPanel == null || targetPanel.stage == null)) {
+                ensureTargetPanelFound();
+            }
+            if (modHeld && (buffsPanel == null || buffsPanel.stage == null || targetBuffsPanel == null || targetBuffsPanel.stage == null)) {
+                ensureBuffsPanelsFound();
+            }
+
+            // 1. Tab Scoreboard: plain Left-Click OR Alt/Ctrl + Left-Click (excluding Close button)
+            if (isOnScreen(scoreboard) && hitRect(scoreboard, sx, sy)) {
+                var closeBtn:DisplayObject = getProp(scoreboard, "mcCloseButton") as DisplayObject;
+                if (closeBtn == null || !hitRect(closeBtn, sx, sy)) {
+                    handled = handleScoreboardClick(sx, sy);
+                    if (handled) {
+                        consumeEvent(e);
+                        return;
+                    }
+                }
+            }
+
+            // 2. Everything else on HUD / Shop requires Alt + Click or Ctrl + Click
+            if (!modHeld) {
+                return;
+            }
+
+            if (isOnScreen(itemShop) && hitRect(itemShop, sx, sy)) {
+                handled = handleItemShopClick(e.target as DisplayObject, sx, sy);
+            }
+            if (!handled && isOnScreen(abilityPanel) && hitRect(abilityPanel, sx, sy)) {
+                handled = handleAbilityPanelClick(sx, sy);
+            }
+            if (!handled && isOnScreen(shaperPanel) && hitRect(shaperPanel, sx, sy)) {
+                handled = handleShaperPanelClick(sx, sy);
+            }
+            if (!handled && isOnScreen(targetBuffsPanel)) {
+                handled = handleBuffsClick(targetBuffsPanel, true, e.target as DisplayObject, sx, sy);
+            }
+            if (!handled && isOnScreen(targetPanel) && hitRect(targetPanel, sx, sy)) {
+                handled = handleTargetPanelClick(sx, sy);
+            }
+            if (!handled && isOnScreen(teamPanel) && hitRect(teamPanel, sx, sy)) {
+                handled = handleTeamPanelClick(sx, sy);
+            }
+            if (!handled && isOnScreen(enemyTeamPanel) && hitRect(enemyTeamPanel, sx, sy)) {
+                handled = handleEnemyTeamPanelClick(sx, sy);
+            }
+            if (!handled && isOnScreen(scorePanel) && hitRect(scorePanel, sx, sy)) {
+                handled = handleScorePanelClick(sx, sy);
+            }
+            if (!handled && isOnScreen(buffsPanel)) {
+                handled = handleBuffsClick(buffsPanel, false, e.target as DisplayObject, sx, sy);
+            }
+            if (!handled && isOnScreen(minimapPanel)) {
+                handled = handleMinimapParasiteClick(sx, sy);
+            }
+
+            if (handled) {
+                consumeEvent(e);
+            }
+        }
+
+        private function consumeEvent(e:MouseEvent):void {
+            suppressUntil = getTimer() + 350;
+            e.stopImmediatePropagation();
+            e.preventDefault();
+        }
+
+        // =========================================================================
+        // 1. Own AbilityPanel (Q, W, E, R, Passive, Spells 0-2, Ward, Cons, HP/Res)
+        // =========================================================================
+        private function handleAbilityPanelClick(sx:Number, sy:Number):Boolean {
+            var i:int;
+            var btn:Object;
+
+            // Q / W / E / R
+            for (i = 0; i < 4; i++) {
+                btn = getProp(abilityPanel, "mcAbility" + i);
+                if (btn is DisplayObject && hitRect(DisplayObject(btn), sx, sy)) {
+                    var abId:String = strProp(btn, "mRollOverId");
+                    var abName:String = getAbilityName(abId);
+                    var label:String = ABILITY_KEYS[i] + (abName != "" ? " (" + abName + ")" : "");
+                    if (!isAbilityLearned(i)) {
+                        return sendPing("AB", label, "Not learned yet", "CD");
+                    }
+                    var cd:int = readButtonCooldown(btn);
+                    if (cd > 0) {
+                        return sendPing("AB", label, cd + "s", "CD");
+                    }
+                    var st:int = readButtonStacks(btn);
+                    if (st >= 0) {
+                        return sendPing("AB", label, st + (st == 1 ? " charge" : " charges"), st > 0 ? "OK" : "CD");
+                    }
+                    if (isOutOfResource(btn, abId)) {
+                        return sendPing("AB", label, "Not enough Resource", "CD");
+                    }
+                    return sendPing("AB", label, "Ready", "OK");
+                }
+            }
+
+            // Passive
+            btn = getProp(abilityPanel, "mcPassive");
+            if (btn is DisplayObject && hitRect(DisplayObject(btn), sx, sy)) {
+                var pId:String = strProp(btn, "mRollOverId");
+                var pName:String = getAbilityName(pId);
+                var pLabel:String = "Passive" + (pName != "" ? " (" + pName + ")" : "");
+                var pCd:int = readButtonCooldown(btn);
+                if (pCd > 0) {
+                    return sendPing("AB", pLabel, pCd + "s", "CD");
+                }
+                return sendPing("AB", pLabel, "Ready", "OK");
+            }
+
+            // Own Battle Spells (Spell0..2: Vanquish, Blink, Stasis, etc.)
+            for (i = 0; i < 3; i++) {
+                btn = getProp(abilityPanel, "mcSpell" + i);
+                if (btn is DisplayObject && hitRect(DisplayObject(btn), sx, sy)) {
+                    var spId:String = strProp(btn, "mRollOverId");
+                    var roType:int = intProp(btn, "mRollOverType");
+                    if (spId == "" || roType == 8) {
+                        return sendPing("SP", "Spell " + String(i + 1), "Not unlocked yet", "CD");
+                    }
+                    var spName:String = getSpellName(spId);
+                    var spCd:int = readButtonCooldown(btn);
+                    if (spCd > 0) {
+                        return sendPing("SP", spName, spCd + "s", "CD");
+                    }
+                    return sendPing("SP", spName, "Ready", "OK");
+                }
+            }
+
+            // Ward
+            btn = getProp(abilityPanel, "mcWard");
+            if (btn is DisplayObject && hitRect(DisplayObject(btn), sx, sy)) {
+                var wName:String = "Ward";
+                var wCd:int = readButtonCooldown(btn);
+                if (wCd > 0) {
+                    return sendPing("IT", wName, wCd + "s", "CD");
+                }
+                var wSt:int = readButtonStacks(btn);
+                if (wSt >= 0) {
+                    return sendPing("IT", wName, wSt + (wSt == 1 ? " charge" : " charges"), wSt > 0 ? "OK" : "CD");
+                }
+                return sendPing("IT", wName, "Ready", "OK");
+            }
+
+            // Consumables (Cons0..1)
+            for (i = 0; i < 2; i++) {
+                btn = getProp(abilityPanel, "mcCons" + i);
+                if (btn is DisplayObject && hitRect(DisplayObject(btn), sx, sy)) {
+                    var cId:String = strProp(btn, "mRollOverId");
+                    if (cId == "") {
+                        return false;
+                    }
+                    var cName:String = getItemName(cId);
+                    var cCd:int = readButtonCooldown(btn);
+                    if (cCd > 0) {
+                        return sendPing("IT", cName, cCd + "s", "CD");
+                    }
+                    var cSt:int = readButtonStacks(btn);
+                    if (cSt > 0) {
+                        return sendPing("IT", cName, cSt + (cSt == 1 ? " charge" : " charges"), "OK");
+                    }
+                    return sendPing("IT", cName, "Ready", "OK");
+                }
+            }
+
+            // Health & Resource bars (AbilityPanel.gfx names the timeline instance "xmcHpResource")
+            var hpRes:DisplayObject = (getProp(abilityPanel, "xmcHpResource") || getProp(abilityPanel, "mcHpResource")) as DisplayObject;
+            if (hpRes != null && hitRect(hpRes, sx, sy)) {
+                var r:Rectangle = hpRes.getBounds(stageRef);
+                var cover:DisplayObject = getProp(abilityPanel, "mcResourceCover") as DisplayObject;
+                var hasRes:Boolean = (cover == null || !cover.visible);
+                var maxRes:int = parseDigits(textOf(getProp(hpRes, "mcMaxRes")));
+                var curRes:int = parseDigits(textOf(getProp(hpRes, "mcCurRes")));
+                // Lower 42% of mcHpResource is the Resource bar (when Shaper uses one)
+                if (hasRes && maxRes > 0 && sy >= r.y + r.height * 0.56) {
+                    var rPct:int = Math.max(0, Math.min(100, Math.round(curRes * 100 / maxRes)));
+                    return sendPing("RS", String(rPct), curRes + " / " + maxRes, "Resource");
+                }
+                var maxHp:int = parseDigits(textOf(getProp(hpRes, "mcMaxHp")));
+                var curHp:int = parseDigits(textOf(getProp(hpRes, "mcCurHp")));
+                if (maxHp > 0) {
+                    var hPct:int = Math.max(0, Math.min(100, Math.round(curHp * 100 / maxHp)));
+                    return sendPing("HP", String(hPct), curHp + " / " + maxHp, "");
+                }
+            }
+
+            return false;
+        }
+
+        // =========================================================================
+        // 2. Own ShaperPanel (Items 0-5, Vim, Level/XP, Own Portrait)
+        // =========================================================================
+        private function handleShaperPanelClick(sx:Number, sy:Number):Boolean {
+            // Inventory Items 0..5
+            for (var i:int = 0; i < 6; i++) {
+                var btn:Object = getProp(shaperPanel, "mcItem" + i);
+                if (btn is DisplayObject && hitRect(DisplayObject(btn), sx, sy)) {
+                    var itId:String = strProp(btn, "mRollOverId");
+                    if (itId == "") {
+                        return false;
+                    }
+                    var itName:String = getItemName(itId);
+                    var itCd:int = readButtonCooldown(btn);
+                    if (itCd > 0) {
+                        return sendPing("IT", itName, itCd + "s", "CD");
+                    }
+                    if (itemHasActive(itId)) {
+                        return sendPing("IT", itName, "Ready", "OK");
+                    }
+                    return sendPing("IT", itName, "", "NONE");
+                }
+            }
+
+            // Current Vim
+            var coinsObj:DisplayObject = getProp(shaperPanel, "mcCoins") as DisplayObject;
+            if (coinsObj != null && hitRectPad(coinsObj, sx, sy, 6)) {
+                var vimVal:int = parseDigits(textOf(coinsObj));
+                return sendPing("VM", fmtNum(vimVal), "", "");
+            }
+
+            // XP bar (Level + % to next level)
+            var lvlObj:DisplayObject = getProp(shaperPanel, "mcLevel") as DisplayObject;
+            var xpObj:DisplayObject = getProp(shaperPanel, "mcXp") as DisplayObject;
+            var xpFull:DisplayObject = getProp(shaperPanel, "mcXpFull") as DisplayObject;
+            var xpEmpty:DisplayObject = getProp(shaperPanel, "mcXpEmpty") as DisplayObject;
+            if ((xpObj != null && hitRectPad(xpObj, sx, sy, 4)) ||
+                (xpEmpty != null && hitRectPad(xpEmpty, sx, sy, 4))) {
+                var lvl:int = parseDigits(textOf(lvlObj));
+                if (lvl <= 0) lvl = 1;
+                if (lvl >= 20) {
+                    return sendPing("XP", String(lvl), "MAX", "");
+                }
+                var xpPct:int = computeXpPercent(xpFull, xpEmpty, xpObj);
+                return sendPing("XP", String(lvl), String(xpPct), "");
+            }
+
+            // Own Level badge (mcLevel on Shaper icon -> Level only, matching Tab scoreboard)
+            if (lvlObj != null && hitRectPad(lvlObj, sx, sy, 4)) {
+                var badgeLvl:int = parseDigits(textOf(lvlObj));
+                if (badgeLvl <= 0) badgeLvl = 1;
+                return sendPing("RP", getLocalShaperName(), String(badgeLvl), "A_LVL");
+            }
+
+            // Own Role icon on ShaperPanel (Gladiator, Tactician, Hunter, Predator)
+            var myRoleBtn:Object = getProp(shaperPanel, "mcRole");
+            if (myRoleBtn is DisplayObject && hitRectPad(DisplayObject(myRoleBtn), sx, sy, 4)) {
+                var myRoleName:String = resolveRoleName(myRoleBtn);
+                if (myRoleName != "") {
+                    return sendPing("RL", getLocalShaperName(), myRoleName, "A");
+                }
+            }
+
+            // Own Loadout / Spiritstone passive icon (mcPerk) - checked before mcIcon!
+            var myPerkBtn:Object = getProp(shaperPanel, "mcPerk");
+            if (myPerkBtn is DisplayObject && hitRectPad(DisplayObject(myPerkBtn), sx, sy, 4)) {
+                return sendPing("LD", getLocalShaperName(), readSpiritstonePassives(myPerkBtn), "S");
+            }
+
+            // Own Portrait (top half = Level, bottom half = Alive / Respawning in Xs) / Name
+            var iconObj:DisplayObject = getProp(shaperPanel, "mcIcon") as DisplayObject;
+            var nameObj:DisplayObject = getProp(shaperPanel, "mcName") as DisplayObject;
+            if (iconObj != null && hitRect(iconObj, sx, sy)) {
+                var myShaper:String = getLocalShaperName();
+                var ir:Rectangle = iconObj.getBounds(stageRef);
+                if (ir != null && ir.height > 4 && sy < ir.y + ir.height * 0.5) {
+                    var myLvl:int = parseDigits(textOf(lvlObj));
+                    if (myLvl <= 0) myLvl = 1;
+                    return sendPing("RP", myShaper, String(myLvl), "A_LVL");
+                }
+                var myResp:int = readButtonCooldown(iconObj);
+                if (myResp > 0) {
+                    return sendPing("RP", myShaper, "Respawning in " + myResp + "s", "A_DEAD");
+                }
+                return sendPing("RP", myShaper, "Alive", "A_OK");
+            }
+            if (nameObj != null && hitRect(nameObj, sx, sy)) {
+                var myShaperN:String = getLocalShaperName();
+                var myRespN:int = readButtonCooldown(iconObj);
+                if (myRespN > 0) {
+                    return sendPing("RP", myShaperN, "Respawning in " + myRespN + "s", "A_DEAD");
+                }
+                return sendPing("RP", myShaperN, "Alive", "A_OK");
+            }
+
+            return false;
+        }
+
+        // =========================================================================
+        // 2b. Top-Left TargetPanel (Self, Ally, Enemy, or NPC)
+        // =========================================================================
+        private function handleTargetPanelClick(sx:Number, sy:Number):Boolean {
+            if (targetPanel == null) return false;
+            var now:int = getTimer();
+            var bus:Object = PingChatFmt.getBus(stageRef);
+
+            var tIcon:Object = getProp(targetPanel, "mcIcon");
+            var tShaper:String = shaperNameFromButton(tIcon);
+            var isShaperTarget:Boolean = (tShaper != "");
+            if (!isShaperTarget) {
+                tShaper = nonShaperNameFromTarget(tIcon, targetPanel);
+            }
+            var myShaper:String = getLocalShaperName();
+            var isSelf:Boolean = (isShaperTarget && tShaper == myShaper);
+            var isEnemy:Boolean = false;
+            var tPlayerName:String = "";
+            if (isShaperTarget && scoreboard != null) {
+                var onBlue:Boolean = false;
+                var onRed:Boolean = false;
+                var bluePlayer:String = "";
+                for (var bi:int = 0; bi < 5; bi++) {
+                    var bRow:DisplayObjectContainer = getProp(scoreboard, "mcBlue" + bi) as DisplayObjectContainer;
+                    if (bRow != null && bRow.visible && bRow.y < 625) {
+                        var bp:String = trim(textOf(getProp(bRow, "mcName")));
+                        var bs:String = resolveRowShaperName(bRow, bp);
+                        if (bs == tShaper || bp == tShaper) {
+                            onBlue = true;
+                            bluePlayer = bp;
+                        }
+                    }
+                    var rRow:DisplayObjectContainer = getProp(scoreboard, "mcRed" + bi) as DisplayObjectContainer;
+                    if (rRow != null && rRow.visible && rRow.y < 625) {
+                        var rp:String = trim(textOf(getProp(rRow, "mcName")));
+                        var rs:String = resolveRowShaperName(rRow, rp);
+                        if (rs == tShaper || rp == tShaper) {
+                            onRed = true;
+                        }
+                    }
+                }
+                if (onRed && !onBlue) {
+                    isEnemy = true;
+                    isSelf = false;
+                } else if (onBlue) {
+                    tPlayerName = bluePlayer;
+                    if (isLocalRow(bluePlayer, tShaper)) {
+                        isSelf = true;
+                    }
+                }
+            }
+            var displayTarget:String = tShaper != "" ? tShaper : "Target";
+            var sideTag:String = isShaperTarget ? (isEnemy ? "E" : "A") : "N";
+
+            // (a) Items 0..5
+            var i:int;
+            for (i = 0; i < 6; i++) {
+                var itBtn:Object = getProp(targetPanel, "mcItem" + i);
+                if (itBtn is DisplayObject && DisplayObject(itBtn).visible && hitRect(DisplayObject(itBtn), sx, sy)) {
+                    var itId:String = strProp(itBtn, "mRollOverId");
+                    if (itId == "") return false;
+                    var itName:String = getItemName(itId);
+                    if (isSelf) {
+                        var ownCd:int = readOwnItemCooldownBySlot(i);
+                        if (ownCd <= 0) ownCd = readButtonCooldown(itBtn);
+                        if (ownCd > 0) return sendPing("IT", itName, ownCd + "s", "CD");
+                        if (itemHasActive(itId)) return sendPing("IT", itName, "Ready", "OK");
+                        return sendPing("IT", itName, "", "NONE");
+                    }
+                    if (isEnemy) return sendPing("EI", displayTarget, itName, "");
+                    return sendPing("AI", displayTarget, itName, "");
+                }
+            }
+
+            // (b) Consumables 0..1
+            for (i = 0; i < 2; i++) {
+                var cBtn:Object = getProp(targetPanel, "mcCons" + i);
+                if (cBtn is DisplayObject && DisplayObject(cBtn).visible && hitRect(DisplayObject(cBtn), sx, sy)) {
+                    var cId:String = strProp(cBtn, "mRollOverId");
+                    if (cId == "") return false;
+                    var cName:String = getItemName(cId);
+                    if (isSelf) {
+                        var cCd:int = readButtonCooldown(cBtn);
+                        if (cCd > 0) return sendPing("IT", cName, cCd + "s", "CD");
+                        return sendPing("IT", cName, "Ready", "OK");
+                    }
+                    if (isEnemy) return sendPing("EI", displayTarget, cName, "");
+                    return sendPing("AI", displayTarget, cName, "");
+                }
+            }
+
+            // (c) Battle Spells 0..2
+            for (i = 0; i < 3; i++) {
+                var spBtn:Object = getProp(targetPanel, "mcSpell" + i);
+                if (spBtn is DisplayObject && DisplayObject(spBtn).visible && hitRect(DisplayObject(spBtn), sx, sy)) {
+                    var spId:String = strProp(spBtn, "mRollOverId");
+                    if (spId == "") return false;
+                    var spName:String = getSpellName(spId);
+                    if (isEnemy) {
+                        return sendPing("ES", displayTarget, spName, "");
+                    }
+                    var allyCd:int = getAllySpellCooldown(isSelf, tPlayerName, tShaper, i, now, bus);
+                    if (isSelf) {
+                        if (allyCd > 0) return sendPing("SP", spName, allyCd + "s", "CD");
+                        return sendPing("SP", spName, "Ready", "OK");
+                    }
+                    if (allyCd > 0) return sendPing("AS", displayTarget, spName, allyCd + "s");
+                    if (allyCd == 0) return sendPing("AS", displayTarget, spName, "Ready");
+                    return sendPing("AS", displayTarget, spName, "");
+                }
+            }
+
+            // (d) Loadout / Spiritstone passives (mcPerk) - checked before mcIcon!
+            var tPerk:Object = getProp(targetPanel, "mcPerk");
+            if (tPerk is DisplayObject && DisplayObject(tPerk).visible && hitRectPad(DisplayObject(tPerk), sx, sy, 4)) {
+                return sendPing("LD", displayTarget, readSpiritstonePassives(tPerk), isSelf ? "S" : sideTag);
+            }
+
+            // (e) Role icon (mcRole)
+            var tRole:Object = getProp(targetPanel, "mcRole");
+            if (tRole is DisplayObject && DisplayObject(tRole).visible && hitRectPad(DisplayObject(tRole), sx, sy, 4)) {
+                var rName:String = resolveRoleName(tRole);
+                if (rName != "") {
+                    return sendPing("RL", displayTarget, rName, sideTag);
+                }
+            }
+
+            // (f) Health & Resource bars (mcHealthRes)
+            var tHpRes:DisplayObject = getProp(targetPanel, "mcHealthRes") as DisplayObject;
+            if (tHpRes != null && tHpRes.visible && hitRect(tHpRes, sx, sy)) {
+                var hr:Rectangle = tHpRes.getBounds(stageRef);
+                var maxRes:int = parseDigits(textOf(getProp(tHpRes, "mcMaxRes")));
+                var curRes:int = parseDigits(textOf(getProp(tHpRes, "mcCurRes")));
+                if (maxRes > 0 && hr != null && sy >= hr.y + hr.height * 0.56) {
+                    var rPct:int = Math.max(0, Math.min(100, Math.round(curRes * 100 / maxRes)));
+                    if (isSelf) return sendPing("RS", String(rPct), curRes + " / " + maxRes, "Resource");
+                    return sendPing("TRS", displayTarget, String(rPct), sideTag);
+                }
+                var maxHp:int = parseDigits(textOf(getProp(tHpRes, "mcMaxHp")));
+                var curHp:int = parseDigits(textOf(getProp(tHpRes, "mcCurHp")));
+                if (maxHp > 0) {
+                    var hPct:int = Math.max(0, Math.min(100, Math.round(curHp * 100 / maxHp)));
+                    if (isSelf) return sendPing("HP", String(hPct), curHp + " / " + maxHp, "");
+                    return sendPing("THP", displayTarget, String(hPct), sideTag);
+                }
+            }
+
+            // (g) Level badge (mcLevel)
+            var tLvlObj:DisplayObject = getProp(targetPanel, "mcLevel") as DisplayObject;
+            if (tLvlObj != null && tLvlObj.visible && hitRectPad(tLvlObj, sx, sy, 4)) {
+                var tLvl:int = parseDigits(textOf(tLvlObj));
+                if (tLvl > 0) {
+                    return sendPing("RP", displayTarget, String(tLvl), sideTag + "_LVL");
+                }
+            }
+
+            // (h) Portrait Icon (mcIcon):
+            //     - Shapers: top half = Level, bottom half = Alive / Respawning in Xs
+            //     - Non-Shapers (Parasite, jungle creatures, minions, spirit workers, striders, wards, bindings):
+            //       ping current Health (or Alive if no numeric HP)
+            if (tIcon is DisplayObject && DisplayObject(tIcon).visible && hitRect(DisplayObject(tIcon), sx, sy)) {
+                if (!isShaperTarget) {
+                    return pingTargetUnitHealthOrStatus(tHpRes, displayTarget, sideTag);
+                }
+                var tir:Rectangle = DisplayObject(tIcon).getBounds(stageRef);
+                if (tir != null && tir.height > 4 && sy < tir.y + tir.height * 0.5) {
+                    var ilvl:int = parseDigits(textOf(tLvlObj));
+                    if (ilvl > 0) {
+                        return sendPing("RP", displayTarget, String(ilvl), sideTag + "_LVL");
+                    }
+                }
+                var tResp:int = readButtonCooldown(tIcon);
+                if (tResp > 0) {
+                    return sendPing("RP", displayTarget, "Respawning in " + tResp + "s", sideTag + "_DEAD");
+                }
+                return sendPing("RP", displayTarget, "Alive", sideTag + "_OK");
+            }
+
+            // (i) Fallback: clicking anywhere else on TargetPanel (e.g. background / stats on Parasite, wards,
+            //     minions, jungle creatures, spirit workers, striders) pings its Health or Alive status!
+            if (!isShaperTarget) {
+                return pingTargetUnitHealthOrStatus(tHpRes, displayTarget, sideTag);
+            }
+
+            return false;
+        }
+
+        private function pingTargetUnitHealthOrStatus(tHpRes:DisplayObject, displayTarget:String, sideTag:String):Boolean {
+            if (tHpRes != null) {
+                var maxHp:int = parseDigits(textOf(getProp(tHpRes, "mcMaxHp")));
+                var curHp:int = parseDigits(textOf(getProp(tHpRes, "mcCurHp")));
+                if (maxHp > 0) {
+                    var hPct:int = Math.max(0, Math.min(100, Math.round(curHp * 100 / maxHp)));
+                    return sendPing("THP", displayTarget, String(hPct), sideTag);
+                }
+            }
+            return sendPing("RP", displayTarget, "Alive", sideTag + "_OK");
+        }
+
+        private function nonShaperNameFromTarget(tIcon:Object, panel:DisplayObjectContainer):String {
+            // 1. Direct name text field if present
+            var nm:String = trim(textOf(getProp(panel, "mcName")));
+            if (nm != "") return nm;
+
+            // 2. Inspect mcIcon Resource / url / mRollOverId / mTooltip
+            var res:String = "";
+            if (tIcon != null) {
+                var ic:Object = getProp(tIcon, "mcIcon");
+                if (ic != null) {
+                    res = strProp(ic, "Resource");
+                    if (res == "") res = strProp(ic, "url");
+                }
+                if (res == "") res = strProp(tIcon, "Resource");
+                if (res == "") res = strProp(tIcon, "url");
+                if (res == "") res = strProp(tIcon, "mRollOverId");
+            }
+            var low:String = res.toLowerCase();
+            if (low != "") {
+                if (low.indexOf("parasite") >= 0) return "Parasite";
+                if (low.indexOf("flocklord") >= 0) return "Flocklord";
+                if (low.indexOf("creepboar") >= 0 || low.indexOf("boar") >= 0) return "Boar";
+                if (low.indexOf("creepdeer") >= 0 || low.indexOf("deer") >= 0) return "Stag";
+                if (low.indexOf("creepfish") >= 0 || low.indexOf("fish") >= 0) return "Muck";
+                if (low.indexOf("creepugger") >= 0 || low.indexOf("ugger") >= 0) return "Ugger";
+                if (low.indexOf("fungus") >= 0) return "Fungus";
+                if (low.indexOf("minion_follower") >= 0 || low.indexOf("worker") >= 0) return "Spirit Worker";
+                if (low.indexOf("strider") >= 0 || low.indexOf("spirit_stage") >= 0) return "Strider";
+                if (low.indexOf("melee") >= 0 && low.indexOf("minion") >= 0) return "Melee Minion";
+                if (low.indexOf("ranged") >= 0 && low.indexOf("minion") >= 0) return "Ranged Minion";
+                if (low.indexOf("ward") >= 0) return "Ward";
+                if (low.indexOf("titan") >= 0) return "Binding";
+                if (low.indexOf("coreblue") >= 0 || low.indexOf("corered") >= 0 || low.indexOf("guardian") >= 0) return "Guardian";
+
+                // Generic basename cleanup (e.g. "foo_bar_portrait.dds" -> "Foo Bar")
+                var sl:int = low.lastIndexOf("/");
+                var base:String = sl >= 0 ? res.substring(sl + 1) : res;
+                base = base.replace(/\.[a-z0-9]+$/i, "").replace(/_portrait$/i, "").replace(/_icon$/i, "").replace(/_/g, " ");
+                base = trim(base);
+                if (base != "") {
+                    return base.charAt(0).toUpperCase() + base.substring(1);
+                }
+            }
+            return "Target";
+        }
+
+        private static const KNOWN_SPIRITSTONES:Array = [
+            "Scavenger", "Brawler", "Ravager", "Adventurer", "Hoplite",
+            "Outrider", "Berserker", "Reaper", "Warden", "Duelist",
+            "Rogue", "Marauder", "Vanguard", "Colossus", "Spellweaver",
+            "Piledriver", "Savant", "Mender", "Invigorate"
+        ];
+
+        private function readSpiritstonePassives(perkBtn:Object):String {
+            var raw:String = "";
+            var props:Array = ["mRollOverId", "tooltipText", "_tooltipText", "mTooltip", "tooltip"];
+            for (var p:int = 0; p < props.length; p++) {
+                var s:String = strProp(perkBtn, props[p]);
+                if (s != "") {
+                    raw = s;
+                    break;
+                }
+            }
+            if (raw == "") {
+                return "No Spiritstone passive";
+            }
+            var found:Array = [];
+            var seen:Object = {};
+            // 1. Parse official Locale format: <font color="#FFFF99">PassiveName</font>:
+            var lower:String = raw.toLowerCase();
+            var idx:int = 0;
+            while (idx >= 0) {
+                var fStart:int = lower.indexOf("#ffff99", idx);
+                if (fStart < 0) break;
+                var gt:int = raw.indexOf(">", fStart);
+                if (gt < 0) break;
+                var fEnd:int = lower.indexOf("</font>", gt + 1);
+                if (fEnd < 0) break;
+                var after:String = trim(raw.substr(fEnd + 7, 3));
+                var nm:String = trim(raw.substring(gt + 1, fEnd));
+                if (nm != "" && after.charAt(0) == ":" && !seen[nm]) {
+                    seen[nm] = true;
+                    found.push(nm);
+                }
+                idx = fEnd + 7;
+            }
+            // 2. Fallback: plain text "PassiveName:" match against all Spiritstone passives
+            if (found.length == 0) {
+                for (var k:int = 0; k < KNOWN_SPIRITSTONES.length; k++) {
+                    var ks:String = KNOWN_SPIRITSTONES[k];
+                    if (raw.indexOf(ks + ":") >= 0 && !seen[ks]) {
+                        seen[ks] = true;
+                        found.push(ks);
+                    }
+                }
+            }
+            return found.length > 0 ? found.join(", ") : "No Spiritstone passive";
+        }
+
+        // =========================================================================
+        // 3. Tab Scoreboard (Allies mcBlue0..4, Enemies mcRed0..4)
+        // =========================================================================
+        private function handleScoreboardClick(sx:Number, sy:Number):Boolean {
+            if (checkScoreboardTeam(false, sx, sy)) {
+                return true;
+            }
+            if (checkScoreboardTeam(true, sx, sy)) {
+                return true;
+            }
+            return false;
+        }
+
+        private function checkScoreboardTeam(isEnemy:Boolean, sx:Number, sy:Number):Boolean {
+            var pfx:String = isEnemy ? "mcRed" : "mcBlue";
+            var now:int = getTimer();
+            var bus:Object = PingChatFmt.getBus(stageRef);
+
+            for (var i:int = 0; i < 5; i++) {
+                var row:DisplayObjectContainer = getProp(scoreboard, pfx + i) as DisplayObjectContainer;
+                if (row == null || !row.visible || row.y >= 625) {
+                    continue;
+                }
+                if (!hitRectPad(row, sx, sy, 2)) {
+                    continue;
+                }
+                var rowPlayer:String = trim(textOf(getProp(row, "mcName")));
+                var rowShaper:String = resolveRowShaperName(row, rowPlayer);
+                if (rowShaper == "" && rowPlayer == "") {
+                    continue;
+                }
+                var displayShaper:String = rowShaper != "" ? rowShaper : rowPlayer;
+                var isSelf:Boolean = !isEnemy && isLocalRow(rowPlayer, rowShaper);
+
+                // (a) Battle Spells 0..2 (e.g., Vanquish, Blink, Stasis)
+                var s:int;
+                for (s = 0; s < 3; s++) {
+                    var spBtn:Object = getProp(row, "mcSpell" + s);
+                    if (spBtn is DisplayObject && hitRect(DisplayObject(spBtn), sx, sy)) {
+                        var spId:String = strProp(spBtn, "mRollOverId");
+                        if (spId == "") {
+                            return false;
+                        }
+                        var spName:String = getSpellName(spId);
+                        if (isEnemy) {
+                            // Strict League rule: NEVER reveal hidden enemy cooldowns
+                            return sendPing("ES", displayShaper, spName, "");
+                        }
+                        // Ally Spell: read exact live seconds!
+                        var allyCd:int = getAllySpellCooldown(isSelf, rowPlayer, rowShaper, s, now, bus);
+                        if (allyCd > 0) {
+                            return sendPing("AS", displayShaper, spName, allyCd + "s");
+                        }
+                        if (allyCd == 0) {
+                            return sendPing("AS", displayShaper, spName, "Ready");
+                        }
+                        // Fallback if bot or unsynced
+                        return sendPing("AS", displayShaper, spName, "");
+                    }
+                }
+
+                // (b) Items 0..5 & Consumables 0..1
+                for (s = 0; s < 6; s++) {
+                    var itBtn:Object = getProp(row, "mcItem" + s);
+                    if (itBtn is DisplayObject && hitRect(DisplayObject(itBtn), sx, sy)) {
+                        var itId:String = strProp(itBtn, "mRollOverId");
+                        if (itId == "") {
+                            return false;
+                        }
+                        var itName:String = getItemName(itId);
+                        if (isEnemy) {
+                            return sendPing("EI", displayShaper, itName, "");
+                        }
+                        var selfItCd:int = isSelf ? readOwnItemCooldownBySlot(s) : 0;
+                        return sendPing("AI", displayShaper, itName, selfItCd > 0 ? selfItCd + "s" : "");
+                    }
+                }
+                for (s = 0; s < 2; s++) {
+                    var cBtn:Object = getProp(row, "mcCons" + s);
+                    if (cBtn is DisplayObject && hitRect(DisplayObject(cBtn), sx, sy)) {
+                        var cId:String = strProp(cBtn, "mRollOverId");
+                        if (cId == "") {
+                            return false;
+                        }
+                        var cName:String = getItemName(cId);
+                        if (isEnemy) {
+                            return sendPing("EI", displayShaper, cName, "");
+                        }
+                        return sendPing("AI", displayShaper, cName, "");
+                    }
+                }
+
+                // (c) Role (Gladiator, Tactician, Hunter, Predator)
+                var roleBtn:Object = getProp(row, "mcRole");
+                if (roleBtn is DisplayObject && hitRectPad(DisplayObject(roleBtn), sx, sy, 2)) {
+                    var rName:String = resolveRoleName(roleBtn);
+                    if (rName != "") {
+                        return sendPing("RL", displayShaper, rName, isEnemy ? "E" : "A");
+                    }
+                }
+
+                // (d) Level
+                var lvlTf:DisplayObject = getProp(row, "mcLevel") as DisplayObject;
+                if (lvlTf != null && hitRectPad(lvlTf, sx, sy, 4)) {
+                    var lvlNum:int = parseDigits(textOf(lvlTf));
+                    if (lvlNum > 0) {
+                        return sendPing("RP", displayShaper, String(lvlNum), isEnemy ? "E_LVL" : "A_LVL");
+                    }
+                }
+
+                // (d) Portrait or Player Name -> Alive / Respawning in Xs
+                var portrait:DisplayObject = getProp(row, "mcPlayer") as DisplayObject;
+                var nameTf:DisplayObject = getProp(row, "mcName") as DisplayObject;
+                if ((portrait != null && hitRectPad(portrait, sx, sy, 2)) ||
+                    (nameTf != null && hitRectPad(nameTf, sx, sy, 2))) {
+                    var resp:int = readScoreboardRowRespawn(row, isEnemy, isSelf, displayShaper, i);
+                    if (resp > 0) {
+                        return sendPing("RP", displayShaper, "Respawning in " + resp + "s", isEnemy ? "E_DEAD" : "A_DEAD");
+                    }
+                    return sendPing("RP", displayShaper, "Alive", isEnemy ? "E_OK" : "A_OK");
+                }
+            }
+            return false;
+        }
+
+        // =========================================================================
+        // 4. Side TeamPanel & EnemyTeamPanel (Ultimates + Portraits)
+        // =========================================================================
+        private function handleTeamPanelClick(sx:Number, sy:Number):Boolean {
+            var now:int = getTimer();
+            var bus:Object = PingChatFmt.getBus(stageRef);
+
+            for (var i:int = 0; i < 4; i++) {
+                var mate:DisplayObjectContainer = getProp(teamPanel, "mcTeamMate" + i) as DisplayObjectContainer;
+                if (mate == null || !mate.visible) {
+                    continue;
+                }
+                if (!hitRectPad(mate, sx, sy, 4)) {
+                    continue;
+                }
+                var iconBtn:Object = getProp(mate, "mcIcon");
+                var shaperName:String = shaperNameFromButton(iconBtn);
+                if (shaperName == "") shaperName = "Ally " + String(i + 1);
+
+                // Check Ultimate indicator (mcUltOn / mcUltOff - use getBounds even when visible==false!)
+                var ultOn:DisplayObject = getProp(mate, "mcUltOn") as DisplayObject;
+                var ultOff:DisplayObject = getProp(mate, "mcUltOff") as DisplayObject;
+                var hitUlt:Boolean = false;
+                if (ultOn != null && hitRectPad(ultOn, sx, sy, 4)) hitUlt = true;
+                else if (ultOff != null && hitRectPad(ultOff, sx, sy, 4)) hitUlt = true;
+
+                if (hitUlt) {
+                    var rCd:int = getAllyUltState(shaperName, now, bus);
+                    if (rCd == -1) {
+                        return sendPing("AR", shaperName, "Not learned yet", "CD");
+                    }
+                    if (rCd > 0) {
+                        return sendPing("AR", shaperName, rCd + "s", "CD");
+                    }
+                    if (rCd == 0) {
+                        return sendPing("AR", shaperName, "Ready", "OK");
+                    }
+                    // Fallback from native mcUltOn indicator (bots / not synced yet)
+                    var ultReady:Boolean = (ultOn != null && ultOn.visible);
+                    return sendPing("AR", shaperName, ultReady ? "Ready" : "On cooldown", ultReady ? "OK" : "CD");
+                }
+
+                // Portrait -> Alive / Respawning in Xs
+                var resp:int = readButtonCooldown(iconBtn);
+                if (resp > 0) {
+                    return sendPing("RP", shaperName, "Respawning in " + resp + "s", "A_DEAD");
+                }
+                return sendPing("RP", shaperName, "Alive", "A_OK");
+            }
+            return false;
+        }
+
+        private function handleEnemyTeamPanelClick(sx:Number, sy:Number):Boolean {
+            for (var i:int = 0; i < 5; i++) {
+                var en:DisplayObjectContainer = getProp(enemyTeamPanel, "mcEnemy" + i) as DisplayObjectContainer;
+                if (en == null || !en.visible) {
+                    continue;
+                }
+                if (!hitRectPad(en, sx, sy, 4)) {
+                    continue;
+                }
+                var iconBtn:Object = getProp(en, "mcIcon");
+                var shaperName:String = shaperNameFromButton(iconBtn);
+                if (shaperName == "") shaperName = "Shaper";
+                var resp:int = readButtonCooldown(iconBtn);
+                if (resp > 0) {
+                    return sendPing("RP", shaperName, "Respawning in " + resp + "s", "E_DEAD");
+                }
+                return sendPing("RP", shaperName, "Alive", "E_OK");
+            }
+            return false;
+        }
+
+        // =========================================================================
+        // 5. ScorePanel (Ping ms + Spirit Wells)
+        // =========================================================================
+        private function handleScorePanelClick(sx:Number, sy:Number):Boolean {
+            var pingTf:DisplayObject = getProp(scorePanel, "Ping") as DisplayObject;
+            var pingLbl:DisplayObject = getProp(scorePanel, "PingLabel") as DisplayObject;
+            if ((pingTf != null && hitRectPad(pingTf, sx, sy, 6)) ||
+                (pingLbl != null && hitRectPad(pingLbl, sx, sy, 6))) {
+                var ms:int = parseDigits(textOf(pingTf));
+                if (ms >= 0) {
+                    return sendPing("MS", String(ms), "", "");
+                }
+            }
+
+            // Spirit Wells (mcMineStatus0..3)
+            for (var i:int = 0; i < 4; i++) {
+                var well:DisplayObject = getProp(scorePanel, "mcMineStatus" + i) as DisplayObject;
+                if (well != null && well.visible && hitRectPad(well, sx, sy, 4)) {
+                    var st:Object = describeSpiritWell(well);
+                    return sendPing("OB", "Spirit Well", st.text, st.tag);
+                }
+            }
+            return false;
+        }
+
+        private function describeSpiritWell(well:DisplayObject):Object {
+            var ownerMc:MovieClip = getProp(well, "mcOwner") as MovieClip;
+            var statusMc:MovieClip = getProp(well, "mcStatus") as MovieClip;
+            var sl:String = (statusMc != null && statusMc.currentLabel != null) ? String(statusMc.currentLabel) : "";
+            var ol:String = (ownerMc != null && ownerMc.currentLabel != null) ? String(ownerMc.currentLabel) : "";
+            if (sl == "locked") return {text: "Locked", tag: "CD"};
+            if (sl == "danger") return {text: "Under Attack", tag: "CD"};
+            if (ol == "BlueTeam") return {text: "Controlled by Allies", tag: "ALLY"};
+            if (ol == "RedTeam") return {text: "Controlled by Enemies", tag: "ENEMY"};
+            return {text: "Available", tag: "OK"};
+        }
+
+        // =========================================================================
+        // 6. Buffs & TargetBuffs (Vanquish, Ward CD, Jungle buffs, active buffs, etc.)
+        // =========================================================================
+        private function isDescendantOf(node:DisplayObject, ancestor:DisplayObject):Boolean {
+            var cur:DisplayObject = node;
+            while (cur != null) {
+                if (cur === ancestor) return true;
+                cur = cur.parent;
+            }
+            return false;
+        }
+
+        private function handleBuffsClick(panel:DisplayObjectContainer, isTarget:Boolean, targetObj:DisplayObject, sx:Number, sy:Number):Boolean {
+            var fn:String = isTarget ? "TargetBuffs.GetInfo" : "Buffs.GetInfo";
+            var arr:Array = getProp(panel, "BuffButtons") as Array;
+            var count:int = (arr != null && arr.length > 0) ? arr.length : 12;
+            if (count > 12) count = 12;
+            for (var i:int = 0; i < count; i++) {
+                var btn:Object = (arr != null && i < arr.length && arr[i] != null) ? arr[i] : getProp(panel, "mcB" + i);
+                if (btn is DisplayObject && DisplayObject(btn).visible && DisplayObject(btn).alpha > 0.01 &&
+                    ((targetObj != null && isDescendantOf(targetObj, DisplayObject(btn))) || hitRectPad(DisplayObject(btn), sx, sy, 6))) {
+                    var rawId:* = getProp(btn, "mRollOverId");
+                    var slotIdx:int = i;
+                    if (rawId is int && int(rawId) >= 0) {
+                        slotIdx = int(rawId);
+                    } else if (rawId != null && String(rawId) != "" && !isNaN(Number(rawId))) {
+                        slotIdx = int(Number(rawId));
+                    }
+                    var info:Object = null;
+                    try {
+                        info = ExternalInterface.call(fn, int(slotIdx));
+                    } catch (e:Error) {
+                    }
+                    if ((info == null || (info.name == null && info.description == null)) && slotIdx != i) {
+                        try {
+                            info = ExternalInterface.call(fn, int(i));
+                        } catch (e2:Error) {
+                        }
+                    }
+                    if (info != null) {
+                        var bName:String = (info.name != null) ? trim(stripHtml(String(info.name))) : "";
+                        if (bName == "" && info.description != null) {
+                            bName = trim(stripHtml(String(info.description)));
+                            var nl:int = bName.indexOf("\n");
+                            if (nl > 0) bName = trim(bName.substring(0, nl));
+                            if (bName.length > 48) bName = bName.substring(0, 45) + "...";
+                        }
+                        if (bName != "") {
+                            var st:int = readButtonStacks(btn);
+                            var remStr:String = formatBuffRemaining(info.timeRemaining, btn);
+                            var tOwner:String = "";
+                            if (isTarget) {
+                                tOwner = resolveTargetBuffOwnerTag();
+                            }
+                            if (bName.toLowerCase() == "vanquish") {
+                                if (!isTarget || tOwner == "") {
+                                    // Own buff bar (above abilities) or top-left TargetBuffs when targeting own Shaper:
+                                    // show live true damage value as "Vanquish (330)" (yellow parens, white value)
+                                    return sendPing("VQ", bName, st > 0 ? String(st) : "", "");
+                                }
+                                // Another Shaper's Vanquish buff in top-left HUD: never show true damage value in chat ping
+                                return sendPing("BF", bName, "", tOwner);
+                            }
+                            if (st > 0) {
+                                bName = bName + " (" + st + (st == 1 ? " stack)" : " stacks)");
+                            }
+                            return sendPing("BF", bName, remStr, tOwner);
+                        }
+                    }
+                }
+            }
+            return false;
+        }
+
+        private function resolveTargetBuffOwnerTag():String {
+            if (targetPanel == null || targetPanel.stage == null) {
+                ensureTargetPanelFound();
+            }
+            if (targetPanel == null) {
+                return "";
+            }
+            var tIcon:Object = getProp(targetPanel, "mcIcon");
+            var tShaper:String = shaperNameFromButton(tIcon);
+            var isShaperTarget:Boolean = (tShaper != "");
+            if (!isShaperTarget) {
+                var npcName:String = nonShaperNameFromTarget(tIcon, targetPanel);
+                return (npcName != "") ? ("N:" + npcName) : "";
+            }
+            var myShaper:String = getLocalShaperName();
+            var isSelf:Boolean = (tShaper == myShaper);
+            var isEnemy:Boolean = false;
+            if (scoreboard == null || scoreboard.stage == null) {
+                ensureScoreboardFound();
+            }
+            if (scoreboard != null) {
+                var onBlue:Boolean = false;
+                var onRed:Boolean = false;
+                var bluePlayer:String = "";
+                for (var bi:int = 0; bi < 5; bi++) {
+                    var bRow:DisplayObjectContainer = getProp(scoreboard, "mcBlue" + bi) as DisplayObjectContainer;
+                    if (bRow != null && bRow.visible && bRow.y < 625) {
+                        var bp:String = trim(textOf(getProp(bRow, "mcName")));
+                        var bs:String = resolveRowShaperName(bRow, bp);
+                        if (bs == tShaper || bp == tShaper) {
+                            onBlue = true;
+                            bluePlayer = bp;
+                        }
+                    }
+                    var rRow:DisplayObjectContainer = getProp(scoreboard, "mcRed" + bi) as DisplayObjectContainer;
+                    if (rRow != null && rRow.visible && rRow.y < 625) {
+                        var rp:String = trim(textOf(getProp(rRow, "mcName")));
+                        var rs:String = resolveRowShaperName(rRow, rp);
+                        if (rs == tShaper || rp == tShaper) {
+                            onRed = true;
+                        }
+                    }
+                }
+                if (onRed && !onBlue) {
+                    isEnemy = true;
+                    isSelf = false;
+                } else if (onBlue && isLocalRow(bluePlayer, tShaper)) {
+                    isSelf = true;
+                }
+            }
+            if (isSelf) {
+                return "";
+            }
+            return (isEnemy ? "E:" : "A:") + tShaper;
+        }
+
+        private function formatBuffRemaining(rawInfoTime:*, btn:Object):String {
+            var s:String = (rawInfoTime != null && rawInfoTime !== undefined) ? trim(stripHtml(String(rawInfoTime))) : "";
+            if (s == "") {
+                var tl:Object = getProp(btn, "mcTimeLeft");
+                if (tl == null && btn.hasOwnProperty("TimerText")) {
+                    tl = btn["TimerText"];
+                }
+                if (tl != null && (!(tl is DisplayObject) || DisplayObject(tl).visible)) {
+                    s = trim(textOf(tl));
+                }
+            }
+            if (s == "") {
+                return "";
+            }
+            var low:String = s.toLowerCase();
+            if (low.indexOf("time remaining:") == 0) {
+                s = trim(s.substring(15));
+            } else if (low.indexOf("remaining:") == 0) {
+                s = trim(s.substring(10));
+            }
+            if (s == "" || s == "0" || s == "0s" || s == "0.0" || s == "0.0s" || s == "0:00") {
+                return "";
+            }
+            var n:Number = Number(s);
+            if (!isNaN(n)) {
+                if (n <= 0.05) return "";
+                return String(Math.ceil(n)) + "s";
+            }
+            return s;
+        }
+
+        // =========================================================================
+        // 7. Minimap Parasite Timer (Alt/Ctrl + Click over center Parasite pit)
+        // =========================================================================
+        private function handleMinimapParasiteClick(sx:Number, sy:Number):Boolean {
+            var mcMap:DisplayObject = getProp(minimapPanel, "mcMinimap") as DisplayObject;
+            if (mcMap == null) {
+                return false;
+            }
+            var r:Rectangle = mcMap.getBounds(stageRef);
+            // Center of mcMinimap (Parasite pit) with generous clickable radius
+            var cx:Number = r.x + r.width * 0.5;
+            var cy:Number = r.y + r.height * 0.5;
+            if (Math.abs(sx - cx) > 38 || Math.abs(sy - cy) > 22) {
+                return false;
+            }
+            var secs:int = readParasiteSeconds();
+            if (secs > 0) {
+                return sendPing("OB", "Parasite", "Spawning in " + secs + "s", "CD");
+            }
+            return sendPing("OB", "Parasite", "Alive", "OK");
+        }
+
+        private function readParasiteSeconds():int {
+            try {
+                var raw:* = ExternalInterface.call("Global.GetAbilityDescription", "modifier_DG_ParasiteTimer");
+                if (raw == null) return 0;
+                var s:String = String(raw);
+                var idx:int = s.indexOf("dgpara ");
+                if (idx < 0) return 0;
+                s = s.substring(idx + 7);
+                if (s.charAt(0) == "<") {
+                    var gt:int = s.indexOf(">");
+                    if (gt >= 0) s = s.substring(gt + 1);
+                }
+                var v:int = parseInt(s, 10);
+                return (!isNaN(v) && v > 0) ? v : 0;
+            } catch (e:Error) {
+            }
+            return 0;
+        }
+
+        // =========================================================================
+        // 8. ItemShopUI (hud2 — sharing stage with HUD)
+        // =========================================================================
+        private function handleItemShopClick(target:DisplayObject, sx:Number, sy:Number):Boolean {
+            // 1. Walk up from click target looking for ItemShopRenderer (mAssetId) or CooldownIconButton (mRollOverId)
+            var cur:DisplayObject = target;
+            var depth:int = 0;
+            while (cur != null && cur != itemShop && depth < 20) {
+                if (cur.hasOwnProperty("mAssetId")) {
+                    var aId:String = strProp(cur, "mAssetId");
+                    if (aId != "") {
+                        var itName:String = getItemName(aId);
+                        var cost:int = parseDigits(textOf(getProp(cur, "mcCost")));
+                        if (cost <= 0) cost = getItemPrice(aId);
+                        return sendShopVimPing(itName, cost);
+                    }
+                }
+                if (cur.hasOwnProperty("mRollOverId")) {
+                    var rId:String = strProp(cur, "mRollOverId");
+                    if (rId != "") {
+                        var rn:String = cur.name != null ? String(cur.name) : "";
+                        if (rn.indexOf("mcInv") == 0 || rn.indexOf("mcCons") == 0) {
+                            return sendPing("IT", getItemName(rId), "", "NONE");
+                        }
+                        var pName:String = getItemName(rId);
+                        var pCost:int = getItemPrice(rId);
+                        return sendShopVimPing(pName, pCost);
+                    }
+                }
+                cur = cur.parent;
+                depth++;
+            }
+
+            // 2. Fallback bounding-box hit test on Recommended Items (mcRecItems.mcItem0..19)
+            var rec:DisplayObjectContainer = getProp(itemShop, "mcRecItems") as DisplayObjectContainer;
+            if (isOnScreen(rec) && hitRect(rec, sx, sy)) {
+                for (var ri:int = 0; ri < 20; ri++) {
+                    var rBtn:Object = getProp(rec, "mcItem" + ri);
+                    if (rBtn is DisplayObject && DisplayObject(rBtn).visible && hitRect(DisplayObject(rBtn), sx, sy)) {
+                        var recId:String = strProp(rBtn, "mRollOverId");
+                        if (recId != "") {
+                            return sendShopVimPing(getItemName(recId), getItemPrice(recId));
+                        }
+                    }
+                }
+            }
+
+            // 3. Fallback bounding-box hit test on active tab's TileList item renderers
+            var lists:Array = [
+                getProp(itemShop, "mcTier1List"),
+                getProp(itemShop, "mcTier2List"),
+                getProp(itemShop, "mcTier3List"),
+                getProp(itemShop, "mcConsumablesList"),
+                getProp(itemShop, "mcResultsList")
+            ];
+            var itemsTab:Object = getProp(itemShop, "mcItemsTab");
+            if (itemsTab != null) {
+                lists.push(getProp(itemsTab, "mcTier1List"), getProp(itemsTab, "mcTier2List"), getProp(itemsTab, "mcTier3List"));
+            }
+            var consTab:Object = getProp(itemShop, "mcConsumablesTab");
+            if (consTab != null) {
+                lists.push(getProp(consTab, "mcConsumablesList"));
+            }
+            var srchTab:Object = getProp(itemShop, "mcSearchTab");
+            if (srchTab != null) {
+                lists.push(getProp(srchTab, "mcResultsList"));
+            }
+            for (var li:int = 0; li < lists.length; li++) {
+                var lst:DisplayObjectContainer = lists[li] as DisplayObjectContainer;
+                if (isOnScreen(lst) && hitRect(lst, sx, sy)) {
+                    var hitRen:Object = findHitRenderer(lst, sx, sy, 4);
+                    if (hitRen != null) {
+                        var hId:String = strProp(hitRen, "mAssetId");
+                        if (hId != "") {
+                            var hCost:int = parseDigits(textOf(getProp(hitRen, "mcCost")));
+                            if (hCost <= 0) hCost = getItemPrice(hId);
+                            return sendShopVimPing(getItemName(hId), hCost);
+                        }
+                    }
+                }
+            }
+
+            // 4. Own inventory / consumable slots inside shop
+            var si:int;
+            for (si = 0; si < 6; si++) {
+                var inv:Object = getProp(itemShop, "mcInv" + si);
+                if (inv is DisplayObject && hitRect(DisplayObject(inv), sx, sy)) {
+                    var invId:String = strProp(inv, "mRollOverId");
+                    if (invId != "") return sendPing("IT", getItemName(invId), "", "NONE");
+                }
+            }
+            for (si = 0; si < 2; si++) {
+                var cs:Object = getProp(itemShop, "mcCons" + si);
+                if (cs is DisplayObject && hitRect(DisplayObject(cs), sx, sy)) {
+                    var csId:String = strProp(cs, "mRollOverId");
+                    if (csId != "") return sendPing("IT", getItemName(csId), "", "NONE");
+                }
+            }
+
+            // 5. Current Vim inside shop
+            var avail:DisplayObject = getProp(itemShop, "mcAvailGold") as DisplayObject;
+            if (avail != null && hitRectPad(avail, sx, sy, 6)) {
+                return sendPing("VM", fmtNum(parseDigits(textOf(avail))), "", "");
+            }
+
+            // 6. Purchase target preview strip
+            var pt:DisplayObject = getProp(itemShop, "mcPurchaseTarget") as DisplayObject;
+            if (pt != null && pt.visible && hitRect(pt, sx, sy)) {
+                var ptId:String = strProp(pt, "mRollOverId");
+                if (ptId != "") {
+                    var cTxt:int = parseDigits(textOf(getProp(itemShop, "mcCostTxt")));
+                    if (cTxt <= 0) cTxt = getItemPrice(ptId);
+                    return sendShopVimPing(getItemName(ptId), cTxt);
+                }
+            }
+            return false;
+        }
+
+        private function findHitRenderer(root:DisplayObjectContainer, sx:Number, sy:Number, maxDepth:int):Object {
+            if (root == null || maxDepth < 0) return null;
+            var n:int = root.numChildren;
+            for (var i:int = 0; i < n; i++) {
+                var ch:DisplayObject = root.getChildAt(i);
+                if (ch == null || !ch.visible) continue;
+                if (ch.hasOwnProperty("mAssetId") && hitRect(ch, sx, sy)) {
+                    if (strProp(ch, "mAssetId") != "") return ch;
+                }
+                if (ch is DisplayObjectContainer && maxDepth > 0) {
+                    var found:Object = findHitRenderer(DisplayObjectContainer(ch), sx, sy, maxDepth - 1);
+                    if (found != null) return found;
+                }
+            }
+            return null;
+        }
+
+        private function sendShopVimPing(itemName:String, cost:int):Boolean {
+            if (itemName == "") return false;
+            var curVim:int = readCurrentVim();
+            var need:int = cost > curVim ? (cost - curVim) : 0;
+            return sendPing("SH", itemName, String(need), "");
+        }
+
+        private function readCurrentVim():int {
+            if (isOnScreen(itemShop)) {
+                var g:int = parseDigits(textOf(getProp(itemShop, "mcAvailGold")));
+                if (g >= 0) return g;
+            }
+            if (shaperPanel != null) {
+                var c:int = parseDigits(textOf(getProp(shaperPanel, "mcCoins")));
+                if (c >= 0) return c;
+            }
+            return 0;
+        }
+
+        // =========================================================================
+        // Live Ally Spell Cooldown Sync (~DS) & Tab Scoreboard Visual Overlays
+        // =========================================================================
+        private function checkOwnCooldownSync(now:int, bus:Object):void {
+            if (abilityPanel == null || abilityPanel.stage == null || hudRoot == null || hudRoot.stage == null) {
+                return;
+            }
+            if (String(bus["matchTime"] || "") == "") {
+                return;
+            }
+            var rState:int = isAbilityLearned(3) ? readButtonCooldown(getProp(abilityPanel, "mcAbility3")) : -1;
+            var s0:int = readOwnSpellState(0);
+            var s1:int = readOwnSpellState(1);
+            var s2:int = readOwnSpellState(2);
+
+            // Predict what teammates currently think our CDs are based on linear 1s/s countdown
+            var elapsed:Number = (prevSyncAt > 0) ? (now - prevSyncAt) / 1000.0 : 999.0;
+            var changed:Boolean = false;
+            if (prevRState == -99) {
+                changed = true;
+            } else {
+                if (cdDiverged(prevRState, rState, elapsed)) changed = true;
+                if (cdDiverged(prevS0, s0, elapsed)) changed = true;
+                if (cdDiverged(prevS1, s1, elapsed)) changed = true;
+                if (cdDiverged(prevS2, s2, elapsed)) changed = true;
+            }
+
+            // Also respond once if a reconnecting teammate sent ~DQ
+            var reqAt:int = int(bus["syncReqAt"]);
+            var wantReply:Boolean = (reqAt > lastSyncReqHandled && (now - reqAt) < 5000);
+            // Gentle heartbeat every 25s only while an ult or battle spell is actively cooling down
+            var anyActive:Boolean = (rState > 0 || s0 > 0 || s1 > 0 || s2 > 0);
+            var heartbeat:Boolean = (anyActive && (now - lastSyncSentAt) >= HEARTBEAT_MS);
+
+            if ((changed || wantReply || heartbeat) && (now - lastSyncSentAt) >= SYNC_MIN_MS) {
+                prevRState = rState;
+                prevS0 = s0;
+                prevS1 = s1;
+                prevS2 = s2;
+                prevSyncAt = now;
+                lastSyncSentAt = now;
+                if (wantReply) {
+                    lastSyncReqHandled = reqAt;
+                }
+                var sh:String = sanitizeField(getLocalShaperName());
+                var wire:String = PingChatFmt.PREFIX_SYNC + sh + "|" + rState + "|" + s0 + "|" + s1 + "|" + s2;
+                try {
+                    ExternalInterface.call("MaxisChat.EXSendMessageToTeam", wire);
+                } catch (e:Error) {
+                }
+            }
+        }
+
+        private function cdDiverged(prev:int, cur:int, elapsedSec:Number):Boolean {
+            if ((prev < 0) != (cur < 0)) return true; // unlocked / learned transition
+            if (prev == 0 && cur > 0) return true;    // just cast!
+            if (prev > 0 && cur == 0) {
+                // Finished early (CDR / reset) vs natural expiry
+                var pred0:Number = prev - elapsedSec;
+                return pred0 > 2.5;
+            }
+            if (prev > 0 && cur > 0) {
+                var pred:Number = prev - elapsedSec;
+                return Math.abs(cur - pred) > 2.5;    // CDR jump or refresh
+            }
+            return false;
+        }
+
+        private function readOwnSpellState(slot:int):int {
+            var btn:Object = getProp(abilityPanel, "mcSpell" + slot);
+            if (btn == null) return -1;
+            var id:String = strProp(btn, "mRollOverId");
+            if (id == "" || intProp(btn, "mRollOverType") == 8) return -1;
+            return readButtonCooldown(btn);
+        }
+
+        /** Updates live countdown numbers & dark scrim directly on ally Spell icons in Tab Scoreboard (allies ONLY!). */
+        private function updateScoreboardAllyOverlays(now:int, bus:Object):void {
+            for (var i:int = 0; i < 5; i++) {
+                var row:DisplayObjectContainer = getProp(scoreboard, "mcBlue" + i) as DisplayObjectContainer;
+                if (row == null || !row.visible || row.y >= 625) {
+                    continue;
+                }
+                var rowPlayer:String = trim(textOf(getProp(row, "mcName")));
+                var rowShaper:String = resolveRowShaperName(row, rowPlayer);
+                var isSelf:Boolean = isLocalRow(rowPlayer, rowShaper);
+
+                for (var s:int = 0; s < 3; s++) {
+                    var spBtn:DisplayObjectContainer = getProp(row, "mcSpell" + s) as DisplayObjectContainer;
+                    if (spBtn == null) {
+                        continue;
+                    }
+                    var spId:String = strProp(spBtn, "mRollOverId");
+                    var rem:int = (spId != "") ? getAllySpellCooldown(isSelf, rowPlayer, rowShaper, s, now, bus) : 0;
+                    applySpellCooldownOverlay(spBtn, rem);
+                }
+            }
+        }
+
+        private function applySpellCooldownOverlay(btn:DisplayObjectContainer, remSec:int):void {
+            var ov:Sprite = btn.getChildByName("__dgCdOv") as Sprite;
+            if (remSec <= 0) {
+                if (ov != null && ov.visible) {
+                    ov.visible = false;
+                }
+                return;
+            }
+            if (ov == null) {
+                ov = new Sprite();
+                ov.name = "__dgCdOv";
+                ov.mouseEnabled = false;
+                ov.mouseChildren = false;
+
+                var w:Number = 28;
+                var h:Number = 28;
+                var iconClip:DisplayObject = getProp(btn, "mcIcon") as DisplayObject;
+                if (iconClip != null && iconClip.width > 8 && iconClip.height > 8) {
+                    w = iconClip.width;
+                    h = iconClip.height;
+                    ov.x = iconClip.x;
+                    ov.y = iconClip.y;
+                }
+
+                var bg:Shape = new Shape();
+                bg.graphics.beginFill(0x000000, 0.62);
+                bg.graphics.drawRect(0, 0, w, h);
+                bg.graphics.endFill();
+                ov.addChild(bg);
+
+                var tf:TextField = new TextField();
+                tf.name = "tf";
+                tf.embedFonts = true;
+                tf.selectable = false;
+                tf.mouseEnabled = false;
+                tf.width = w + 6;
+                tf.height = 18;
+                tf.x = -3;
+                tf.y = Math.floor((h - 16) * 0.5);
+                var fmt:TextFormat = new TextFormat("$Body", 11, 0xFFFFFF, true);
+                fmt.align = TextFormatAlign.CENTER;
+                tf.defaultTextFormat = fmt;
+                tf.filters = [new GlowFilter(0x000000, 1.0, 2, 2, 5)];
+                try {
+                    var ioex:Object = getDefinitionByName("scaleform.gfx.InteractiveObjectEx");
+                    ioex["setHitTestDisable"](tf, true);
+                } catch (e:Error) {
+                }
+                ov.addChild(tf);
+                btn.addChild(ov);
+            }
+            var txt:TextField = ov.getChildByName("tf") as TextField;
+            var want:String = String(remSec);
+            if (txt != null && txt.text != want) {
+                txt.text = want;
+            }
+            ov.visible = true;
+        }
+
+        private function getAllySpellCooldown(isSelf:Boolean, playerName:String, shaperName:String, slot:int, now:int, bus:Object):int {
+            if (isSelf) {
+                return readOwnSpellState(slot);
+            }
+            var rec:Object = lookupAllyRecord(playerName, shaperName, bus);
+            if (rec == null) {
+                return -2;
+            }
+            var raw:int = (slot == 0) ? rec.s0 : ((slot == 1) ? rec.s1 : rec.s2);
+            if (raw <= 0) return raw;
+            var rem:int = Math.ceil(raw - (now - rec.atMs) / 1000.0);
+            return rem > 0 ? rem : 0;
+        }
+
+        private function getAllyUltState(shaperName:String, now:int, bus:Object):int {
+            var rec:Object = lookupAllyRecord("", shaperName, bus);
+            if (rec == null) {
+                return -2;
+            }
+            var raw:int = rec.r;
+            if (raw <= 0) return raw;
+            var rem:int = Math.ceil(raw - (now - rec.atMs) / 1000.0);
+            return rem > 0 ? rem : 0;
+        }
+
+        private function lookupAllyRecord(playerName:String, shaperName:String, bus:Object):Object {
+            if (bus == null || bus["allyCD"] == null) return null;
+            var map:Object = bus["allyCD"];
+            if (playerName != "") {
+                var byP:Object = map["p:" + playerName.toLowerCase()];
+                if (byP != null) return byP;
+            }
+            if (shaperName != "") {
+                var byS:Object = map["s:" + shaperName.toLowerCase()];
+                if (byS != null) return byS;
+            }
+            return null;
+        }
+
+        // =========================================================================
+        // Ping Transport & Anti-Spam Throttle
+        // =========================================================================
+        private function sendPing(kind:String, a1:String, a2:String, a3:String):Boolean {
+            var now:int = getTimer();
+            var bus:Object = PingChatFmt.getBus(stageRef);
+
+            if (now < spamLockUntil) {
+                maybeShowSpamNotice(now, bus);
+                return true;
+            }
+            // Prune pings older than SPAM_WINDOW_MS
+            var fresh:Array = [];
+            for (var i:int = 0; i < pingTimes.length; i++) {
+                if (now - int(pingTimes[i]) < SPAM_WINDOW_MS) {
+                    fresh.push(pingTimes[i]);
+                }
+            }
+            pingTimes = fresh;
+            if (pingTimes.length >= SPAM_BURST) {
+                spamLockUntil = now + SPAM_LOCK_MS;
+                maybeShowSpamNotice(now, bus);
+                return true;
+            }
+            pingTimes.push(now);
+
+            var ts:String = readMatchTime();
+            var wire:String = PingChatFmt.PREFIX_PING +
+                sanitizeField(kind) + "|" +
+                sanitizeField(ts) + "|" +
+                sanitizeField(a1) + "|" +
+                sanitizeField(a2) + "|" +
+                sanitizeField(a3);
+            try {
+                ExternalInterface.call("MaxisChat.EXSendMessageToTeam", wire);
+            } catch (e:Error) {
+            }
+            return true;
+        }
+
+        private function maybeShowSpamNotice(now:int, bus:Object):void {
+            if (now - lastSpamNotice < 1500) return;
+            lastSpamNotice = now;
+            var win:Object = bus != null ? bus["chatWin"] : null;
+            if (win == null) {
+                win = findActiveGameChat();
+            }
+            PingChatFmt.showLocalNotice(win, "You must wait before issuing more pings.");
+        }
+
+        // =========================================================================
+        // Helper Readers & Lookups
+        // =========================================================================
+        private function findStage():Stage {
+            try {
+                var gi:Object = getDefinitionByName("com.gravity.framework.core.inject.GInjector");
+                var isc:Class = getDefinitionByName("com.gravity.framework.core.IStageController") as Class;
+                if (gi == null || isc == null) return null;
+                var sc:Object = gi["getInstance"](isc);
+                if (sc != null && sc.stage is Stage) {
+                    return Stage(sc.stage);
+                }
+            } catch (e:Error) {
+            }
+            return null;
+        }
+
+        private function findNamedChild(root:DisplayObjectContainer, targetName:String, maxDepth:int):DisplayObjectContainer {
+            var q:Array = [root];
+            var dq:Array = [0];
+            var qi:int = 0;
+            var visited:int = 0;
+            while (qi < q.length && visited < 4000) {
+                var cur:DisplayObjectContainer = q[qi] as DisplayObjectContainer;
+                var d:int = dq[qi];
+                qi++;
+                if (cur == null) continue;
+                var n:int = cur.numChildren;
+                for (var i:int = 0; i < n; i++) {
+                    var ch:DisplayObject = cur.getChildAt(i);
+                    if (ch == null) continue;
+                    visited++;
+                    if (ch is DisplayObjectContainer) {
+                        if (ch.name == targetName) {
+                            return DisplayObjectContainer(ch);
+                        }
+                        if (d + 1 < maxDepth) {
+                            q.push(ch);
+                            dq.push(d + 1);
+                        }
+                    }
+                }
+            }
+            return null;
+        }
+
+        private function discoverAllLayers():void {
+            if (hudRoot == null || hudRoot.stage == null) hudRoot = findNamedChild(stageRef, "hud", 5);
+            if (hud2Root == null || hud2Root.stage == null) hud2Root = findNamedChild(stageRef, "hud2", 5);
+            if (hud3Root == null || hud3Root.stage == null) hud3Root = findNamedChild(stageRef, "hud3", 5);
+            if (hud4Root == null || hud4Root.stage == null) hud4Root = findNamedChild(stageRef, "hud4", 5);
+            if (gameplayRoot == null || gameplayRoot.stage == null) gameplayRoot = findNamedChild(stageRef, "gameplay", 5);
+
+            if (hudRoot != null) discoverPanels(hudRoot);
+            if (hud2Root != null) discoverPanels(hud2Root);
+            if (hud3Root != null) discoverPanels(hud3Root);
+            if (hud4Root != null) discoverPanels(hud4Root);
+            if (gameplayRoot != null) discoverPanels(gameplayRoot);
+
+            if (scoreboard == null || scoreboard.stage == null) ensureScoreboardFound();
+            if (itemShop == null || itemShop.stage == null) ensureItemShopFound();
+            if (chatWinRef == null || chatWinRef.stage == null) chatWinRef = findGameChatOnStage(stageRef);
+
+            if (scoreboard != null && scoreboard.stage != null && !scoreboardHitEnabled) {
+                enableScoreboardRowHits();
+            }
+            if (abilityPanel != null && abilityPanel.stage != null) {
+                enableHpResourceHit();
+            }
+            if (shaperPanel != null && shaperPanel.stage != null) {
+                enableShaperPanelHits();
+            }
+            if (targetPanel != null && targetPanel.stage != null) {
+                enableTargetPanelHits();
+            }
+            if (buffsPanel != null && buffsPanel.stage != null) {
+                enableBuffsPanelHits(buffsPanel);
+            }
+            if (targetBuffsPanel != null && targetBuffsPanel.stage != null) {
+                enableBuffsPanelHits(targetBuffsPanel);
+            }
+        }
+
+        private function ensureScoreboardFound():void {
+            if (stageRef == null) return;
+            if (hud3Root == null || hud3Root.stage == null) {
+                hud3Root = findNamedChild(stageRef, "hud3", 5);
+            }
+            if (hud3Root != null) {
+                discoverPanels(hud3Root);
+            }
+            if (scoreboard == null || scoreboard.stage == null) {
+                scoreboard = findByChildren(stageRef, "mcBlue0", "mcRed0", 8);
+            }
+            if (scoreboard != null && scoreboard.stage != null && !scoreboardHitEnabled) {
+                enableScoreboardRowHits();
+            }
+            if (abilityPanel != null && abilityPanel.stage != null) {
+                enableHpResourceHit();
+            }
+            if (shaperPanel != null && shaperPanel.stage != null) {
+                enableShaperPanelHits();
+            }
+            if (targetPanel != null && targetPanel.stage != null) {
+                enableTargetPanelHits();
+            }
+            if (buffsPanel != null && buffsPanel.stage != null) {
+                enableBuffsPanelHits(buffsPanel);
+            }
+            if (targetBuffsPanel != null && targetBuffsPanel.stage != null) {
+                enableBuffsPanelHits(targetBuffsPanel);
+            }
+        }
+
+        private function ensureItemShopFound():void {
+            if (stageRef == null) return;
+            if (hud2Root == null || hud2Root.stage == null) {
+                hud2Root = findNamedChild(stageRef, "hud2", 5);
+            }
+            if (hud2Root != null) {
+                discoverPanels(hud2Root);
+            }
+            if (itemShop == null || itemShop.stage == null) {
+                itemShop = findByChildren(stageRef, "mcAvailGold", "mcItemsTab", 8);
+            }
+        }
+
+        private function ensureTargetPanelFound():void {
+            if (stageRef == null) return;
+            if (hudRoot != null) {
+                discoverPanels(hudRoot);
+            }
+            if (targetPanel == null || targetPanel.stage == null) {
+                targetPanel = findByChildren(stageRef, "mcHealthRes", "mcIcon", 8);
+            }
+            if (targetPanel != null && targetPanel.stage != null) {
+                enableTargetPanelHits();
+            }
+        }
+
+        private function ensureBuffsPanelsFound():void {
+            if (stageRef == null) return;
+            if (gameplayRoot == null || gameplayRoot.stage == null) {
+                gameplayRoot = findNamedChild(stageRef, "gameplay", 5);
+            }
+            if (gameplayRoot != null) {
+                discoverPanels(gameplayRoot);
+            }
+            if (hudRoot != null) {
+                discoverPanels(hudRoot);
+            }
+            // Full stage BFS collecting BOTH own Buffs (in gameplay) and TargetBuffs (in hud)
+            if (buffsPanel == null || buffsPanel.stage == null || targetBuffsPanel == null || targetBuffsPanel.stage == null) {
+                var q:Array = [stageRef];
+                var dq:Array = [0];
+                var qi:int = 0;
+                var visited:int = 0;
+                while (qi < q.length && visited < 5000) {
+                    var cur:DisplayObjectContainer = q[qi] as DisplayObjectContainer;
+                    var d:int = dq[qi];
+                    qi++;
+                    if (cur == null) continue;
+                    if (cur.getChildByName("mcB0") != null && cur.getChildByName("mcB1") != null) {
+                        var cs:String = String(cur);
+                        var isTB:Boolean = (cs.indexOf("TargetBuffs") >= 0);
+                        if (!isTB && cs.indexOf("Buffs") < 0 && stageRef.stageHeight > 200) {
+                            var bb:Rectangle = cur.getBounds(stageRef);
+                            isTB = (bb != null && bb.height > 0 && (bb.y + bb.height * 0.5) < stageRef.stageHeight * 0.5);
+                        }
+                        if (isTB) {
+                            if (targetBuffsPanel == null || targetBuffsPanel.stage == null) targetBuffsPanel = cur;
+                        } else {
+                            if (buffsPanel == null || buffsPanel.stage == null) buffsPanel = cur;
+                        }
+                        if (buffsPanel != null && buffsPanel.stage != null && targetBuffsPanel != null && targetBuffsPanel.stage != null) {
+                            break;
+                        }
+                    }
+                    if (d < 10) {
+                        var n:int = cur.numChildren;
+                        for (var k:int = 0; k < n; k++) {
+                            var ch:DisplayObject = cur.getChildAt(k);
+                            if (ch is DisplayObjectContainer) {
+                                visited++;
+                                q.push(ch);
+                                dq.push(d + 1);
+                            }
+                        }
+                    }
+                }
+            }
+            if (buffsPanel != null && buffsPanel.stage != null) {
+                enableBuffsPanelHits(buffsPanel);
+            }
+            if (targetBuffsPanel != null && targetBuffsPanel.stage != null) {
+                enableBuffsPanelHits(targetBuffsPanel);
+            }
+        }
+
+        private function onBuffBtnMouseDown(e:MouseEvent):void {
+            if (e == null) return;
+            if (e.ctrlKey || e.altKey) {
+                onStageMouseDown(e);
+            }
+        }
+
+        private function enableBuffsPanelHits(panel:DisplayObjectContainer):void {
+            if (panel == null) return;
+            try {
+                // Keep panel background non-blocking so empty buff slots pass clicks to the 3D world,
+                // while making visible buff buttons genuinely clickable so Scaleform HitTest catches Alt/Ctrl+Click.
+                panel.mouseEnabled = false;
+                panel.mouseChildren = true;
+                var ioex:Object = getDefinitionByName("scaleform.gfx.InteractiveObjectEx");
+                if (ioex != null) {
+                    ioex["setHitTestDisable"](panel, false);
+                }
+                // Ensure ancestors up to stage allow child mouse hits without blocking empty world clicks
+                var anc:DisplayObjectContainer = panel.parent;
+                while (anc != null && anc !== stageRef) {
+                    anc.mouseChildren = true;
+                    if (ioex != null) {
+                        try {
+                            ioex["setHitTestDisable"](anc, false);
+                        } catch (ae:Error) {
+                        }
+                    }
+                    anc = anc.parent;
+                }
+                var arr:Array = getProp(panel, "BuffButtons") as Array;
+                var subKids:Array = ["mcIcon", "mc_backing", "mcObj", "mcTimeLeft", "mcStacks", "mcMask", "mcMask0", "mcMask1", "mcTimer0", "mcTimer1", "mcActive", "mcGood", "mcBad"];
+                for (var i:int = 0; i < 12; i++) {
+                    var btn:Object = (arr != null && i < arr.length && arr[i] != null) ? arr[i] : getProp(panel, "mcB" + i);
+                    if (btn == null) continue;
+                    var isVis:Boolean = (btn is DisplayObject && DisplayObject(btn).visible && DisplayObject(btn).alpha > 0.01);
+                    if (isVis) {
+                        enableHitObj(ioex, btn);
+                        if (btn is Sprite) {
+                            Sprite(btn).buttonMode = true;
+                            try {
+                                Sprite(btn).removeEventListener(MouseEvent.MOUSE_DOWN, onBuffBtnMouseDown, false);
+                                Sprite(btn).addEventListener(MouseEvent.MOUSE_DOWN, onBuffBtnMouseDown, false, 999999, true);
+                            } catch (be:Error) {
+                            }
+                        }
+                        for (var j:int = 0; j < subKids.length; j++) {
+                            enableHitObj(ioex, getProp(btn, subKids[j]));
+                        }
+                    } else {
+                        if (btn.hasOwnProperty("mouseEnabled")) btn["mouseEnabled"] = false;
+                        if (ioex != null) {
+                            ioex["setHitTestDisable"](btn, true);
+                        }
+                    }
+                }
+            } catch (e:Error) {
+            }
+        }
+
+        private function enableScoreboardRowHits():void {
+            if (scoreboard == null) return;
+            try {
+                var ioex:Object = getDefinitionByName("scaleform.gfx.InteractiveObjectEx");
+                if (ioex == null) return;
+                var prefixes:Array = ["mcBlue", "mcRed"];
+                for (var p:int = 0; p < 2; p++) {
+                    for (var i:int = 0; i < 5; i++) {
+                        var row:Object = getProp(scoreboard, prefixes[p] + i);
+                        if (row == null) continue;
+                        var nObj:Object = getProp(row, "mcName");
+                        var lObj:Object = getProp(row, "mcLevel");
+                        var rObj:Object = getProp(row, "mcRole");
+                        if (nObj != null) ioex["setHitTestDisable"](nObj, false);
+                        if (lObj != null) ioex["setHitTestDisable"](lObj, false);
+                        if (rObj != null) ioex["setHitTestDisable"](rObj, false);
+                    }
+                }
+                scoreboardHitEnabled = true;
+            } catch (e:Error) {
+            }
+        }
+
+        private function enableHpResourceHit():void {
+            if (abilityPanel == null) return;
+            try {
+                var hpRes:Object = getProp(abilityPanel, "mcHpResource");
+                if (hpRes == null) return;
+                if (hpRes.hasOwnProperty("mouseEnabled")) hpRes["mouseEnabled"] = true;
+                if (hpRes.hasOwnProperty("mouseChildren")) hpRes["mouseChildren"] = true;
+                var ioex:Object = getDefinitionByName("scaleform.gfx.InteractiveObjectEx");
+                if (ioex != null) {
+                    ioex["setHitTestDisable"](hpRes, false);
+                    var kids:Array = ["mcEmptyBar", "mcFullBar", "mcResEmpty", "mcResFull", "mcCurHp", "mcMaxHp", "mcHpDivider", "mcCurRes", "mcMaxRes", "mcResDivider"];
+                    for (var i:int = 0; i < kids.length; i++) {
+                        var k:Object = getProp(hpRes, kids[i]);
+                        if (k != null) {
+                            ioex["setHitTestDisable"](k, false);
+                        }
+                    }
+                }
+            } catch (e:Error) {
+            }
+        }
+
+        private function enableHitObj(ioex:Object, obj:Object):void {
+            if (obj == null) return;
+            if (obj.hasOwnProperty("mouseEnabled")) obj["mouseEnabled"] = true;
+            if (obj.hasOwnProperty("mouseChildren")) obj["mouseChildren"] = true;
+            if (ioex != null) {
+                ioex["setHitTestDisable"](obj, false);
+            }
+        }
+
+        private function enableShaperPanelHits():void {
+            if (shaperPanel == null) return;
+            try {
+                var ioex:Object = getDefinitionByName("scaleform.gfx.InteractiveObjectEx");
+                var kids:Array = ["mcIcon", "mcLevel", "mcRole", "mcPerk", "mcXp", "mcXpEmpty", "mcXpFull"];
+                for (var i:int = 0; i < kids.length; i++) {
+                    enableHitObj(ioex, getProp(shaperPanel, kids[i]));
+                }
+            } catch (e:Error) {
+            }
+        }
+
+        private function enableTargetPanelHits():void {
+            if (targetPanel == null) return;
+            try {
+                var ioex:Object = getDefinitionByName("scaleform.gfx.InteractiveObjectEx");
+                var kids:Array = [
+                    "mcMainBg", "mcIcon", "mcLevel", "mcRole", "mcPerk", "mcHealthRes",
+                    "mcItem0", "mcItem1", "mcItem2", "mcItem3", "mcItem4", "mcItem5",
+                    "mcCons0", "mcCons1", "mcSpell0", "mcSpell1", "mcSpell2",
+                    "mcStat0", "mcStat1", "mcStat2", "mcStat3", "mcStat4", "mcStat5"
+                ];
+                for (var i:int = 0; i < kids.length; i++) {
+                    enableHitObj(ioex, getProp(targetPanel, kids[i]));
+                }
+                var hpRes:Object = getProp(targetPanel, "mcHealthRes");
+                if (hpRes != null) {
+                    var hpKids:Array = ["mcEmptyBar", "mcFullBar", "mcResEmpty", "mcResFull", "mcCurHp", "mcMaxHp", "mcHpDivider", "mcCurRes", "mcMaxRes", "mcResDivider"];
+                    for (var j:int = 0; j < hpKids.length; j++) {
+                        enableHitObj(ioex, getProp(hpRes, hpKids[j]));
+                    }
+                }
+            } catch (e:Error) {
+            }
+        }
+
+        private function findByChildren(root:DisplayObjectContainer, c1:String, c2:String, maxDepth:int):DisplayObjectContainer {
+            var q:Array = [root];
+            var dq:Array = [0];
+            var qi:int = 0;
+            var visited:int = 0;
+            while (qi < q.length && visited < 5000) {
+                var cur:DisplayObjectContainer = q[qi] as DisplayObjectContainer;
+                var d:int = dq[qi];
+                qi++;
+                if (cur == null) continue;
+                if (cur.getChildByName(c1) != null && cur.getChildByName(c2) != null) {
+                    return cur;
+                }
+                if (d < maxDepth) {
+                    var n:int = cur.numChildren;
+                    for (var i:int = 0; i < n; i++) {
+                        var ch:DisplayObject = cur.getChildAt(i);
+                        if (ch is DisplayObjectContainer) {
+                            visited++;
+                            q.push(ch);
+                            dq.push(d + 1);
+                        }
+                    }
+                }
+            }
+            return null;
+        }
+
+        private function discoverPanels(root:DisplayObjectContainer):void {
+            var q:Array = [root];
+            var dq:Array = [0];
+            var qi:int = 0;
+            var visited:int = 0;
+            while (qi < q.length && visited < 4000) {
+                var cur:DisplayObjectContainer = q[qi] as DisplayObjectContainer;
+                var d:int = dq[qi];
+                qi++;
+                if (cur == null) continue;
+                if ((abilityPanel == null || abilityPanel.stage == null) && cur.getChildByName("mcAbility0") != null && cur.getChildByName("mcHpResource") != null) {
+                    abilityPanel = cur;
+                } else if ((shaperPanel == null || shaperPanel.stage == null) && cur.getChildByName("mcCoins") != null && cur.getChildByName("mcItem0") != null) {
+                    shaperPanel = cur;
+                } else if ((targetPanel == null || targetPanel.stage == null) && cur.getChildByName("mcHealthRes") != null && cur.getChildByName("mcIcon") != null) {
+                    targetPanel = cur;
+                } else if ((scoreboard == null || scoreboard.stage == null) && cur.getChildByName("mcBlue0") != null && cur.getChildByName("mcRed0") != null) {
+                    scoreboard = cur;
+                    scoreboardHitEnabled = false;
+                } else if ((teamPanel == null || teamPanel.stage == null) && cur.getChildByName("mcTeamMate0") != null) {
+                    teamPanel = cur;
+                } else if (cur.getChildByName("mcEnemy0") != null) {
+                    // In Spectator mode both left and right team panels can expose mcEnemy0; anchor by screen side.
+                    var eb:Rectangle = (stageRef != null) ? cur.getBounds(stageRef) : null;
+                    var onLeft:Boolean = (eb != null && eb.width > 1 && stageRef.stageWidth > 200 && (eb.x + eb.width * 0.5) < stageRef.stageWidth * 0.5);
+                    if (onLeft) {
+                        if (teamPanel == null || teamPanel.stage == null) teamPanel = cur;
+                    } else {
+                        if (enemyTeamPanel == null || enemyTeamPanel.stage == null) enemyTeamPanel = cur;
+                    }
+                } else if ((scorePanel == null || scorePanel.stage == null) && cur.getChildByName("mcMineStatus0") != null && cur.getChildByName("mcRightSide") != null) {
+                    scorePanel = cur;
+                } else if ((minimapPanel == null || minimapPanel.stage == null) && cur.getChildByName("mcMinimap") != null) {
+                    minimapPanel = cur;
+                } else if ((channelBarPanel == null || channelBarPanel.stage == null) && cur.getChildByName("channelBarMC1") != null) {
+                    channelBarPanel = cur;
+                } else if ((hudMessagesPanel == null || hudMessagesPanel.stage == null) && cur.getChildByName("mcMsgFrame") != null && cur.getChildByName("txtMsg") != null) {
+                    hudMessagesPanel = cur;
+                } else if (cur.getChildByName("mcB0") != null && cur.getChildByName("mcB1") != null) {
+                    var clsName:String = String(cur);
+                    if (clsName.indexOf("TargetBuffs") >= 0) {
+                        if (targetBuffsPanel == null || targetBuffsPanel.stage == null) targetBuffsPanel = cur;
+                    } else {
+                        if (buffsPanel == null || buffsPanel.stage == null) buffsPanel = cur;
+                    }
+                } else if ((itemShop == null || itemShop.stage == null) && cur.getChildByName("mcAvailGold") != null && cur.getChildByName("mcItemsTab") != null) {
+                    itemShop = cur;
+                }
+
+                if (d < 7) {
+                    var n:int = cur.numChildren;
+                    for (var i:int = 0; i < n; i++) {
+                        var ch:DisplayObject = cur.getChildAt(i);
+                        if (ch is DisplayObjectContainer) {
+                            visited++;
+                            q.push(ch);
+                            dq.push(d + 1);
+                        }
+                    }
+                }
+            }
+        }
+
+        private function findGameChatOnStage(root:DisplayObjectContainer):DisplayObjectContainer {
+            var q:Array = [root];
+            var dq:Array = [0];
+            var qi:int = 0;
+            var visited:int = 0;
+            while (qi < q.length && visited < 2500) {
+                var cur:DisplayObjectContainer = q[qi] as DisplayObjectContainer;
+                var d:int = dq[qi];
+                qi++;
+                if (cur == null) continue;
+                if (cur.hasOwnProperty("m_chatText") && cur.hasOwnProperty("m_textInput") && cur.hasOwnProperty("OnTeamMessage")) {
+                    return cur;
+                }
+                if (d < 6) {
+                    var n:int = cur.numChildren;
+                    for (var i:int = 0; i < n; i++) {
+                        var ch:DisplayObject = cur.getChildAt(i);
+                        if (ch is DisplayObjectContainer) {
+                            visited++;
+                            q.push(ch);
+                            dq.push(d + 1);
+                        }
+                    }
+                }
+            }
+            return null;
+        }
+
+        private function findActiveGameChat():Object {
+            if (chatWinRef != null && chatWinRef.stage != null) {
+                return chatWinRef;
+            }
+            if (stageRef != null) {
+                var bus:Object = PingChatFmt.getBus(stageRef);
+                if (bus != null && bus["chatWin"] != null) {
+                    return bus["chatWin"];
+                }
+            }
+            return null;
+        }
+
+        private function isChatInputFocused():Boolean {
+            try {
+                var win:Object = findActiveGameChat();
+                if (win != null && win.m_textInput != null && win.m_textInput.focused) {
+                    return true;
+                }
+            } catch (e:Error) {
+            }
+            return false;
+        }
+
+        private function getLocalPlayerName():String {
+            try {
+                var cmCls:Object = getDefinitionByName("maxis.chat.manager.ChatManager");
+                if (cmCls != null) {
+                    var cm:Object = cmCls["GetChatManager"]();
+                    if (cm != null) {
+                        var p:Object = cm.GetLocalPersona();
+                        if (p != null && p.m_persona != null) {
+                            return String(p.m_persona);
+                        }
+                    }
+                }
+            } catch (e:Error) {
+            }
+            return "";
+        }
+
+        private function getLocalShaperName():String {
+            if (shaperPanel != null) {
+                var n:String = trim(textOf(getProp(shaperPanel, "mcName")));
+                if (n != "") return n;
+                var fromIc:String = shaperNameFromButton(getProp(shaperPanel, "mcIcon"));
+                if (fromIc != "") return fromIc;
+            }
+            return "Shaper";
+        }
+
+        private function isLocalRow(rowPlayer:String, rowShaper:String):Boolean {
+            var meP:String = getLocalPlayerName();
+            if (meP != "" && rowPlayer != "" && rowPlayer.toLowerCase() == meP.toLowerCase()) {
+                return true;
+            }
+            var meS:String = getLocalShaperName();
+            if (meP == "" && meS != "" && rowShaper != "" && rowShaper.toLowerCase() == meS.toLowerCase()) {
+                return true;
+            }
+            return false;
+        }
+
+        private function isAbilityLearned(idx:int):Boolean {
+            if (abilityPanel == null) return true;
+            var lvlMc:Object = getProp(abilityPanel, "mcAbilityLvl" + idx);
+            if (lvlMc == null) return true;
+            var pip1:DisplayObject = getProp(lvlMc, "mcLevel1") as DisplayObject;
+            if (pip1 != null) {
+                return pip1.visible && pip1.alpha > 0.05;
+            }
+            return true;
+        }
+
+        private function isOutOfResource(btn:Object, abId:String):Boolean {
+            if (btn == null || abId == "") return false;
+            try {
+                if (btn.hasOwnProperty("Enabled") && btn["Enabled"] === true) return false;
+                var cover:DisplayObject = getProp(abilityPanel, "mcResourceCover") as DisplayObject;
+                if (cover != null && cover.visible) return false;
+                var hpRes:Object = getProp(abilityPanel, "mcHpResource");
+                if (hpRes == null) return false;
+                var maxRes:int = parseDigits(textOf(getProp(hpRes, "mcMaxRes")));
+                if (maxRes <= 0) return false;
+                var curRes:int = parseDigits(textOf(getProp(hpRes, "mcCurRes")));
+                var costRaw:* = ExternalInterface.call("Global.GetAbilityManaCost", abId);
+                var cost:int = parseDigits(costRaw != null ? String(costRaw) : "");
+                return cost > 0 && curRes < cost;
+            } catch (e:Error) {
+            }
+            return false;
+        }
+
+        private function readOwnItemCooldownBySlot(slot:int):int {
+            if (shaperPanel == null) return 0;
+            return readButtonCooldown(getProp(shaperPanel, "mcItem" + slot));
+        }
+
+        private function readScoreboardRowRespawn(row:DisplayObjectContainer, isEnemy:Boolean, isSelf:Boolean, shaperName:String, rowIdx:int):int {
+            // 1. Scoreboard row's own mcPlayer.mcTimeLeft
+            var r1:int = readButtonCooldown(getProp(row, "mcPlayer"));
+            if (r1 > 0) return r1;
+            // 2. Fallback to ShaperPanel / TeamPanel / EnemyTeamPanel portrait TimerText
+            if (isSelf && shaperPanel != null) {
+                return readButtonCooldown(getProp(shaperPanel, "mcIcon"));
+            }
+            var targetLow:String = shaperName.toLowerCase();
+            var i:int;
+            if (!isEnemy && teamPanel != null) {
+                for (i = 0; i < 4; i++) {
+                    var mate:Object = getProp(teamPanel, "mcTeamMate" + i);
+                    if (mate == null) continue;
+                    var mIcon:Object = getProp(mate, "mcIcon");
+                    if (shaperNameFromButton(mIcon).toLowerCase() == targetLow) {
+                        var mCd:int = readButtonCooldown(mIcon);
+                        if (mCd > 0) return mCd;
+                    }
+                }
+            }
+            if (isEnemy && enemyTeamPanel != null) {
+                for (i = 0; i < 5; i++) {
+                    var en:Object = getProp(enemyTeamPanel, "mcEnemy" + i);
+                    if (en == null) continue;
+                    var eIcon:Object = getProp(en, "mcIcon");
+                    if (shaperNameFromButton(eIcon).toLowerCase() == targetLow || i == rowIdx) {
+                        var eCd:int = readButtonCooldown(eIcon);
+                        if (eCd > 0) return eCd;
+                    }
+                }
+            }
+            return 0;
+        }
+
+        private function readButtonCooldown(btn:Object):int {
+            if (btn == null) return 0;
+            var tf:Object = getProp(btn, "mcTimeLeft");
+            if (tf == null && btn.hasOwnProperty("TimerText")) {
+                tf = btn["TimerText"];
+            }
+            if (tf is DisplayObject && !DisplayObject(tf).visible) {
+                return 0;
+            }
+            return parseTimerToSeconds(textOf(tf));
+        }
+
+        private function readButtonStacks(btn:Object):int {
+            if (btn == null) return -1;
+            var tf:Object = getProp(btn, "mcStacks");
+            if (tf == null && btn.hasOwnProperty("StackText")) {
+                tf = btn["StackText"];
+            }
+            if (tf is DisplayObject && !DisplayObject(tf).visible) {
+                return -1;
+            }
+            var s:String = trim(textOf(tf));
+            if (s == "") return -1;
+            var v:int = parseInt(s, 10);
+            return isNaN(v) ? -1 : v;
+        }
+
+        private function parseTimerToSeconds(raw:String):int {
+            var s:String = trim(raw);
+            if (s == "") return 0;
+            var ci:int = s.indexOf(":");
+            if (ci > 0) {
+                var m:int = parseInt(s.substring(0, ci), 10);
+                var sec:int = parseInt(s.substring(ci + 1), 10);
+                if (!isNaN(m) && !isNaN(sec)) return m * 60 + sec;
+            }
+            var f:Number = parseFloat(s);
+            if (!isNaN(f) && f > 0) {
+                return Math.ceil(f);
+            }
+            return 0;
+        }
+
+        private function computeXpPercent(xpFull:DisplayObject, xpEmpty:DisplayObject, xpTextObj:DisplayObject):int {
+            var txt:String = trim(textOf(xpTextObj));
+            var slash:int = txt.indexOf("/");
+            if (slash > 0) {
+                var cur:int = parseDigits(txt.substring(0, slash));
+                var tot:int = parseDigits(txt.substring(slash + 1));
+                if (tot > 0) {
+                    return Math.max(0, Math.min(99, Math.round(cur * 100 / tot)));
+                }
+            }
+            if (xpFull != null && xpEmpty != null && xpEmpty.width > 1) {
+                var ratio:Number = xpFull.width / xpEmpty.width;
+                if (ratio >= 0 && ratio <= 1.05) {
+                    return Math.max(0, Math.min(99, Math.round(ratio * 100)));
+                }
+            }
+            return 0;
+        }
+
+        private function resolveRoleName(btn:Object):String {
+            if (btn == null) return "";
+            // 1. Check IconLoader resource path (e.g. UI/Icons/RolesIcons/textures/Role_Carry.dds)
+            var ic:Object = getProp(btn, "mcIcon");
+            var res:String = "";
+            if (ic != null) {
+                res = strProp(ic, "Resource");
+                if (res == "") res = strProp(ic, "url");
+            }
+            if (res == "") {
+                res = strProp(btn, "Resource");
+                if (res == "") res = strProp(btn, "url");
+            }
+            if (res != "") {
+                var low:String = res.toLowerCase();
+                var sl:int = low.lastIndexOf("/");
+                var base:String = sl >= 0 ? low.substring(sl + 1) : low;
+                var dot:int = base.indexOf(".");
+                if (dot > 0) base = base.substring(0, dot);
+                if (ROLE_MAP.hasOwnProperty(base)) {
+                    return String(ROLE_MAP[base]);
+                }
+            }
+            // 2. Fallback: inspect mRollOverId text for role keyword
+            var ro:String = strProp(btn, "mRollOverId").toLowerCase();
+            if (ro != "") {
+                if (ro.indexOf("gladiator") >= 0 || ro.indexOf("carry") >= 0) return "Gladiator";
+                if (ro.indexOf("tactician") >= 0 || ro.indexOf("support") >= 0) return "Tactician";
+                if (ro.indexOf("hunter") >= 0 || ro.indexOf("jungler") >= 0) return "Hunter";
+                if (ro.indexOf("predator") >= 0 || ro.indexOf("roamer") >= 0) return "Predator";
+            }
+            return "";
+        }
+
+        private function resolveRowShaperName(row:DisplayObjectContainer, rowPlayer:String):String {
+            var fromIcon:String = shaperNameFromButton(getProp(row, "mcPlayer"));
+            if (fromIcon != "") return fromIcon;
+            var ro:String = strProp(getProp(row, "mcPlayer"), "mRollOverId");
+            if (ro != "" && ro.indexOf(" ") < 0 && ro.indexOf(".") < 0) {
+                var mapped:String = mapShaperFolder(ro);
+                if (mapped != "") return mapped;
+            }
+            return rowPlayer;
+        }
+
+        private function shaperNameFromButton(btn:Object):String {
+            if (btn == null) return "";
+            var ic:Object = getProp(btn, "mcIcon");
+            var res:String = "";
+            if (ic != null) {
+                res = strProp(ic, "Resource");
+                if (res == "") res = strProp(ic, "url");
+            }
+            if (res == "") {
+                res = strProp(btn, "Resource");
+                if (res == "") res = strProp(btn, "url");
+            }
+            if (res != "") {
+                var low:String = res.toLowerCase();
+                var hi:int = low.indexOf("heroes/");
+                if (hi >= 0) {
+                    var rest:String = low.substring(hi + 7);
+                    var sl:int = rest.indexOf("/");
+                    var folder:String = sl > 0 ? rest.substring(0, sl) : rest;
+                    var found:String = mapShaperFolder(folder);
+                    if (found != "") return found;
+                }
+                // Fallback: extract token before "_portrait"
+                var pi:int = low.indexOf("_portrait");
+                if (pi > 0) {
+                    var lastSl:int = low.lastIndexOf("/", pi);
+                    var tok:String = low.substring(lastSl + 1, pi);
+                    var f2:String = mapShaperFolder(tok);
+                    if (f2 != "") return f2;
+                }
+            }
+            return "";
+        }
+
+        private function mapShaperFolder(key:String):String {
+            var k:String = key.toLowerCase().replace(/^pc_/, "");
+            if (SHAPER_MAP.hasOwnProperty(k)) {
+                return String(SHAPER_MAP[k]);
+            }
+            return "";
+        }
+
+        private function getAbilityName(id:String):String {
+            if (id == "") return "";
+            if (abilityNameCache.hasOwnProperty(id)) return abilityNameCache[id];
+            var out:String = "";
+            try {
+                var v:* = ExternalInterface.call("Global.GetAbilityName", id);
+                if (v != null) {
+                    var s:String = String(v);
+                    if (s != "" && s.indexOf("*UNKNOWN") < 0 && s.charAt(0) != "^") {
+                        out = stripHtml(s);
+                    }
+                }
+            } catch (e:Error) {
+            }
+            if (out != "") abilityNameCache[id] = out;
+            return out;
+        }
+
+        private function getItemName(id:String):String {
+            if (id == "") return "";
+            if (itemNameCache.hasOwnProperty(id)) return itemNameCache[id];
+            var out:String = "";
+            try {
+                var nc:Object = ExternalInterface.call("Global.GetItemNameColor", id);
+                if (nc != null && nc.name != null) {
+                    var s:String = String(nc.name);
+                    if (s != "" && s.indexOf("*UNKNOWN") < 0 && s.charAt(0) != "^") {
+                        out = stripHtml(s);
+                    }
+                }
+            } catch (e:Error) {
+            }
+            if (out == "") {
+                out = getAbilityName(id);
+            }
+            if (out == "") {
+                out = id.replace(/\.Item$/, "").replace(/^[A-Za-z]+_/, "").replace(/_/g, " ");
+            }
+            itemNameCache[id] = out;
+            return out;
+        }
+
+        private function getSpellName(id:String):String {
+            if (id == "") return "";
+            var n:String = getAbilityName(id);
+            if (n != "") return n;
+            return getItemName(id);
+        }
+
+        private function getItemOrAbilityName(id:String):String {
+            var n:String = getItemName(id);
+            return n != "" ? n : getAbilityName(id);
+        }
+
+        private function getItemPrice(id:String):int {
+            try {
+                var p:* = ExternalInterface.call("Global.GetItemPurchasePrice", id);
+                if (p != null) {
+                    var n:int = parseDigits(String(p));
+                    if (n > 0) return n;
+                }
+            } catch (e:Error) {
+            }
+            return 0;
+        }
+
+        private function itemHasActive(id:String):Boolean {
+            try {
+                var acts:* = ExternalInterface.call("Global.GetItemActiveAbilities", id, 0);
+                if (acts is Array && (acts as Array).length > 0) {
+                    return true;
+                }
+            } catch (e:Error) {
+            }
+            return false;
+        }
+
+        private function readMatchTime():String {
+            if (scorePanel == null) return "";
+            var s:String = trim(textOf(getProp(scorePanel, "Time")));
+            if (s.indexOf(":") > 0) {
+                return s;
+            }
+            return "";
+        }
+
+        // =========================================================================
+        // Geometry & String Utilities
+        // =========================================================================
+        private function isOnScreen(obj:DisplayObject):Boolean {
+            if (obj == null || obj.stage == null) return false;
+            var cur:DisplayObject = obj;
+            while (cur != null) {
+                if (!cur.visible || cur.alpha <= 0.01) return false;
+                cur = cur.parent;
+            }
+            return true;
+        }
+
+        private function hitRect(obj:DisplayObject, sx:Number, sy:Number):Boolean {
+            if (obj == null || stageRef == null || obj.stage == null) return false;
+            var r:Rectangle = obj.getBounds(stageRef);
+            return r.width > 0 && r.height > 0 && sx >= r.x && sx <= r.x + r.width && sy >= r.y && sy <= r.y + r.height;
+        }
+
+        private function hitRectPad(obj:DisplayObject, sx:Number, sy:Number, pad:Number):Boolean {
+            if (obj == null || stageRef == null || obj.stage == null) return false;
+            var r:Rectangle = obj.getBounds(stageRef);
+            return r.width > 0 && r.height > 0 &&
+                sx >= r.x - pad && sx <= r.x + r.width + pad &&
+                sy >= r.y - pad && sy <= r.y + r.height + pad;
+        }
+
+        private static function getProp(obj:Object, name:String):* {
+            if (obj == null) return null;
+            try {
+                if (obj.hasOwnProperty(name)) return obj[name];
+                if (obj is DisplayObjectContainer) return DisplayObjectContainer(obj).getChildByName(name);
+            } catch (e:Error) {
+            }
+            return null;
+        }
+
+        private static function strProp(obj:Object, name:String):String {
+            var v:* = getProp(obj, name);
+            return (v != null && v !== undefined) ? String(v) : "";
+        }
+
+        private static function intProp(obj:Object, name:String):int {
+            var v:* = getProp(obj, name);
+            return (v != null && v !== undefined) ? int(v) : 0;
+        }
+
+        private static function textOf(obj:Object):String {
+            if (obj == null) return "";
+            if (obj is TextField) return TextField(obj).text;
+            try {
+                if (obj.hasOwnProperty("text") && obj["text"] != null) return String(obj["text"]);
+                if (obj is DisplayObjectContainer) {
+                    var c:DisplayObjectContainer = DisplayObjectContainer(obj);
+                    for (var i:int = 0; i < c.numChildren; i++) {
+                        var ch:DisplayObject = c.getChildAt(i);
+                        if (ch is TextField && TextField(ch).text != "") {
+                            return TextField(ch).text;
+                        }
+                    }
+                }
+            } catch (e:Error) {
+            }
+            return "";
+        }
+
+        private static function parseDigits(s:String):int {
+            if (s == null || s == "") return -1;
+            var d:String = "";
+            for (var i:int = 0; i < s.length; i++) {
+                var c:int = s.charCodeAt(i);
+                if (c >= 48 && c <= 57) {
+                    d += s.charAt(i);
+                } else if (d.length > 0 && c != 44 && c != 32) {
+                    break;
+                }
+            }
+            return d.length > 0 ? parseInt(d, 10) : -1;
+        }
+
+        private static function trim(s:String):String {
+            if (s == null) return "";
+            return s.replace(/^\s+|\s+$/g, "");
+        }
+
+        private static function stripHtml(s:String):String {
+            if (s == null) return "";
+            return trim(s.replace(/<[^>]*>/g, ""));
+        }
+
+        private static function sanitizeField(s:String):String {
+            if (s == null) return "";
+            return s.replace(/[|<>\r\n]/g, " ");
+        }
+
+        private static function fmtMinSec(secs:int):String {
+            var m:int = int(secs / 60);
+            var r:int = secs - m * 60;
+            return String(m) + (r < 10 ? ":0" : ":") + String(r);
+        }
+
+        // =========================================================================
+        // Live Anchored HUD Scaling (OptionHudScale 0..7 -> 75%..150%)
+        // =========================================================================
+        private function resetHudScale():void {
+            for (var key:String in hudEntries) {
+                var e:Object = hudEntries[key];
+                if (e != null && e.rg != null) {
+                    try {
+                        var so:DisplayObjectContainer = DisplayObjectContainer(e.obj);
+                        var rgs:Sprite = Sprite(e.rg);
+                        var rc:DisplayObject = e.rightChild as DisplayObject;
+                        if (rc != null && rc.parent == rgs) {
+                            so.addChildAt(rc, Math.min(int(e.rightIdx), so.numChildren));
+                        }
+                        if (rgs.parent != null) {
+                            rgs.parent.removeChild(rgs);
+                        }
+                    } catch (er3:Error) {
+                    }
+                }
+                if (e != null && e.wrap != null) {
+                    try {
+                        var wp:DisplayObjectContainer = DisplayObjectContainer(e.wrap).parent;
+                        if (wp != null) {
+                            var wi:int = wp.getChildIndex(DisplayObject(e.wrap));
+                            if (DisplayObject(e.obj).parent == e.wrap) {
+                                wp.addChildAt(DisplayObject(e.obj), wi);
+                            }
+                            wp.removeChild(DisplayObject(e.wrap));
+                        }
+                    } catch (ew:Error) {
+                    }
+                }
+            }
+            hudEntries = {};
+            lastMmX = -1;
+            lastMmY = -1;
+            lastMmW = -1;
+            lastMmH = -1;
+            syncMinimapRect(getTimer(), true);
+        }
+
+        private function readHudScaleOption(now:int):void {
+            lastHudOptRead = now;
+            var idx:int = -1;
+            try {
+                // Cross-movie primitive query via Global.ForceTranslateString hook in Dawngate.exe
+                // (Options.GetGameSettings allocates its Object on Options.gfx's MovieView, so UIRuntime.gfx cannot receive it)
+                var raw:* = ExternalInterface.call("Global.ForceTranslateString", "^DG!HudScale");
+                if (raw != null && raw !== undefined) {
+                    var rs:String = String(raw);
+                    if (rs.length == 1 && rs >= "0" && rs <= "7") {
+                        idx = int(rs);
+                    }
+                }
+            } catch (e:Error) {
+            }
+            if (idx < 0 || idx >= HUD_SCALES.length) {
+                idx = HUD_SCALE_DEFAULT_IDX;
+            }
+            hudInitialRead = true;
+            if (idx != hudScaleIdx) {
+                hudScaleIdx = idx;
+                hudScale = Number(HUD_SCALES[idx]);
+                if (Math.abs(hudScale - 1.0) < 0.001) {
+                    resetHudScale();
+                }
+            }
+        }
+
+        private function updateHudScale(now:int):void {
+            if (stageRef == null) {
+                return;
+            }
+            var sw:Number = stageRef.stageWidth;
+            var sh:Number = stageRef.stageHeight;
+            if (sw < 200 || sh < 200) {
+                return;
+            }
+
+            // Detect stage dimension change missed by RESIZE listener
+            if (hudLastSW > 0 && (Math.abs(sw - hudLastSW) > 1 || Math.abs(sh - hudLastSH) > 1)) {
+                hudEntries = {};
+                hudRebaseFrames = 2;
+                lastMmX = -1;
+                lastMmY = -1;
+                lastMmW = -1;
+                lastMmH = -1;
+            }
+            hudLastSW = sw;
+            hudLastSH = sh;
+
+            // Read OptionHudScale on match start, right after Options closes, and on low-freq fallback
+            if (!hudInitialRead) {
+                readHudScaleOption(now);
+            } else if (now - lastHudOptCheck >= HUD_OPT_POLL_MS) {
+                lastHudOptCheck = now;
+                var optOpen:Boolean = false;
+                try {
+                    optOpen = Boolean(ExternalInterface.call("Options.IsShown"));
+                } catch (eo:Error) {
+                }
+                if (hudOptWasOpen && !optOpen) {
+                    readHudScaleOption(now);
+                } else if (!optOpen && now - lastHudOptRead >= HUD_OPT_FALLBACK_MS) {
+                    readHudScaleOption(now);
+                }
+                hudOptWasOpen = optOpen;
+            }
+
+            if (hudRebaseFrames > 0) {
+                hudRebaseFrames--;
+                return;
+            }
+
+            // Always keep Ping: left-aligned directly below FPS: at every HUD scale (including 100%)
+            alignPingUnderFps();
+
+            // When the match ends (Victory/Defeat overlay), Dawngate hides ALL in-game HUD panels while keeping
+            // GameChatWindow on stage. Only unwrap when ALL HUD panels are hidden (in Spectator mode abilityPanel
+            // is hidden while minimapPanel and scorePanel remain visible, so scaling stays active for spectators!).
+            var allHudHidden:Boolean = !isOnScreen(abilityPanel) && !isOnScreen(minimapPanel) && !isOnScreen(scorePanel);
+            if (allHudHidden) {
+                resetHudScale();
+                return;
+            }
+
+            // At 100% scale, keep all panels completely untouched (or restored once)
+            if (Math.abs(hudScale - 1.0) < 0.001) {
+                return;
+            }
+
+            var s:Number = hudScale;
+            scaleHudPanel("abilityPanel", abilityPanel, 0.5, 1.0, false, false, false, sw, sh, s);
+            scaleHudPanel("buffsPanel", buffsPanel, 0.5, 1.0, false, false, false, sw, sh, s);
+            scaleHudPanel("channelBarPanel", channelBarPanel, 0.5, 1.0, false, false, false, sw, sh, s);
+            scaleHudPanel("shaperPanel", shaperPanel, 0.0, 1.0, false, true, false, sw, sh, s);
+            scaleHudPanel("minimapPanel", minimapPanel, 1.0, 1.0, false, true, false, sw, sh, s);
+            syncMinimapRect(now, false);
+            scaleHudPanel("scorePanel", scorePanel, 0.5, 0.0, false, false, true, sw, sh, s);
+            scaleHudPanel("targetPanel", targetPanel, 0.0, 0.0, false, false, false, sw, sh, s);
+            scaleHudPanel("targetBuffsPanel", targetBuffsPanel, 0.0, 0.0, false, false, false, sw, sh, s);
+            scaleHudPanel("teamPanel", teamPanel, 0.0, 0.0, false, false, false, sw, sh, s);
+            scaleHudPanel("enemyTeamPanel", enemyTeamPanel, 1.0, 0.0, false, false, false, sw, sh, s);
+            scaleHudPanel("hudMessagesPanel", hudMessagesPanel, 0.5, 0.0, true, false, false, sw, sh, s);
+            scaleHudPanel("chatWinRef", chatWinRef, 0.0, 1.0, false, false, false, sw, sh, s);
+        }
+
+        // Keeps C++ MinimapUI / MinimapRenderer in sync with the scaled mcMinimap screen rect so clicks,
+        // right-click move, camera drag, and pings match the visible minimap at every HUD scale and corner.
+        private function syncMinimapRect(now:int, force:Boolean):void {
+            if (minimapPanel == null || minimapPanel.stage == null) {
+                return;
+            }
+            try {
+                var mcMap:DisplayObject = getProp(minimapPanel, "mcMinimap") as DisplayObject;
+                if (mcMap == null) {
+                    mcMap = minimapPanel.getChildByName("mcMinimap");
+                }
+                if (mcMap == null) {
+                    return;
+                }
+                var p0:Point = mcMap.localToGlobal(new Point(0, 0));
+                var p1:Point = mcMap.localToGlobal(new Point(260, 260));
+                var mx:Number = p0.x;
+                var my:Number = p0.y;
+                var mw:Number = p1.x - p0.x;
+                var mh:Number = p1.y - p0.y;
+                if (mw < 20 || mh < 20) {
+                    return;
+                }
+                var changed:Boolean = (Math.abs(mx - lastMmX) > 0.25 || Math.abs(my - lastMmY) > 0.25 ||
+                    Math.abs(mw - lastMmW) > 0.25 || Math.abs(mh - lastMmH) > 0.25);
+                if (force || changed || (now - lastMmSync >= 500)) {
+                    lastMmX = mx;
+                    lastMmY = my;
+                    lastMmW = mw;
+                    lastMmH = mh;
+                    lastMmSync = now;
+                    ExternalInterface.call("Minimap.PositionChanged", mx, my);
+                    ExternalInterface.call("Minimap.SizeChanged", mw, mh);
+                }
+            } catch (em:Error) {
+            }
+        }
+
+        // Shifts mcPingLabel + mcPing right inside mcRightSide so 'P' of "Ping:" sits directly under 'F' of "FPS:".
+        // In ScorePanel.gfx, both mcFPSLabel (x=299, right=361) and mcPingLabel (x=237, right=361) are RIGHT-aligned
+        // to x=361, so the exact rightward shift is (mcPingLabel.textWidth - mcFPSLabel.textWidth).
+        private function alignPingUnderFps():void {
+            if (scorePanel == null || scorePanel.stage == null) {
+                return;
+            }
+            try {
+                var rightSide:DisplayObjectContainer = getProp(scorePanel, "mcRightSide") as DisplayObjectContainer;
+                if (rightSide == null) {
+                    rightSide = scorePanel.getChildByName("mcRightSide") as DisplayObjectContainer;
+                }
+                if (rightSide == null) {
+                    return;
+                }
+                var fpsLbl:TextField = rightSide.getChildByName("mcFPSLabel") as TextField;
+                var pingLbl:TextField = rightSide.getChildByName("mcPingLabel") as TextField;
+                var pingVal:TextField = rightSide.getChildByName("mcPing") as TextField;
+                if (fpsLbl == null || pingLbl == null || pingVal == null) {
+                    return;
+                }
+                if (pingAlignRef != rightSide) {
+                    pingAlignRef = rightSide;
+                    pingBaseLblX = pingLbl.x;
+                    pingBaseValX = pingVal.x;
+                }
+                if (fpsLbl.textWidth > 5 && pingLbl.textWidth > 5) {
+                    var dx:Number = pingLbl.textWidth - fpsLbl.textWidth;
+                    if (dx < 0) {
+                        dx = 0;
+                    } else if (dx > 24) {
+                        dx = 24;
+                    }
+                    var targetLblX:Number = pingBaseLblX + dx;
+                    var targetValX:Number = pingBaseValX + dx;
+                    if (Math.abs(pingLbl.x - targetLblX) > 0.25) {
+                        pingLbl.x = targetLblX;
+                    }
+                    if (Math.abs(pingVal.x - targetValX) > 0.25) {
+                        pingVal.x = targetValX;
+                    }
+                }
+            } catch (ep:Error) {
+            }
+        }
+
+        // The game re-applies each panel's own scale/position every frame, so scaling the panels directly is
+        // undone before it is drawn. Each panel is moved into a wrapper Sprite that carries the scale instead.
+        private function scaleHudPanel(
+            key:String,
+            obj:DisplayObjectContainer,
+            axFrac:Number,
+            ayFrac:Number,
+            pinBaseY:Boolean,
+            detectCornerSwap:Boolean,
+            isScorePanel:Boolean,
+            sw:Number,
+            sh:Number,
+            s:Number
+        ):void {
+            var e:Object = hudEntries[key];
+            if (obj == null || obj.stage == null || obj.parent == null) {
+                return;
+            }
+            if (e != null && e.obj == obj && obj.parent != e.wrap) {
+                // the game moved the panel out of our wrapper: drop the wrapper, rebuild next frame
+                try { if (e.wrap.parent != null) e.wrap.parent.removeChild(e.wrap); } catch (er:Error) {}
+                delete hudEntries[key];
+                return;
+            }
+            if (e == null || e.obj != obj) {
+                if (e != null) {
+                    try { if (e.wrap.parent != null) e.wrap.parent.removeChild(e.wrap); } catch (er2:Error) {}
+                }
+                var p:DisplayObjectContainer = obj.parent;
+                var ax:Number = axFrac;
+                if (detectCornerSwap) {
+                    var b:Rectangle = obj.getBounds(stageRef);
+                    if (b != null && b.width > 1) {
+                        ax = (b.x + b.width * 0.5 > sw * 0.5) ? 1.0 : 0.0;
+                    }
+                }
+                var w:Sprite = new Sprite();
+                w.name = "__dgHudWrap_" + key;
+                w.mouseEnabled = false;
+                var idx:int = p.getChildIndex(obj);
+                p.addChildAt(w, idx);
+                w.addChild(obj);
+                e = { obj: obj, wrap: w, parent: p, ax: ax };
+                hudEntries[key] = e;
+                if (isScorePanel) {
+                    buildScoreRightGroup(e, obj, sw);
+                }
+            }
+            if (key == "abilityPanel") {
+                s = fitAbilityScale(e, s, sw);
+            }
+            if (isScorePanel && e.rg != null) {
+                s = updateScoreRightGroup(e, s, sw);
+            }
+            var ap:Point = e.parent.globalToLocal(new Point(sw * Number(e.ax), sh * ayFrac));
+            var wr:Sprite = Sprite(e.wrap);
+            wr.scaleX = s;
+            wr.scaleY = s;
+            wr.x = ap.x * (1.0 - s);
+            wr.y = pinBaseY ? (obj.y * (1.0 - s)) : (ap.y * (1.0 - s));
+        }
+
+        // Keeps the bottom-center panel from running into the bottom-left shaper panel and the minimap.
+        private function fitAbilityScale(e:Object, s:Number, sw:Number):Number {
+            try {
+                var wr:Sprite = Sprite(e.wrap);
+                if (wr.scaleX < 0.01) {
+                    return s;
+                }
+                var b:Rectangle = DisplayObject(e.obj).getBounds(stageRef);
+                if (b == null || b.width < 10) {
+                    return s;
+                }
+                var nat:Number = b.width / wr.scaleX;
+                var half:Number = sw * 0.5;
+                var se:Object = hudEntries["shaperPanel"];
+                if (se != null && se.wrap != null) {
+                    var sb:Rectangle = DisplayObject(se.wrap).getBounds(stageRef);
+                    if (sb != null && sb.width > 10 && sb.right < sw * 0.5) {
+                        half = Math.min(half, sw * 0.5 - sb.right - 12);
+                    }
+                }
+                var me:Object = hudEntries["minimapPanel"];
+                if (me != null && me.wrap != null) {
+                    var mb:Rectangle = DisplayObject(me.wrap).getBounds(stageRef);
+                    if (mb != null && mb.width > 10 && mb.left > sw * 0.5) {
+                        half = Math.min(half, mb.left - sw * 0.5 - 12);
+                    }
+                }
+                return Math.min(s, Math.max(half * 2.0 / nat, 1.0));
+            } catch (ef:Error) {
+            }
+            return s;
+        }
+
+        // Top bar (ScorePanel.gfx): top-center (mcBg, 584px) scales around top-center, while mcRightSide (mcBg2, 412px)
+        // is wrapped inside rg so it inherits the exact same uniform scale while staying flush against the right screen edge.
+        private function buildScoreRightGroup(e:Object, obj:DisplayObjectContainer, sw:Number):void {
+            try {
+                var rc:DisplayObject = getProp(obj, "mcRightSide") as DisplayObject;
+                if (rc == null) {
+                    rc = obj.getChildByName("mcRightSide");
+                }
+                if (rc == null || rc.parent != obj) {
+                    return;
+                }
+                var cHalf:Number = 292.0;
+                var mcBg:DisplayObject = obj.getChildByName("mcBg");
+                if (mcBg != null) {
+                    var bgB:Rectangle = mcBg.getBounds(stageRef);
+                    if (bgB != null && bgB.width > 50) {
+                        cHalf = bgB.width * 0.5;
+                    }
+                }
+                var rWidth:Number = 412.0;
+                var mcBg2:DisplayObject = (rc is DisplayObjectContainer) ? DisplayObjectContainer(rc).getChildByName("mcBg2") : null;
+                var rB:Rectangle = (mcBg2 != null ? mcBg2 : rc).getBounds(stageRef);
+                if (rB != null && rB.width > 50) {
+                    rWidth = rB.width;
+                }
+                var rg:Sprite = new Sprite();
+                rg.name = "__dgHudWrap_scoreRight";
+                rg.mouseEnabled = false;
+                var ri:int = obj.getChildIndex(rc);
+                obj.addChildAt(rg, ri);
+                rg.addChild(rc);
+                e.rg = rg;
+                e.rightChild = rc;
+                e.rightIdx = ri;
+                e.cHalf = cHalf;
+                e.rWidth = rWidth;
+            } catch (er:Error) {
+            }
+        }
+
+        // Uniformly caps both top-center and top-right so they upscale cleanly together without ever colliding,
+        // and offsets rg.x so mcRightSide's right edge stays flush with the right edge of the viewport.
+        private function updateScoreRightGroup(e:Object, s:Number, sw:Number):Number {
+            var sc:Number = s;
+            try {
+                var cHalf:Number = Number(e.cHalf);
+                var rWidth:Number = Number(e.rWidth);
+                if (s > 1.0 && (cHalf + rWidth) > 10.0) {
+                    var sMax:Number = (sw * 0.5 - 14.0) / (cHalf + rWidth);
+                    sc = Math.min(s, Math.max(1.0, sMax));
+                }
+                var rg:Sprite = Sprite(e.rg);
+                var obj:DisplayObject = DisplayObject(e.obj);
+                var ap:Point = e.parent.globalToLocal(new Point(sw * 0.5, 0));
+                var rp:Point = e.parent.globalToLocal(new Point(sw, 0));
+                var os:Number = (Math.abs(obj.scaleX) > 0.01) ? obj.scaleX : 1.0;
+                rg.scaleX = 1.0;
+                rg.scaleY = 1.0;
+                rg.x = (rp.x - ap.x) * (1.0 - sc) / (sc * os);
+                rg.y = 0;
+            } catch (eu:Error) {
+            }
+            return sc;
+        }
+
+        private function clearPauseBanner():void {
+            if (pauseLayer != null && pauseLayer.parent != null) {
+                try {
+                    pauseLayer.parent.removeChild(pauseLayer);
+                } catch (e:Error) {
+                }
+            }
+            pauseLayer = null;
+            pauseShadows = null;
+            pauseTF = null;
+            pauseLastText = "";
+            pauseLastSW = -1;
+            pauseLastSH = -1;
+        }
+
+        private function makePauseTF(ioex:Object):TextField {
+            var tf:TextField = new TextField();
+            tf.embedFonts = true;
+            tf.selectable = false;
+            tf.mouseEnabled = false;
+            tf.multiline = false;
+            tf.wordWrap = false;
+            if (ioex != null) {
+                try {
+                    ioex["setHitTestDisable"](tf, true);
+                } catch (ie:Error) {
+                }
+            }
+            return tf;
+        }
+
+        private function patchMotivationHudTips(container:DisplayObjectContainer, depth:int):void {
+            if (container == null || depth > 2) return;
+            var n:int = container.numChildren;
+            for (var i:int = 0; i < n; i++) {
+                var ch:DisplayObject = container.getChildAt(i);
+                if (ch == null || !ch.visible) continue;
+                try {
+                    if (ch.hasOwnProperty("data") && ch.hasOwnProperty("applyData")) {
+                        var td:Object = ch["data"];
+                        if (td != null && td.leftLines is Array && td.leftLines.length > 1) {
+                            var title:String = String(td.leftLines[0]).replace(/<[^>]*>/g, "").replace(/^\s+|\s+$/g, "").toLowerCase();
+                            if (title == "motivation") {
+                                var l1:String = td.leftLines[1] != null ? String(td.leftLines[1]) : "";
+                                var l1Low:String = l1.replace(/<[^>]*>/g, "").toLowerCase();
+                                if (l1 != "" && (l1Low.indexOf("sell") >= 0 || l1Low.indexOf("refund") >= 0)) {
+                                    td.leftLines[1] = '<font color="#DD0000">Cannot be sold</font>';
+                                    ch["applyData"](td);
+                                }
+                            }
+                        }
+                    }
+                } catch (e:Error) {
+                }
+                if (ch is DisplayObjectContainer && ch != hudRoot && ch != abilityPanel && ch != minimapPanel && ch != scoreboard) {
+                    patchMotivationHudTips(DisplayObjectContainer(ch), depth + 1);
+                }
+            }
+        }
+
+        private function updatePauseBanner(now:int, bus:Object):void {
+            var inMatch:Boolean = (hudRoot != null && hudRoot.stage != null &&
+                (isOnScreen(abilityPanel) || isOnScreen(minimapPanel) || isOnScreen(scorePanel)));
+            if (!inMatch || stageRef == null || bus == null) {
+                clearPauseBanner();
+                return;
+            }
+
+            var txt:String = (bus["pauseText"] != null) ? String(bus["pauseText"]) : "";
+            var exp:int = int(bus["pauseExpireAt"]);
+            if (txt != "" && exp > 0 && now >= exp) {
+                bus["pauseText"] = "";
+                bus["pauseExpireAt"] = 0;
+                txt = "";
+            }
+
+            if (txt == "") {
+                if (pauseLayer != null) {
+                    pauseLayer.visible = false;
+                }
+                pauseLastText = "";
+                return;
+            }
+
+            // Attach as top child of hudRoot (above 3D world + HUD, below ItemShop/Scoreboard/Options/Chat,
+            // and automatically hidden/removed with the match HUD layer when leaving a match)
+            var targetParent:DisplayObjectContainer = hudRoot;
+            var targetIdx:int = -1;
+
+            if (pauseLayer == null || pauseLayer.parent != targetParent) {
+                clearPauseBanner();
+                pauseLayer = new Sprite();
+                pauseLayer.name = "__dgPauseBanner";
+                pauseLayer.mouseEnabled = false;
+                pauseLayer.mouseChildren = false;
+                var ioex:Object = null;
+                try {
+                    ioex = getDefinitionByName("scaleform.gfx.InteractiveObjectEx");
+                    if (ioex != null) {
+                        ioex["setHitTestDisable"](pauseLayer, true);
+                    }
+                } catch (ie:Error) {
+                }
+                // Crisp pure-vector black outline + drop shadow behind pure-white foreground text
+                // (avoids Scaleform DX9 multi-filter render-target corruption on large TextFields)
+                pauseShadows = [];
+                for (var si:int = 0; si < 5; si++) {
+                    var stf:TextField = makePauseTF(ioex);
+                    pauseLayer.addChild(stf);
+                    pauseShadows.push(stf);
+                }
+                pauseTF = makePauseTF(ioex);
+                pauseLayer.addChild(pauseTF);
+                if (targetIdx >= 0 && targetIdx <= targetParent.numChildren) {
+                    targetParent.addChildAt(pauseLayer, targetIdx);
+                } else {
+                    targetParent.addChild(pauseLayer);
+                }
+                pauseLastSW = -1;
+                pauseLastSH = -1;
+                pauseLastText = "";
+            }
+
+            var sw:Number = stageRef.stageWidth > 100 ? stageRef.stageWidth : 1280;
+            var sh:Number = stageRef.stageHeight > 100 ? stageRef.stageHeight : 720;
+            if (sw != pauseLastSW || sh != pauseLastSH || txt != pauseLastText) {
+                pauseLastSW = sw;
+                pauseLastSH = sh;
+                pauseLastText = txt;
+
+                var tl:Point = targetParent.globalToLocal(new Point(0, 0));
+                var br:Point = targetParent.globalToLocal(new Point(sw, sh));
+                var localW:Number = Math.abs(br.x - tl.x);
+                var localH:Number = Math.abs(br.y - tl.y);
+                if (localW < 100) localW = sw;
+                if (localH < 100) localH = sh;
+
+                var fontSize:int = Math.max(34, Math.min(72, Math.round(localH * 0.055)));
+                var fgFmt:TextFormat = new TextFormat("$Body", fontSize, 0xFFFFFF, true);
+                fgFmt.align = TextFormatAlign.CENTER;
+                var shFmt:TextFormat = new TextFormat("$Body", fontSize, 0x000000, true);
+                shFmt.align = TextFormatAlign.CENTER;
+
+                pauseTF.defaultTextFormat = fgFmt;
+                pauseTF.textColor = 0xFFFFFF;
+                pauseTF.text = txt;
+                pauseTF.setTextFormat(fgFmt);
+
+                var boxW:Number = Math.ceil(pauseTF.textWidth) + 48;
+                var boxH:Number = Math.ceil(pauseTF.textHeight) + 24;
+                if (boxW < 240) boxW = 240;
+                if (boxH < fontSize + 16) boxH = fontSize + 16;
+
+                var baseX:Number = Math.round(-boxW * 0.5);
+                var baseY:Number = Math.round(-boxH * 0.5);
+                pauseTF.width = boxW;
+                pauseTF.height = boxH;
+                pauseTF.x = baseX;
+                pauseTF.y = baseY;
+
+                var offsets:Array = [[-2, 0], [2, 0], [0, -2], [0, 2], [3, 4]];
+                for (var oi:int = 0; oi < pauseShadows.length; oi++) {
+                    var shTF:TextField = TextField(pauseShadows[oi]);
+                    shTF.defaultTextFormat = shFmt;
+                    shTF.textColor = 0x000000;
+                    shTF.text = txt;
+                    shTF.setTextFormat(shFmt);
+                    shTF.width = boxW;
+                    shTF.height = boxH;
+                    shTF.x = baseX + Number(offsets[oi][0]);
+                    shTF.y = baseY + Number(offsets[oi][1]);
+                    shTF.alpha = (oi == 4) ? 0.75 : 0.92;
+                }
+
+                pauseLayer.x = Math.round((tl.x + br.x) * 0.5);
+                pauseLayer.y = Math.round((tl.y + br.y) * 0.5);
+            }
+            pauseLayer.visible = true;
+        }
+
+        private function readIsSpectating():Boolean {
+            try {
+                var v:* = ExternalInterface.call("Global.IsPlayerSpectating");
+                if (v === true || v == 1 || String(v) == "true") {
+                    return true;
+                }
+                if (v === false || v == 0 || String(v) == "false") {
+                    return false;
+                }
+            } catch (e:Error) {
+            }
+            if (minimapPanel != null) {
+                var sp:* = getProp(minimapPanel, "_isSpectating");
+                if (sp === true) {
+                    return true;
+                }
+                var dd:DisplayObject = getProp(minimapPanel, "mcFoWDropDown") as DisplayObject;
+                if (dd != null && dd.visible) {
+                    return true;
+                }
+            }
+            return false;
+        }
+
+        private function readMinimapFowIndex():int {
+            if (minimapPanel == null) {
+                return -1;
+            }
+            try {
+                var dd:Object = getProp(minimapPanel, "mcFoWDropDown");
+                if (dd != null && dd.hasOwnProperty("selectedIndex")) {
+                    return int(dd["selectedIndex"]);
+                }
+            } catch (e:Error) {
+            }
+            return -1;
+        }
+
+        private function parseCampTimersInto(modName:String, out:Array):Boolean {
+            var raw:String = "";
+            try {
+                var res:* = ExternalInterface.call("Global.GetAbilityDescription", modName);
+                if (res != null && res !== undefined) {
+                    raw = stripHtml(String(res));
+                }
+            } catch (ex:Error) {
+                return false;
+            }
+            var idx:int = raw.indexOf("dgj ");
+            if (idx < 0) {
+                return false;
+            }
+            var parts:Array = raw.substring(idx + 4).split(",");
+            for (var k:int = 0; k < 11; k++) {
+                var packed:int = (k < parts.length) ? parseInt(trim(String(parts[k])), 10) : 0;
+                if (isNaN(packed) || packed < 0) packed = 0;
+                var remA:int = packed & 511;
+                var remB:int = (packed >> 9) & 511;
+                var aIdx:int = k * 2;
+                var bIdx:int = aIdx + 1;
+                if (remA > int(out[aIdx])) out[aIdx] = remA;
+                if (remB > int(out[bIdx])) out[bIdx] = remB;
+            }
+            return true;
+        }
+
+        private function clearJungleCampTimers():void {
+            if (campLayer != null && campLayer.parent != null) {
+                try {
+                    campLayer.parent.removeChild(campLayer);
+                } catch (e:Error) {
+                }
+            }
+            campLayer = null;
+            campLabels = null;
+            campTabWasOpen = false;
+            lastCampPoll = -10000;
+            campLastW = -1;
+            campLastH = -1;
+            lastFowDropIdx = -1;
+        }
+
+        private function updateJungleCampTimers(now:int, isSpecMode:Boolean = false):void {
+            lastCampPoll = now;
+            if (minimapPanel == null || minimapPanel.stage == null) {
+                if (campLayer != null) campLayer.visible = false;
+                return;
+            }
+            var mcMap:DisplayObject = minimapPanel.getChildByName("mcMinimap");
+            if (mcMap == null) {
+                if (campLayer != null) campLayer.visible = false;
+                return;
+            }
+
+            if (campLayer == null || campLayer.parent != minimapPanel) {
+                clearJungleCampTimers();
+                campTabWasOpen = true;
+                campLayer = new Sprite();
+                campLayer.mouseEnabled = false;
+                campLayer.mouseChildren = false;
+                try {
+                    var ioex:Object = getDefinitionByName("scaleform.gfx.InteractiveObjectEx");
+                    if (ioex != null) {
+                        ioex["setHitTestDisable"](campLayer, true);
+                    }
+                } catch (ie:Error) {
+                }
+
+                var fmt:TextFormat = new TextFormat("$Body", 9, 0xFFFFFF, true);
+                fmt.align = TextFormatAlign.CENTER;
+                var glow:Array = [new GlowFilter(0x000000, 1.0, 2, 2, 4, 1)];
+                campLabels = [];
+                for (var i:int = 0; i < CAMP_COORDS.length; i++) {
+                    var tf:TextField = new TextField();
+                    tf.embedFonts = true;
+                    tf.selectable = false;
+                    tf.mouseEnabled = false;
+                    tf.width = 36;
+                    tf.height = 14;
+                    tf.alpha = 0.92;
+                    tf.defaultTextFormat = fmt;
+                    tf.filters = glow;
+                    tf.visible = false;
+                    try {
+                        var ioex2:Object = getDefinitionByName("scaleform.gfx.InteractiveObjectEx");
+                        if (ioex2 != null) {
+                            ioex2["setHitTestDisable"](tf, true);
+                        }
+                    } catch (ie2:Error) {
+                    }
+                    campLayer.addChild(tf);
+                    campLabels.push(tf);
+                }
+
+                minimapPanel.addChild(campLayer);
+                campLastW = -1;
+                campLastH = -1;
+            }
+
+            var mw:Number = (mcMap.width > 10) ? mcMap.width : 260;
+            var mh:Number = (mcMap.height > 10) ? mcMap.height : 260;
+            campLayer.x = mcMap.x;
+            campLayer.y = mcMap.y;
+            if (mw != campLastW || mh != campLastH) {
+                campLastW = mw;
+                campLastH = mh;
+                for (var j:int = 0; j < CAMP_COORDS.length; j++) {
+                    var cc:Array = CAMP_COORDS[j];
+                    var px:Number = (0.5 + Number(cc[0]) / LEVEL_W) * mw + Number(cc[2]) * (mw / 260.0);
+                    var py:Number = (0.5 - Number(cc[1]) / LEVEL_H) * mh + Number(cc[3]) * (mh / 260.0);
+                    var lbl:TextField = TextField(campLabels[j]);
+                    lbl.x = Math.round(px - 18);
+                    lbl.y = Math.round(py - 7);
+                }
+            }
+
+            var rems:Array = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
+            parseCampTimersInto("modifier_DG_CampTimer1", rems);
+            if (isSpecMode) {
+                parseCampTimersInto("modifier_DG_CampTimer2", rems);
+            }
+
+            var anyVisible:Boolean = false;
+            for (var ci:int = 0; ci < CAMP_COORDS.length; ci++) {
+                var rem:int = int(rems[ci]);
+                var ctf:TextField = TextField(campLabels[ci]);
+                if (rem > 0) {
+                    var cTxt:String = fmtMinSec(rem);
+                    if (ctf.text != cTxt) ctf.text = cTxt;
+                    ctf.visible = true;
+                    anyVisible = true;
+                } else {
+                    ctf.visible = false;
+                }
+            }
+            campLayer.visible = anyVisible;
+        }
+
+        private static function fmtNum(n:int):String {
+            var s:String = String(n);
+            if (s.length <= 3) return s;
+            var out:String = "";
+            var cnt:int = 0;
+            for (var i:int = s.length - 1; i >= 0; i--) {
+                if (cnt > 0 && cnt % 3 == 0) out = "," + out;
+                out = s.charAt(i) + out;
+                cnt++;
+            }
+            return out;
+        }
+    }
+}
