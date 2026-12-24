@@ -522,4 +522,140 @@ bool PoolCount(const char* typeName, int* live, int* highWater, int* capacity) {
   return false;
 }
 
+// ---- ULTPROBE: a log-only look at the cooldown tables, for the enemy ult timers (hud.enemies) ------------------------
+// The HUD's enemy ult timers need each Shaper's ult cooldown, which sits in the container's two cooldown maps (+0x130
+// and +0x3B8, AbilityDataContainer_GetCooldown 0x009030E0) whose node layout is not mapped. With [host] ult_probe 1 the
+// host logs, for every ability a player starts, the caster's ranks and both maps' nodes as raw bytes and as floats: at
+// the cast, 1 s, 5 s and 20 s later. Comparing the lines (which word counts down, which holds the length, which word is
+// the ability's GUID) gives the layout. It only reads, every read is guarded, and it is off by default.
+namespace {
+
+struct ProbeCast {
+  unsigned player = 0;
+  unsigned guid = 0;
+  unsigned seq = 0;
+  double at = -1.0;
+  int done = 0;  // dumps written (0 at the cast, then 1 s, 5 s, 20 s)
+};
+constexpr int kProbeCasts = 16;
+constexpr double kProbeAfter[4] = {0.0, 1.0, 5.0, 20.0};
+ProbeCast g_casts[kProbeCasts];
+int g_probe = -1;  // -1 not read yet; 0 off; 1 on
+int g_probeLines = 0;
+constexpr int kProbeLineLimit = 4000;  // a match's worth: about 60 casts
+double g_probeNow = 0.0;
+unsigned g_probeSeq = 0;
+void* g_probeSim = nullptr;
+
+bool ProbeOn() {
+  if (g_probe < 0) g_probe = HostOptionInt("ult_probe", 0) != 0 ? 1 : 0;
+  return g_probe == 1 && g_probeLines < kProbeLineLimit;
+}
+
+void ProbeLog(const char* line) {
+  ++g_probeLines;
+  Log("%s", line);
+}
+
+// One node as hex words and floats ("+00 0x1234ABCD 0.000 | ...").
+void NodeText(const char* node, unsigned size, char* out, std::size_t cap) {
+  std::size_t n = 0;
+  out[0] = 0;
+  for (unsigned off = 0; off + 4 <= size && n + 40 < cap; off += 4) {
+    std::uint32_t u;
+    float f;
+    std::memcpy(&u, node + off, 4);
+    std::memcpy(&f, node + off, 4);
+    const bool plain = f == f && f > -100000.f && f < 100000.f && (f == 0.f || f > 0.0001f || f < -0.0001f);
+    n += static_cast<std::size_t>(plain ? std::snprintf(out + n, cap - n, " +%02X %08X %.3f", off, u, f)
+                                        : std::snprintf(out + n, cap - n, " +%02X %08X", off, u));
+  }
+}
+
+// Every node of one fixed map, a line each; returns the nodes seen, -1 on a fault.
+int SehDumpMap(const char* tag, unsigned player, unsigned guid, int dump, char* c, std::uintptr_t mapOff,
+               std::uintptr_t nextOff, unsigned nodeSize) {
+  char line[1400];
+  __try {
+    char* map = c + mapOff;
+    char** buckets = Field<char**>(map, container::kMapBuckets);
+    const unsigned count = Field<unsigned>(map, container::kMapBucketCount);
+    if (!buckets || count == 0 || count > 1024) {
+      std::snprintf(line, sizeof line, "ultprobe: player %u cast %08X dump %d %s: no buckets (%p, %u)", player, guid,
+                    dump, tag, static_cast<void*>(buckets), count);
+      ProbeLog(line);
+      return 0;
+    }
+    int nodes = 0;
+    for (unsigned i = 0; i < count && nodes < 32; ++i) {
+      int guard = 0;
+      for (char* node = buckets[i]; node && guard < 64 && nodes < 32; ++guard) {
+        char words[1200];
+        NodeText(node, nodeSize, words, sizeof words);
+        std::snprintf(line, sizeof line, "ultprobe: player %u cast %08X dump %d %s bucket %u node %d:%s", player, guid,
+                      dump, tag, i, nodes, words);
+        ProbeLog(line);
+        ++nodes;
+        node = Field<char*>(node, nextOff);
+      }
+    }
+    return nodes;
+  } __except (SehNote(GetExceptionInformation(), "ultprobe's map walk")) {
+    return -1;
+  }
+}
+
+// The caster's container and ranks, then both maps.
+void SehDumpCast(const ProbeCast& k, int dump, double now) {
+  char line[256];
+  char* c = nullptr;
+  int ranks[4] = {-1, -1, -1, -1};
+  unsigned creature = 0;
+  __try {
+    void* p = g_probeSim ? GetPlayerByIndex(g_probeSim, k.player) : nullptr;
+    creature = p ? Field<std::uint32_t>(p, player::kCurrentCreature) : 0;
+    void* o = creature ? GetObjectById(creature) : nullptr;
+    c = o ? Field<char*>(o, obj::kAbilityData) : nullptr;
+    for (int s = 0; p && s < 4; ++s) ranks[s] = Field<int>(p, player::kAbilityRanks + static_cast<std::uintptr_t>(s + 3) * 4);
+  } __except (SehNote(GetExceptionInformation(), "ultprobe's caster")) {
+    c = nullptr;
+  }
+  std::snprintf(line, sizeof line,
+                "ultprobe: player %u cast %08X (#%u) dump %d at %.2f s (+%.2f): creature %08X container %p ranks Q%d W%d "
+                "E%d R%d",
+                k.player, k.guid, k.seq, dump, now, now - k.at, creature, static_cast<void*>(c), ranks[0], ranks[1],
+                ranks[2], ranks[3]);
+  ProbeLog(line);
+  if (!c) return;
+  SehDumpMap("map130", k.player, k.guid, dump, c, container::kCooldowns, container::kCooldownNext, 0x30);
+  SehDumpMap("map3B8", k.player, k.guid, dump, c, container::kCooldowns2, container::kCooldown2Next, 0x20);
+}
+
+}  // namespace
+
+void ProbeAbilityStarted(void* sim, unsigned player, unsigned guid) {
+  if (!ProbeOn() || player >= 10) return;
+  g_probeSim = sim;
+  ProbeCast* slot = &g_casts[0];
+  for (ProbeCast& k : g_casts)
+    if (k.at < 0.0 || k.done >= 4) {
+      slot = &k;
+      break;
+    }
+  *slot = ProbeCast{player, guid, ++g_probeSeq, g_probeNow, 0};
+  SehDumpCast(*slot, 0, g_probeNow);
+  slot->done = 1;
+}
+
+void ProbeTick(void* sim, double t) {
+  g_probeNow = t;
+  if (g_probe != 1 || g_probeLines >= kProbeLineLimit) return;
+  g_probeSim = sim;
+  for (ProbeCast& k : g_casts) {
+    if (k.at < 0.0 || k.done >= 4 || t - k.at < kProbeAfter[k.done]) continue;
+    SehDumpCast(k, k.done, t);
+    ++k.done;
+  }
+}
+
 }  // namespace components

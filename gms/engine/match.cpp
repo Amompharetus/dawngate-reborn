@@ -10,6 +10,7 @@
 #include <string>
 #include <vector>
 
+#include "components.h"  // ULTPROBE
 #include "agents.h"
 #include "bindrespawn.h"
 #include "core/matchflow/flow.h"
@@ -1153,6 +1154,7 @@ void Tick(void* sim) {
     }
   }
   if (g_opt.wells) wells::Tick(sim, g_t, g_ended);  // D9: capture, locks, workers, well gold, 8C, the GPM
+  components::ProbeTick(sim, g_t);  // ULTPROBE: [host] ult_probe's follow-up dumps (off by default)
   if (std::floor(g_t) != g_lastSecond) {
     g_lastSecond = std::floor(g_t);
     EverySecond(g_t);

@@ -19,6 +19,7 @@
 #include "core/session/pump.h"  // Q3c: the arrival of the message in hand
 #include "agents.h"
 #include "banter.h"
+#include "components.h"  // ULTPROBE
 #include "bots.h"
 #include "death.h"
 #include "game.h"
@@ -961,7 +962,12 @@ void OnStubMessage(void* message, unsigned mask) {
   std::string note;
   if (wire == gms::kGmsActionCommandResponse && n == static_cast<int>(gms::kActionCommandResponseSize)) {
     const unsigned char kind = buf[6];
-    if (kind == gms::kResponseAbilityStarted) ++g_st.started;
+    if (kind == gms::kResponseAbilityStarted) {
+      ++g_st.started;
+      std::uint32_t guid = 0;  // ULTPROBE: +4 the player, +8 the ability's GUID (gms::ActionCommandResponse)
+      std::memcpy(&guid, buf + 8, sizeof guid);
+      components::ProbeAbilityStarted(g_sim, buf[4], guid);
+    }
     else if (kind == gms::kResponseFailed) ++g_st.failed;
     else if (kind == gms::kResponseAbilityEnded) ++g_st.ended;
     if (kind == gms::kResponseFailed && buf[5] == 0 && g_failedSeq > 0) {
