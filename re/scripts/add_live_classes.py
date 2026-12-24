@@ -1,0 +1,200 @@
+#!/usr/bin/env python3
+"""Adds classes of ours to the movies a client copy really shows, whatever archive they come from.
+
+The setup patches a movie of the player's own archives and writes it into an added archive (zz_CollectionItems.snap,
+zz_ItemShop.snap). When several archives hold the same path, the game shows the one whose archive name sorts last. A copy
+with a later archive of its own (zz_zzChatLevel.snap in release 1.1.8 has the front end's, the shop's and other movies)
+never shows the setup's. This script starts from the movie the copy does show and writes the result into one archive that
+sorts after every other one:
+
+    profile   ProfilePage (the Profile page) into UI/Scaleform/CDN/swf/code/UIRuntime.gfx
+    guides    CollectionGuides (a Shaper's Guides tab) into the same movie, and its textures (client_ui/collection/guides)
+              to UI/Scaleform/Collection/guides/
+    shop      ShopGuides and ShopBrowse (the shop rework) into UI/Scaleform/HUD/ItemShopUI.gfx
+    hud       HudBar, HudTeam, HudMap, HudShaper and HudScore (the HUD rework) into the panels of
+              UI/Scaleform/CDN/swf/art/HUD_001_Source.gfx and HUD_002_Source.gfx, HudScore also into
+              UI/Scaleform/HUD/ScorePanel.gfx, and the HUD's settings file UI/Scaleform/HUD/dghud.json
+    social    no class: the friends, chat room and mail windows of UI/Scaleform/Global/Chat.gfx get a nearly solid
+              background, so that their text stays readable over a full Home page
+
+Nothing of the copy is changed: one file is added, and deleting it takes everything back. A class id, a depth or a class
+that a movie already has stops the script before it writes. Build it again after each change to one of those movies: it
+holds a copy of them. dgweb.json (the web root ProfilePage reads) must be in one of the copy's archives; the setup's
+zz_AfterActionReview.snap has it.
+
+    python -I re/scripts/add_live_classes.py "<copy>/game/Data" --list             # which archive shows each movie
+    python -I re/scripts/add_live_classes.py "<copy>/game/Data" profile            # writes zz_zzzProfile.snap there
+    python -I re/scripts/add_live_classes.py "<copy>/game/Data" profile guides shop hud social --out zz_zzzProfile.snap
+"""
+import argparse
+import os
+import struct
+import sys
+import zlib
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import patch_login_movie as plm  # noqa: E402
+import snap  # noqa: E402
+
+NAME = "zz_zzzProfile.snap"
+SETS = {"profile": (("collection", ("ProfilePage",)),), "guides": (("collection", ("CollectionGuides",)),),
+        "shop": (("itemshop", ("ShopGuides", "ShopBrowse")),),
+        "hud": (("hudbar", ("HudBar", "HudTeam", "HudMap")), ("hudshaper", ("HudShaper", "HudScore")),
+                ("hudscore", ("HudScore",))), "social": ()}
+SETTINGS = {"hudbar": plm.SPECS["hudbar"].extra}  # files of their own that go in with a movie
+# The HUD's frames, flame and stat icons are crops of the old HUD movies' atlases, which a release 1.1.8 copy no longer
+# loads (its HUD is built from CDN/swf/art). A copy of each, from the player's own archives, goes into ours at a path of
+# its own, which img:// finds (HudKit.atlas tries it first). A copy without one leaves it out: HudKit then tries the HUD
+# art atlas, then the old path, and draws its framed fallback if none loads.
+HUD_TEXTURES = (("UI/Scaleform/HUD/MiniMap_I4.dds", "UI/Scaleform/HUD/dg/MiniMap_I4.dds"),
+                ("UI/Scaleform/HUD/ItemShopUI_I12.dds", "UI/Scaleform/HUD/dg/ShopCut.dds"),
+                ("UI/Scaleform/HUD/ShaperPanel_I8.dds", "UI/Scaleform/HUD/dg/ShaperPanel_I8.dds"))
+# only the part our classes use goes in (0.6 of 4.1 MB): x, y, width, height in the atlas
+CUTS = {"UI/Scaleform/HUD/dg/ShopCut.dds": (344, 768, 632, 232)}
+GUIDE_ART = os.path.join(plm.REPO, "client_ui", "collection", "guides")
+GUIDE_ART_PATH = "UI/Scaleform/Collection/guides/"
+# Collection pictures of Shapers the player's own Documents\\Dawngate\\portraits.snap lacks (Rezen), in the game's format:
+# an uncompressed 216 x 320 TGA with RGB rows from the top down
+PORTRAIT_ART = os.path.join(plm.REPO, "client_ui", "collection", "portraits")
+CHAT_MOVIE = "UI/Scaleform/Global/Chat.gfx"
+# the windows' background: a radial gradient of two blacks, ratio and RGBA each, 30% solid in the middle and 95% at the
+# edge. The new one is 95% everywhere, as the bar with the player's name above it is.
+SEE_THROUGH = bytes((0, 0, 0, 0, 77, 255, 0, 0, 0, 243))
+SOLID = bytes((0, 0, 0, 0, 243, 255, 0, 0, 0, 243))
+
+
+class Only:
+    """A spec's movie with some of its classes only (what plm.patch_movie reads of a spec)."""
+
+    def __init__(self, what, parts):
+        self.what = what
+        self._parts = parts
+
+    def parts(self):
+        return self._parts
+
+
+def shown(data_dir, wanted, skip=NAME):
+    """{path: (archive's name, its bytes)} of the archive that sorts last among those with the path. An archive that
+    can't be read is an error: it could be the one that counts."""
+    out = {}
+    names = [n for n in os.listdir(data_dir) if n.lower().endswith(".snap") and n.lower() != skip.lower()]
+    for name in sorted(names, key=str.lower):
+        s = snap.Snap(os.path.join(data_dir, name))
+        for e in s.entries:
+            if e.name in wanted:
+                out[e.name] = (name, s, e)
+    return {p: (n, s.read(e)) for p, (n, s, e) in out.items()}
+
+
+def cut_dds(raw, x, y, w, h):
+    """A rectangle of an uncompressed 32-bit DDS as a DDS of its own."""
+    size, _, height, width = struct.unpack_from("<4I", raw, 4)
+    flags, _, bits = struct.unpack_from("<3I", raw, 80)
+    if raw[:4] != b"DDS " or size != 124 or flags & 4 or bits != 32 or len(raw) < 128 + width * height * 4:
+        raise plm.MovieError("an atlas is not an uncompressed 32-bit DDS")
+    if x + w > width or y + h > height:
+        raise plm.MovieError(f"an atlas is {width}x{height}, too small for the cut")
+    head = bytearray(raw[:128])
+    struct.pack_into("<3I", head, 12, h, w, w * 4)
+    return bytes(head) + b"".join(raw[128 + (r * width + x) * 4:128 + (r * width + x + w) * 4] for r in range(y, y + h))
+
+
+def solid_windows(raw):
+    """The chat movie's bytes with the solid background. Only the one shape (DefineShape3) that has the gradient changes."""
+    if len(raw) < 8 or raw[:3] not in (b"CFX", b"CWS"):
+        raise plm.MovieError("the chat movie is not a compressed Scaleform movie (CFX)")
+    try:
+        body = zlib.decompress(raw[8:])
+    except zlib.error as e:
+        raise plm.MovieError(f"the chat movie: zlib: {e}")
+    first = (5 + 4 * (body[0] >> 3) + 7) // 8 + 4
+    at = [s + body[s:e].index(SEE_THROUGH) for code, _, s, e in plm.tags_of(body, first, len(body))
+          if code == 32 and SEE_THROUGH in body[s:e]]
+    if len(at) != 1:
+        raise plm.MovieError(f"the chat movie has {len(at)} see-through window backgrounds, not one: leave social out")
+    body = body[:at[0]] + SOLID + body[at[0] + len(SOLID):]
+    return raw[:8] + plm.zlib_stored(body)
+
+
+def build(data_dir, sets, skip=NAME):
+    """The archive's bytes, and a line per movie."""
+    classes = {}
+    for k in sets:
+        for spec, names in SETS[k]:
+            classes.setdefault(spec, []).extend(names)
+    textures = {src for src, _ in HUD_TEXTURES} if "hud" in sets else set()
+    movies = shown(data_dir, {plm.SPECS[k].movie_path for k in classes} | {plm.WEB_ROOT_PATH, CHAT_MOVIE} | textures, skip)
+    if "profile" in sets and plm.WEB_ROOT_PATH not in movies:
+        raise plm.MovieError(f"no archive has {plm.WEB_ROOT_PATH}: ProfilePage would not know the server")
+    files, notes = [], []
+    for k, names in classes.items():
+        spec = plm.SPECS[k]
+        if spec.movie_path not in movies:
+            raise plm.MovieError(f"no archive has {spec.movie_path}")
+        archive, raw = movies[spec.movie_path]
+        parts = [p for p in spec.parts() if p.class_name in names]
+        tags = b"".join(plm.read_tags(p.tags) for p in parts)
+        files.append((spec.movie_path, plm.patch_movie(raw, tags, Only(spec.what, parts))))
+        files.extend(SETTINGS.get(k, ()))
+        notes.append(f"{spec.movie_path}: from {archive}, " + ", ".join(f"{p.class_name} {p.char_id}" for p in parts))
+    for src, dst in HUD_TEXTURES if "hud" in sets else ():
+        if src in movies:
+            archive, raw = movies[src]
+            files.append((dst, cut_dds(raw, *CUTS[dst]) if dst in CUTS else raw))
+            notes.append(f"{dst}: {'a part' if dst in CUTS else 'a copy'} of {src} from {archive}")
+        else:
+            notes.append(f"{dst}: left out, no archive has {src}")
+    if "guides" in sets:
+        for name in sorted(n for n in os.listdir(GUIDE_ART) if n.endswith(".dds")):
+            with open(os.path.join(GUIDE_ART, name), "rb") as f:
+                files.append((GUIDE_ART_PATH + name, f.read()))
+        for name in sorted(n for n in os.listdir(PORTRAIT_ART) if n.endswith(".tga")):
+            with open(os.path.join(PORTRAIT_ART, name), "rb") as f:
+                files.append(("portraits/" + name, f.read()))
+    if "social" in sets:
+        if CHAT_MOVIE not in movies:
+            raise plm.MovieError(f"no archive has {CHAT_MOVIE}")
+        archive, raw = movies[CHAT_MOVIE]
+        files.append((CHAT_MOVIE, solid_windows(raw)))
+        notes.append(f"{CHAT_MOVIE}: from {archive}, solid window background")
+    return plm.pack_bytes(files), notes
+
+
+def main(argv):
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("data", help="the client copy's game/Data folder")
+    ap.add_argument("sets", nargs="*", help="what to add: " + ", ".join(SETS))
+    ap.add_argument("--list", action="store_true", help="only say which archive shows each movie, and its classes of ours")
+    ap.add_argument("--out", default=NAME, help=f"the file to write (default {NAME}, in the data folder)")
+    a = ap.parse_args(argv)
+    if any(s not in SETS for s in a.sets) or not (a.list or a.sets):
+        ap.error("name one or more of " + ", ".join(SETS) + ", or --list")
+    out = a.out if os.path.dirname(a.out) else os.path.join(a.data, a.out)
+    try:
+        if a.list:
+            for path, (archive, raw) in sorted(shown(a.data, {plm.SPECS[k].movie_path for v in SETS.values() for k, _ in v} |
+                                                     {plm.WEB_ROOT_PATH, CHAT_MOVIE}, os.path.basename(out)).items()):
+                line = f"{path}: {archive}"
+                if path.endswith(".gfx"):
+                    ids, _, _, _ = plm.scan(zlib.decompress(raw[8:]))
+                    line += ", ids from 2000 on: " + (", ".join(map(str, sorted(i for i in ids if 2000 <= i < 2100))) or "none")
+                print(line)
+            return 0
+        data, notes = build(a.data, a.sets, os.path.basename(out))
+        later = [n for n in os.listdir(a.data) if n.lower().endswith(".snap") and n.lower() > os.path.basename(out).lower()]
+        if later:
+            print("note: these archives still sort after it:", ", ".join(sorted(later)))
+        with open(out + ".tmp", "wb") as f:
+            f.write(data)
+        os.replace(out + ".tmp", out)
+    except (plm.MovieError, ValueError, OSError) as e:
+        print(f"nothing written: {e}", file=sys.stderr)
+        return 1
+    print("\n".join(notes))
+    print(f"wrote {out} ({len(data)} bytes)")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))
