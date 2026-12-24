@@ -443,8 +443,10 @@ func (a *App) feeds() {
 			continue
 		}
 		ctx, cancel := context.WithTimeout(context.Background(), 25*time.Second)
+		// Fetch live games first so the side panel opens directly on the Games tab without flashing Friends.
+		a.refreshLive(ctx)
 		if n%10 == 0 {
-			// Check HTTPS account availability first so Create Account / Sign In works immediately on launch.
+			// Check HTTPS account availability so Create Account / Sign In works immediately on launch.
 			sec := a.net.secure(ctx)
 			a.set(func(s *State) { s.Secure = sec })
 			if sec && n == 0 {
@@ -455,7 +457,6 @@ func (a *App) feeds() {
 			a.refreshServer(ctx)
 		}
 		a.refreshFriends(ctx)
-		a.refreshLive(ctx)
 		if n%10 == 0 {
 			a.refreshPatches(ctx)
 			a.refreshCommunity(ctx)

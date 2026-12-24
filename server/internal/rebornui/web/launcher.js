@@ -63,7 +63,7 @@ function draw() {
   place();
   $("me-i").hidden = !s.account; face($("me-i"), s.account, s); $("me-n").textContent = s.account || "New here?";
   $("me-s").textContent = s.phase === "ingame" ? "In game" : s.account ? "Account" : s.secure ? "Create an account or sign in" : "Create an account";
-  const t = have[tab] ? tab : have.friends && friends && on.length ? "friends" : have.live ? "live" : have.friends ? "friends" : "news";
+  const t = have[tab] ? tab : have.live ? "live" : have.friends ? "friends" : "news";
   for (const k in have) $("t-" + k).setAttribute("aria-selected", k === t);
   $("sum").textContent = t === "friends" ? (friends ? `${on.length} of ${friends.length} online` : "") : t === "live" ? `${plural((live.open_lobbies || []).length, "open lobby", "open lobbies")}, ${plural(live.matches_running, "match", "matches")} running` : "From our Discord";
   const sig = JSON.stringify([t, { friends, live, news }[t]]);

@@ -31,6 +31,7 @@ package {
     import flash.text.TextFormatAlign;
     import flash.ui.Keyboard;
     import flash.utils.getDefinitionByName;
+    import flash.utils.getQualifiedClassName;
     import flash.utils.getTimer;
 
     public class HudInfoPing extends MovieClip {
@@ -779,11 +780,16 @@ package {
             if (isSpectating) {
                 return;
             }
-            if (hudRoot == null || hudRoot.stage == null || abilityPanel == null || abilityPanel.stage == null) {
-                return;
-            }
             // Left mouse button only (Scaleform MouseEventEx.buttonIdx == 0)
             if (e.hasOwnProperty("buttonIdx") && e["buttonIdx"] != 0) {
+                return;
+            }
+            if (hudRoot == null || hudRoot.stage == null || abilityPanel == null || abilityPanel.stage == null) {
+                // Front-end menus: clicking the top-left DAWNGATE logo while reviewing match details (history.html)
+                // inside HomePageView must navigate the Home WebView back to home.html.
+                if (isMainMenuLogoClick(e.target as DisplayObject)) {
+                    resetHomePageToLanding();
+                }
                 return;
             }
             // Do not intercept while typing in chat
@@ -867,6 +873,103 @@ package {
 
             if (handled) {
                 consumeEvent(e);
+            }
+        }
+
+        private function isMainMenuLogoClick(target:DisplayObject):Boolean {
+            var cur:DisplayObject = target;
+            for (var depth:int = 0; cur != null && depth < 10; depth++) {
+                try {
+                    if (cur.name == "mcButtonLogo") {
+                        return true;
+                    }
+                    var qn:String = getQualifiedClassName(cur);
+                    if (qn != null && qn.indexOf("MainMenuLogoButton") >= 0) {
+                        return true;
+                    }
+                } catch (e:Error) {
+                }
+                cur = cur.parent;
+            }
+            return false;
+        }
+
+        private function resetHomePageToLanding():void {
+            var js:String = "if(typeof goHome==='function'){goHome();}else if(location.href.indexOf('home.html')<0&&location.href.indexOf('profile.html')<0){location.href='home.html';}";
+            var ran:Boolean = false;
+            try {
+                var gcCls:Object = getDefinitionByName("com.gravity.framework.component.GComponent");
+                if (gcCls != null) {
+                    var found:Array = [];
+                    var seeds:Array = ["homePage", "homepage", "HomePage", "playerProfile"];
+                    for (var si:int = 0; si < seeds.length; si++) {
+                        var seed:Object = gcCls["find"](seeds[si]);
+                        if (seed == null) continue;
+                        var root:Object = seed;
+                        for (var up:int = 0; up < 32 && root.parent != null; up++) {
+                            root = root.parent;
+                        }
+                        collectHomePageViews(root, found, 0);
+                        if (found.length > 0) break;
+                    }
+                    for (var hi:int = 0; hi < found.length; hi++) {
+                        var hv:Object = found[hi];
+                        var body:Object = getProp(hv, "bodyView");
+                        var wv:Object = body != null ? (getProp(body, "webView") || getProp(body, "_web")) : null;
+                        if (wv != null && wv.hasOwnProperty("executeJavascript")) {
+                            wv["executeJavascript"](js);
+                            ran = true;
+                        }
+                    }
+                }
+            } catch (e:Error) {
+            }
+            if (!ran && stageRef != null) {
+                // Fallback: locate any visible maxis.WebView on stage (history.html has goHome() and not profile.html)
+                try {
+                    var q:Array = [stageRef];
+                    var dq:Array = [0];
+                    var qi:int = 0;
+                    var visited:int = 0;
+                    while (qi < q.length && visited < 2500) {
+                        var cur:DisplayObjectContainer = q[qi] as DisplayObjectContainer;
+                        var d:int = dq[qi];
+                        qi++;
+                        if (cur == null) continue;
+                        var qn:String = getQualifiedClassName(cur);
+                        if (qn != null && qn.indexOf("WebView") >= 0 && cur.hasOwnProperty("executeJavascript")) {
+                            cur["executeJavascript"](js);
+                        }
+                        if (d < 10) {
+                            var n:int = cur.numChildren;
+                            for (var i:int = 0; i < n; i++) {
+                                var ch:DisplayObject = cur.getChildAt(i);
+                                if (ch is DisplayObjectContainer) {
+                                    visited++;
+                                    q.push(ch);
+                                    dq.push(d + 1);
+                                }
+                            }
+                        }
+                    }
+                } catch (e2:Error) {
+                }
+            }
+        }
+
+        private function collectHomePageViews(comp:Object, out:Array, depth:int):void {
+            if (comp == null || depth > 20) return;
+            try {
+                var v:Object = getProp(comp, "view");
+                if (v != null && getQualifiedClassName(v).indexOf("HomePageView") >= 0 && out.indexOf(v) < 0) {
+                    out.push(v);
+                }
+                var ch:Object = getProp(comp, "children");
+                var n:int = ch != null ? int(ch.length) : 0;
+                for (var i:int = 0; i < n; i++) {
+                    collectHomePageViews(ch[i], out, depth + 1);
+                }
+            } catch (e:Error) {
             }
         }
 
