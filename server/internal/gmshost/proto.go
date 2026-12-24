@@ -338,6 +338,10 @@ type GMSUpdate struct {
 	// host sends none); the in-match shop's guides read it (blaze Server.MatchShaper).
 	Shapers []ShaperLocked `json:"shapers,omitempty"`
 
+	// Wells (HUDWELLS): every Spirit Well's lock, in the map's well order, once the host's wells run. Omitted when
+	// empty (an older host sends none); dgserver forwards it to the HUD as hud.wells (blaze hostedGame.noteWells).
+	Wells []WellLock `json:"wells,omitempty"`
+
 	// Started: the host has taken startGame (a host with FeatureStartAck; omitted when false).
 	Started bool `json:"started,omitempty"`
 }
@@ -346,6 +350,13 @@ type GMSUpdate struct {
 type ShaperLocked struct {
 	User int64 `json:"user"`
 	Noun int64 `json:"noun"`
+}
+
+// WellLock is one Spirit Well's lock in a reportGMSUpdate (HUDWELLS): its owner (1 blue, 2 red) and the whole seconds
+// until it opens (0 = open).
+type WellLock struct {
+	Team      int64 `json:"team"`
+	UnlockSec int64 `json:"unlockSec"`
 }
 
 // PlayerFinish is one player's result. Stats keys: docs/HOST_CONTROL.md (won, team, kills, deaths,

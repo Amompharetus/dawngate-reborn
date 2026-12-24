@@ -19,6 +19,7 @@
 #include "death.h"
 #include "director.h"
 #include "game.h"
+#include "host/control.h"  // HUDWELLS
 #include "host/host.h"
 #include "log.h"
 #include "matchrec.h"
@@ -999,6 +1000,20 @@ void OnLevelStarted(void* sim) {
       g_core.Count(), g_core.State(0), tu.lockFirst);
 }
 
+// HUDWELLS: every well's lock to dgserver (reportGMSUpdate's wells), which forwards it to the HUD as hud.wells (the
+// HUD's "WELL 0:42" timer by the clock). Once a second; a lock that starts goes out at once (HostControl::SetWells).
+static void SendLocks() {
+  std::vector<dggms::control::WellLock> locks;
+  locks.reserve(static_cast<size_t>(g_core.Count()));
+  for (int i = 0; i < g_core.Count(); ++i) {
+    dggms::control::WellLock w;
+    w.team = g_core.Owner(i);
+    w.unlockSec = static_cast<std::int64_t>(std::ceil(g_core.LockLeft(i)));
+    locks.push_back(w);
+  }
+  hostctl::WellLocks(locks);
+}
+
 void Tick(void* sim, double t, bool ended) {
   if (!Enabled() || !g_ready || ended) return;
   g_sim = sim;
@@ -1049,6 +1064,7 @@ void Tick(void* sim, double t, bool ended) {
     g_lastSecond = std::floor(t);
     PayVim(players, since);
     CheckWorkers();
+    SendLocks();  // HUDWELLS
   }
   if (g_opt.traceSeconds > 0 && (g_lastTrace < 0.0 || t - g_lastTrace >= g_opt.traceSeconds)) {
     g_lastTrace = t;

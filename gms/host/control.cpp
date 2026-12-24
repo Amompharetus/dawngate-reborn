@@ -238,6 +238,12 @@ void ShaperLocked(std::int64_t user, std::uint32_t noun) {
   g_ctl->SetShaper(user, static_cast<std::int64_t>(noun));
 }
 
+void WellLocks(const std::vector<dggms::control::WellLock>& wells) {
+  if (!g_ctl) return;
+  Locked lock;
+  g_ctl->SetWells(wells, NowMs());
+}
+
 void Phase(const char* phase) {
   if (!g_ctl) return;
   Locked lock;

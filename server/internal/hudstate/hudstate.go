@@ -62,7 +62,7 @@ type Wells struct {
 const (
 	maxSlotsAllies  = 4
 	maxSlotsEnemies = 5
-	maxWells        = 4
+	maxWells        = 8    // HUDWELLS: the map's well count (the 8C mask holds 8)
 	maxSeconds      = 600  // no ult in the game is longer
 	maxUnlock       = 1200 // the first 900 s, or 240 s after a capture
 )

@@ -132,6 +132,7 @@ func (h *hostedGames) get(id int64) *hostedGame {
 
 // hostedGame is one game and its match host, seen from the Blaze side.
 type hostedGame struct {
+	wells   []gmshost.WellLock // HUDWELLS: the last Spirit Well locks sent (noteWells)
 	s       *Server
 	game    Game
 	mode    string
@@ -578,6 +579,7 @@ func (hg *hostedGame) events() gmshost.Events {
 			hg.hostPhase = u.Phase
 			hg.mu.Unlock()
 			hg.noteShapers(u.Shapers) // SHOPGUIDES
+			hg.noteWells(u.Wells)     // HUDWELLS
 			switch u.Phase {
 			case gmshost.PhaseInGame:
 				hg.setState(GameStateInGame)
@@ -884,6 +886,36 @@ func (hg *hostedGame) noteShapers(list []gmshost.ShaperLocked) {
 				hp.shaper = class
 			}
 		}
+	}
+}
+
+// noteWells forwards a reportGMSUpdate's Spirit Well locks to the match's humans (HUDWELLS: the HUD's well timer,
+// hud.wells), only when they changed by more than the heartbeat's own drift (the HUD counts down by itself).
+func (hg *hostedGame) noteWells(list []gmshost.WellLock) {
+	send := hg.s.HudWells
+	if len(list) == 0 || send == nil {
+		return
+	}
+	hg.mu.Lock()
+	changed := len(list) != len(hg.wells)
+	for i := 0; i < len(list) && !changed; i++ {
+		d := list[i].UnlockSec - hg.wells[i].UnlockSec
+		changed = list[i].Team != hg.wells[i].Team || d > 1 || d < -7
+	}
+	var users []int64
+	if changed {
+		hg.wells = append(hg.wells[:0], list...)
+		for _, hp := range hg.players {
+			if !hp.removed && hp.p.ID != 0 {
+				users = append(users, hp.p.ID)
+			}
+		}
+	} else {
+		hg.wells = append(hg.wells[:0], list...) // the drift: keep the newest, send nothing
+	}
+	hg.mu.Unlock()
+	if changed && len(users) > 0 {
+		send(users, list)
 	}
 }
 

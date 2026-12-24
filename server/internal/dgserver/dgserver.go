@@ -734,6 +734,7 @@ func start(cfg config) (*instance, error) {
 	in.hud = hudstate.New()                // HUD rework phase 2: hud.allies relay now; hud.enemies/hud.wells need dgsim
 	in.hud.Attach(ui)
 	in.hud.UsePrefs(hudPrefs{st})       // the HUD's Settings rows (team portraits top or sides), in the account's settings
+	bz.HudWells = hudWells(in.hud, log) // HUDWELLS: the match host's well locks -> hud.wells
 	bz.Hosts = in.hosts                 // nil without --gms-dir: B8's announced GMS port
 	wireRegions(cfg, in.hosts, bz, log) // REGION5: regions.go
 	if cfg.dataDir != "" {
@@ -2078,6 +2079,24 @@ func waitForStop(seconds int, stop <-chan struct{}) {
 	case <-interrupt:
 	case <-timeout:
 	case <-stop:
+	}
+}
+
+// hudWells turns a hosted game's Spirit Well locks (reportGMSUpdate's wells) into hud.wells for its players: team 1
+// is the crest's blue side, 2 red.
+func hudWells(h *hudstate.Hub, log *logging.Log) func([]int64, []gmshost.WellLock) {
+	return func(users []int64, list []gmshost.WellLock) {
+		var body hudstate.Wells
+		for _, w := range list {
+			team := "blue"
+			if w.Team == 2 {
+				team = "red"
+			}
+			body.Wells = append(body.Wells, hudstate.Well{Team: team, Unlock: float64(w.UnlockSec)})
+		}
+		if err := h.Publish(users, body); err != nil {
+			log.Logf("hud", "hud.wells not sent: %v", err)
+		}
 	}
 }
 
