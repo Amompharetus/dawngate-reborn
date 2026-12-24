@@ -1,6 +1,6 @@
 """Builds the compiled bytes of our UI classes from their ActionScript source, or checks the committed ones.
 
-Twelve classes run inside the game's own UI movies, each placed there by four added SWF tags (the game's bytecode stays
+Seventeen classes run inside the game's own UI movies, each placed there by four added SWF tags (the game's bytecode stays
 as it is; re/scripts/patch_login_movie.py and its Go port, server/internal/setup/moviepatch, insert them):
     picker        client_ui/serverpicker/ServerPicker.as, the server picker on the login screen (Start-Client's
                   picker mode), in UI/Scaleform/LoginScreen/LoginScreen_BG.gfx
@@ -28,8 +28,22 @@ as it is; re/scripts/patch_login_movie.py and its Go port, server/internal/setup
     profile       client_ui/profile/ProfileModes.as, the Profile screen's game-type tabs (the server answers its stats
                   in the chosen type; the tabs are client_ui/common/opendawngate/GameTabs.as, shared with the
                   Leaderboard's), in the same movie as collection, after leaderboard's tags (character and depth 2003)
+    profilepage   client_ui/profile/ProfilePage.as, the server's Profile page (common/profile.html) in the Profile
+                  screen, in the same movie as collection, after the guide editor's tags (character and depth 2055)
     options       client_ui/options/DragGrabOption.as, the Options menu's "Grab-style drag scroll (middle mouse)" check
                   box (one of the gameplay tab's own, OptionDragGrab), in UI/Scaleform/Options/Options_GameSettings.gfx
+    hudbar        client_ui/hud/HudBar.as, the HUD rework's bottom bar, middle (abilities, spells, bars), in
+                  the AbilityPanel symbol of UI/Scaleform/CDN/swf/art/HUD_002_Source.gfx (art.snap; the game
+                  builds its HUD from there, not from UI/Scaleform/HUD)
+    hudshaper     client_ui/hud/HudShaper.as, the bottom bar's portrait column, items and vim box, in
+                  the ShaperPanel symbol of UI/Scaleform/CDN/swf/art/HUD_001_Source.gfx
+    hudscore      client_ui/hud/HudScore.as, the crest's clock, workers and objective plate, in
+                  the TeamScorePanel symbol of HUD_001_Source.gfx and UI/Scaleform/HUD/ScorePanel.gfx
+    hudteam       client_ui/hud/HudTeam.as, the team portraits' A/B layout, in the TeamPanel and EnemyTeamPanel
+                  symbols of HUD_002_Source.gfx
+    hudmap        client_ui/hud/HudMap.as, the minimap's full frame and button band, in the Minimap symbol of
+                  HUD_002_Source.gfx
+    (the hud classes share client_ui/common/opendawngate/HudKit.as; HUD-REWORK-SPEC.md in the kit)
 Their compiled form is committed (as hex text, 32 bytes a line), so the release and the setup need no compiler:
     client_ui/<folder>/<Class>.abc.hex                 the class as an ABC (ActionScript bytecode) file
     server/internal/setup/moviepatch/<name>_tags.hex   the four SWF tags the setup adds to the movie:
@@ -47,10 +61,10 @@ of a folder above it), else the environment variables FLEX_SDK, PLAYERGLOBAL and
 the same source, so `check` can compare byte for byte.
 
 Usage:
-    python -I re/scripts/build_picker.py build [picker|matchoptions|chatrooms|aftaction|matchtype|pvplobby|itemshop|collection|lobby|leaderboard|profile|options]   # compile and write both files (default: all)
-    python -I re/scripts/build_picker.py check [picker|matchoptions|chatrooms|aftaction|matchtype|pvplobby|itemshop|collection|lobby|leaderboard|profile|options]   # compile into a temporary folder; exit 1 if a
+    python -I re/scripts/build_picker.py build [picker|matchoptions|chatrooms|aftaction|matchtype|pvplobby|itemshop|shopguides|shopbrowse|collection|lobby|leaderboard|profile|collguides|profilepage|options|hudbar|hudshaper|hudscore|hudteam|hudmap]   # compile and write both files (default: all)
+    python -I re/scripts/build_picker.py check [picker|matchoptions|chatrooms|aftaction|matchtype|pvplobby|itemshop|collection|lobby|leaderboard|profile|profilepage|options|hudbar|hudshaper|hudscore|hudteam|hudmap]   # compile into a temporary folder; exit 1 if a
                                                                          file differs
-    python -I re/scripts/build_picker.py tags <file.abc> <out.hex> [--spec picker|matchoptions|chatrooms|aftaction|matchtype|pvplobby|itemshop|collection|lobby|leaderboard|profile|options]   # only the tags
+    python -I re/scripts/build_picker.py tags <file.abc> <out.hex> [--spec picker|matchoptions|chatrooms|aftaction|matchtype|pvplobby|itemshop|collection|lobby|leaderboard|profile|profilepage|options|hudbar|hudshaper|hudscore|hudteam|hudmap]   # only the tags
     python -I re/scripts/build_picker.py compile <Source.as> <out_tags.hex>   # a throwaway class (a spike): its tags,
                                                      character 2000 at depth 2000, class = the file's name
 """
@@ -93,11 +107,20 @@ SPECS = {
     "matchtype": Spec("matchtype", "RegionPicker", "matchtype_tags.hex"),
     "pvplobby": Spec("pvplobby", "PartyRegion", "pvplobby_tags.hex"),
     "itemshop": Spec("itemshop", "ShopRefund", "itemshop_tags.hex", symbols=((250, "ShopVim"),)),
+    "shopguides": Spec("itemshop", "ShopGuides", "shopguides_tags.hex", char_id=2051, depth=2051),
+    "shopbrowse": Spec("itemshop", "ShopBrowse", "shopbrowse_tags.hex", char_id=2052, depth=2052),
     "collection": Spec("collection", "CollectionItems", "collection_tags.hex"),
     "lobby": Spec("lobby", "LobbyReady", "lobby_tags.hex", char_id=2001, depth=2001),
     "leaderboard": Spec("leaderboard", "LeaderboardRating", "leaderboard_tags.hex", char_id=2002, depth=2002),
     "profile": Spec("profile", "ProfileModes", "profile_tags.hex", char_id=2003, depth=2003),
+    "collguides": Spec("collection", "CollectionGuides", "collguides_tags.hex", char_id=2054, depth=2054),
+    "profilepage": Spec("profile", "ProfilePage", "profilepage_tags.hex", char_id=2055, depth=2055),
     "options": Spec("options", "DragGrabOption", "options_tags.hex"),
+    "hudbar": Spec("hud", "HudBar", "hudbar_tags.hex"),
+    "hudshaper": Spec("hud", "HudShaper", "hudshaper_tags.hex"),
+    "hudscore": Spec("hud", "HudScore", "hudscore_tags.hex", char_id=2001, depth=2001),
+    "hudteam": Spec("hud", "HudTeam", "hudteam_tags.hex", char_id=2001, depth=2001),
+    "hudmap": Spec("hud", "HudMap", "hudmap_tags.hex", char_id=2002, depth=2002),
 }
 # The picker's names, as before the specs (the tests and older tools read them).
 SOURCE_DIR = SPECS["picker"].source_dir

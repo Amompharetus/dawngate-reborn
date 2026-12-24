@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Makes the two client files that hold copies of the client's own movies, from the movies a client really shows.
 
-    python -I build_client_files.py "<client>/game/Data" "<folder to write into>" [--without hud,shop,guides,profile,social]
+    python -I re/scripts/build_client_files.py "<client>/game/Data" "<folder to write into>" [--without hud,shop,guides,profile,social]
 
 zz_zzzProfile.snap       Profile, Guides, Shop, HUD and the friends/chat/mail windows
 zz_zzzLoginShapers.snap  the login screen
@@ -16,6 +16,7 @@ import subprocess
 import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
+REPO = os.path.dirname(os.path.dirname(HERE))
 LIVE = "zz_zzChatLevel.snap"
 SETS = ["profile", "guides", "shop", "hud", "social"]
 
@@ -32,9 +33,9 @@ def main(argv):
     live = os.path.join(data, LIVE)
     if not os.path.isfile(live):
         sys.exit(f"STOPPED: no {LIVE} in {data}")
-    for step in ([os.path.join(HERE, "re", "scripts", "add_live_classes.py"), data] + [s for s in SETS if s not in without] +
+    for step in ([os.path.join(HERE, "add_live_classes.py"), data] + [s for s in SETS if s not in without] +
                  ["--out", os.path.join(os.path.abspath(out), "zz_zzzProfile.snap")],
-                 [os.path.join(HERE, "login", "add_login_shapers.py"), data, "--out", out, "--movie-only"]):
+                 [os.path.join(REPO, "client_ui", "login", "add_login_shapers.py"), data, "--out", out, "--movie-only"]):
         if subprocess.run([sys.executable, "-I"] + step).returncode:
             sys.exit("STOPPED: the client files were not made")
     with open(live, "rb") as f:

@@ -35,7 +35,7 @@ import snap  # noqa: E402
 
 REPO = os.path.dirname(os.path.dirname(HERE))
 # a made-up HUD.snap (the synth movie) with the tags b"OURTAGS" through the itemshop spec, as itemshop_test.go pins it
-ITEMSHOP_SYNTH_SHA = "5094c226d16433e5616eaede8b29ea86fb503aa34bb508d9b2a017b9ccb80009"
+ITEMSHOP_SYNTH_SHA = "a9475d8917b570aa732154254265e200ebc9f2691b82987432ed4d0e52de22f4"  # shop rework: + channel file
 # the item list of the made-up content (server/testdata/collection/content.json), and a made-up code.snap (the synth
 # movie) with the tags b"OURTAGS" and that list through the collection spec, as collection_test.go pins them
 COLLECTION_LIST_SHA = "60ed944ce678df5c0caea1bf3ff28d8f8f6ebce6f392082d3158fd1c78a5f9ea"
@@ -273,7 +273,7 @@ def main(argv):
     # the System window a match leaves (SYSCHAT): the game's own window "1" of type 7, closed by its own call
     check('SYSTEM_WINDOW_ID:String = "1";' in src_as and "CHAT_TYPE_SYSTEM:int = 7;" in src_as and
           'root["DestroyChatWindow"](SYSTEM_WINDOW_ID)' in src_as and "CHAT_CONTEXT_GAME_CHAT:int = 5;" in src_as and
-          'if (!b["visible"]) {' in src_as,
+          'if (b == null || !b["visible"] || b["stage"] == null) {' in src_as,
           "the class closes the System window a match made (id 1, type 7, DestroyChatWindow; hidden bar or match context)")
 
     game = game_dir()
@@ -517,9 +517,11 @@ def main(argv):
           "the channel file for a copy's server (moviepatch.ChannelFile)")
     check([(p.class_name, p.char_id, p.depth) for p in parts] == [("CollectionItems", 2000, 2000), ("LobbyReady", 2001, 2001),
                                                                   ("LeaderboardRating", 2002, 2002),
-                                                                  ("ProfileModes", 2003, 2003)],
+                                                                  ("ProfileModes", 2003, 2003),
+                                                                  ("CollectionGuides", 2054, 2054),
+                                                                  ("ProfilePage", 2055, 2055)],
           "the collection spec's classes: CollectionItems 2000/2000, LobbyReady 2001/2001, LeaderboardRating 2002/2002, "
-          "ProfileModes 2003/2003")
+          "ProfileModes 2003/2003, CollectionGuides 2054/2054, ProfilePage 2055/2055")
     ltags = plm.read_tags(parts[1].tags)
     lt = plm.tags_of(ltags, 0, len(ltags))
     check([c for c, *_ in lt] == [39, 82, 76, 70] and lt[-1][3] == len(ltags) and
@@ -560,8 +562,107 @@ def main(argv):
           ptags[pt[3][2]:pt[3][3]] == bytes([0x06, 0]) + struct.pack("<HH", 2003, 2003) + b"\0" and
           all(s in ptags for s in (b"profile.select", b"profile.state", b"playerProfile", b"Tab000", b"All Modes")),
           "profile_tags.hex: DefineSprite, DoABC, SymbolClass 2003 -> ProfileModes, PlaceObject3 at 2003")
-    check(plm.spec_tags(cs) == ctags + ltags + rtags + ptags,
-          "the collection spec's tags: the Collection's, the lobby's, the Leaderboard's, then the Profile's")
+    # the shop rework's guide editor: the fifth class (character and depth 2054)
+    gtags = plm.read_tags(parts[4].tags)
+    # the Profile page: the sixth class (character and depth 2055)
+    wtags = plm.read_tags(parts[5].tags)
+    wt = plm.tags_of(wtags, 0, len(wtags))
+    check([c for c, *_ in wt] == [39, 82, 76, 70] and wt[-1][3] == len(wtags) and
+          plm._pairs(wtags, wt[2][2], wt[2][3]) == [(2055, "ProfilePage")] and
+          wtags[wt[3][2]:wt[3][3]] == bytes([0x06, 0]) + struct.pack("<HH", 2055, 2055) + b"\0" and
+          all(s in wtags for s in (b"/profile.html?embed=1", b"maxis.WebView", b"playerProfile", b"dgAsk", b"Tab000",
+                                   b"Battlegrounds/dgweb.json")) and b"dgchannel.json" not in wtags,
+          "profilepage_tags.hex: DefineSprite, DoABC, SymbolClass 2055 -> ProfilePage, PlaceObject3 at 2055, no UI channel")
+    # no two classes of ours share an id in one movie, and none takes an id the released client uses in the same movie
+    # (v1.1.8: UIRuntime 2000-2006, ItemShopUI 2000-2001; ours of the public code keep theirs)
+    for spec, taken in (("collection", {2004, 2005, 2006}), ("itemshop", {2001})):
+        used = [p.char_id for p in plm.SPECS[spec].parts()]
+        check(len(set(used)) == len(used) and not taken & set(used), f"{spec}: class ids {used} are free of clashes")
+    check(plm.spec_tags(cs) == ctags + ltags + rtags + ptags + gtags + wtags,
+          "the collection spec's tags: the Collection's, the lobby's, the Leaderboard's, the Profile's, the guide editor's, "
+          "then the Profile page's")
+    # the shop rework in the shop's movie: ShopGuides (2051) and ShopBrowse (2052) after ShopRefund
+    sparts = plm.SPECS["itemshop"].parts()
+    check([(p.class_name, p.char_id, p.depth) for p in sparts][-2:] == [("ShopGuides", 2051, 2051), ("ShopBrowse", 2052, 2052)],
+          "the itemshop spec's added classes: ShopGuides 2051/2051, ShopBrowse 2052/2052")
+    btags = plm.read_tags(sparts[-1].tags)
+    bt = plm.tags_of(btags, 0, len(btags))
+    check([c for c, *_ in bt] == [39, 82, 76, 70] and plm._pairs(btags, bt[2][2], bt[2][3]) == [(2052, "ShopBrowse")] and
+          btags[bt[3][2]:bt[3][3]] == bytes([0x06, 0]) + struct.pack("<HH", 2052, 2052) + b"\0" and
+          all(x in btags for x in (b"__dgShopSearch", b"__dgShopBus", b"OnItemClicked", b"mcAvailGold", b"basic_power")),
+          "shopbrowse_tags.hex: DefineSprite, DoABC, SymbolClass 2052 -> ShopBrowse, PlaceObject3 at 2052")
+    gtags2 = plm.read_tags(sparts[-2].tags)
+    check(all(x in gtags2 for x in (b"__dgShopBus", b"guides.match", b"GetShaperNameForPlayerId", b"OnBuySellClicked")),
+          "shopguides_tags.hex: the frame and Guides tab, the bus, guides.match, the chat's Shaper as the fallback")
+    # the client keeps a line style after lineStyle(): the shop's classes draw lines as fills
+    check(b"lineStyle" not in btags and b"lineStyle" not in gtags2, "the shop's classes never call lineStyle")
+    # the HUD rework: each class goes into its panel's symbol, never on the art movie's root timeline
+    for spec in ("hudbar", "hudshaper"):
+        hs = plm.SPECS[spec]
+        panels = [n for p in hs.parts() for n in p.into]
+        sprites = b"".join(plm._tag(39, struct.pack("<HH", 10 + i, 1) + plm._tag(1, b"") + plm._tag(0, b""))
+                           for i in range(len(panels)))
+        names = struct.pack("<H", len(panels)) + b"".join(struct.pack("<H", 10 + i) + n.encode() + b"\0"
+                                                          for i, n in enumerate(panels))
+        empty = zlib.decompress(synth()[8:])
+        head = empty[:(5 + 4 * (empty[0] >> 3) + 7) // 8 + 4]
+        art = head + sprites + plm._tag(76, names) + plm._tag(1, b"") + plm._tag(0, b"")
+        body, rest = plm.into_symbols(art, plm.spec_tags(hs), hs.parts())
+        ids = {}
+        for code, _, s, e in plm.tags_of(body, len(head), len(body)):
+            if code == 39:
+                ids[struct.unpack_from("<H", body, s)[0]] = [
+                    struct.unpack_from("<HH", body, t[2] + 2) for t in plm.tags_of(body, s + 4, e) if t[0] in (26, 70)]
+        want = {10 + panels.index(n): p for p in hs.parts() for n in p.into}
+        check(all(len(ids[c]) == 1 and p.char_id in ids[c][0] for c, p in want.items()) and
+              not [t for t in plm.tags_of(rest, 0, len(rest)) if t[0] in (39, 70)],
+              f"{spec}: every class is placed once in {', '.join(panels)}, none on the root timeline")
+    # add_live_classes.py: the movie of the archive that sorts last is the one taken, and nothing is written twice over
+    import add_live_classes as alc
+    with tempfile.TemporaryDirectory() as tmp:
+        ui, web = cs.movie_path, plm.WEB_ROOT_PATH
+        old = plm.patch_movie(synth(), plm.read_tags(parts[0].tags), alc.Only("old", parts[:1]))
+        new = plm.patch_movie(old, plm.read_tags(parts[1].tags), alc.Only("new", parts[1:2]))
+        for name, files in (("code.snap", [(ui, synth())]), ("zz_CollectionItems.snap", [(ui, old)]),
+                            ("zz_zzLive.snap", [(ui, new)])):
+            with open(os.path.join(tmp, name), "wb") as f:
+                f.write(plm.pack_bytes(files))
+        quiet, sys.stderr = sys.stderr, open(os.devnull, "w")
+        try:
+            no_root = alc.main([tmp, "profile"])
+            check(no_root == 1 and not os.path.exists(os.path.join(tmp, alc.NAME)),
+                  "add_live_classes: no web root in the copy, nothing written")
+            with open(os.path.join(tmp, "zz_AfterActionReview.snap"), "wb") as f:
+                f.write(plm.pack_bytes([(web, plm.web_root_file())]))
+            ok = [alc.main([tmp, "profile"]), alc.main([tmp, "profile"])]
+            s = snap.Snap(os.path.join(tmp, alc.NAME))
+            ids, names, _, _ = plm.scan(zlib.decompress(s.read(s.entries[0])[8:]))
+            check(ok == [0, 0] and {2000, 2001, 2055} <= ids and {"CollectionItems", "LobbyReady", "ProfilePage"} <= names,
+                  "add_live_classes: ProfilePage added to the last archive's movie, its own classes kept, run twice")
+            with open(os.path.join(tmp, "zz_zzLive.snap"), "wb") as f:
+                f.write(plm.pack_bytes([(ui, plm.patch_movie(new, wtags, alc.Only("taken", parts[5:6])))]))
+            before = open(os.path.join(tmp, alc.NAME), "rb").read()
+            check(alc.main([tmp, "profile"]) == 1 and open(os.path.join(tmp, alc.NAME), "rb").read() == before,
+                  "add_live_classes: a movie that has the class already is refused, the old file kept")
+            # the chat movie: only the one gradient changes, and a movie without it is refused
+            def chat(*shapes):
+                tags = b"".join(plm._tag(32, struct.pack("<H", i + 1) + d) for i, d in enumerate(shapes))
+                return plm.patch_movie(synth(), tags, alc.Only("chat", ()))
+            gray = b"\x01" + alc.SEE_THROUGH + b"\x02"
+            for data in (chat(gray, b"other"), chat(b"other"), chat(gray, gray)):
+                with open(os.path.join(tmp, "zz_zzLive.snap"), "wb") as f:
+                    f.write(plm.pack_bytes([(alc.CHAT_MOVIE, data)]))
+                r = alc.main([tmp, "social", "--out", "zz_zzzSocial.snap"])
+                if data == chat(gray, b"other"):
+                    s = snap.Snap(os.path.join(tmp, "zz_zzzSocial.snap"))
+                    old_body, body = zlib.decompress(data[8:]), zlib.decompress(s.read(s.entries[0])[8:])
+                    diff = [(x, y) for x, y in zip(old_body, body) if x != y]
+                    check(r == 0 and len(body) == len(old_body) and diff == [(77, 243)],
+                          "add_live_classes: the friends and chat windows get a solid background, nothing else changes")
+                else:
+                    check(r == 1, "add_live_classes: a chat movie without exactly one such background is refused")
+        finally:
+            sys.stderr = quiet
     if game and os.environ.get("DAWNGATE_COLLECTION_GO"):
         # moviepatch's TestBuildCollection854 output and the content it was made from (<file>.content.json)
         go_out = os.environ["DAWNGATE_COLLECTION_GO"]
