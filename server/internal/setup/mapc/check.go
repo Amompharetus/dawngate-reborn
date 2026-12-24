@@ -73,7 +73,7 @@ var ShippedLevels = []string{"DGTut_Map_v1", "LootBagPresentation_Map_Defeat", "
 
 // ReservedNames are the names whose archive (File) the setup writes itself: a map called so would overwrite that archive or
 // be overwritten by it. A map a server delivers goes through this check too.
-var ReservedNames = []string{"AfterActionReview", "BotProfiles", "Chat", "CollectionItems", "Halloween", "ItemShop", "MatchOptions",
+var ReservedNames = []string{"AfterActionReview", "BotProfiles", "Chat", "CollectionItems", "Halloween", "HudBar", "HudEnemies", "HudMap", "HudScore", "HudShaper", "HudTeam", "ItemShop", "MatchOptions",
 	"ServerList", "ServerPicker"}
 
 // hasControl says whether a text holds a control character.

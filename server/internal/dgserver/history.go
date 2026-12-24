@@ -228,11 +228,19 @@ type history struct {
 	perks map[int64]string    // a spirit stone modifier's SPID (AssetID of its name) -> the stone's title
 	// watched is the match a persona last watched as a spectator, 0 none (SPECSTATS: blaze.Server.WatchedMatch; nil: none)
 	watched func(persona int64) int64
+	// profile answers the Profile page's data (profile.go; nil: 404); legendary are the finished items' names, for it
+	profile   *profile
+	legendary map[string]bool
+	tips      []byte // profiletips.json (profiletips.go), made once
 }
 
 // newHistory reads the content's names once (it doesn't change while the server runs).
 func newHistory(st historyStore, c *content.Content, names bool, now func() time.Time, logf func(who, format string, a ...any)) *history {
-	h := &history{st: st, c: c, names: names, now: now, logf: logf, items: map[int64]matchItem{}, perks: map[int64]string{}}
+	h := &history{st: st, c: c, names: names, now: now, logf: logf, items: map[int64]matchItem{}, perks: map[int64]string{},
+		legendary: legendaryItems(c), tips: profileTips(c)}
+	if ps, ok := st.(profileStore); ok {
+		h.profile = newProfile(h, ps)
+	}
 	if c == nil {
 		return h
 	}
@@ -303,6 +311,17 @@ func (h *history) Serve(kind string, q url.Values) (int, []byte) {
 		v, code, errCode, msg = h.games(q)
 	case web.HistoryGame:
 		v, code, errCode, msg = h.game(q)
+	case web.HistoryProfile, web.HistoryProfileGames:
+		switch {
+		case h.profile == nil:
+			code, errCode, msg = http.StatusNotFound, "notFound", "no such data"
+		case kind == web.HistoryProfile:
+			v, code, errCode, msg = h.profile.data(q)
+		default:
+			v, code, errCode, msg = h.profile.list(q)
+		}
+	case web.HistoryProfileTips:
+		return code, h.tips
 	default:
 		code, errCode, msg = http.StatusNotFound, "notFound", "no such data"
 	}

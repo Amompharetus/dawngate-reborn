@@ -29,7 +29,32 @@ func Global() []byte { return movieSnap(moviepatch.ChatRooms.MoviePath, "maxis.c
 
 // HUD is the synthetic HUD.snap: the item shop's movie path with the same kind of made-up movie, for the setup step
 // of the shop's inline refund.
-func HUD() []byte { return movieSnap(moviepatch.ItemShop.MoviePath, "maxis.Hud.ItemShopUI") }
+func HUD() []byte {
+	return snap.Pack(append(hudMovies("game/Data/HUD.snap"),
+		snap.File{Name: moviepatch.ItemShop.MoviePath, Data: movie("maxis.Hud.ItemShopUI")}))
+}
+
+// Art is the synthetic art.snap: the art movies whose symbols the HUD's panels are (moviepatch.Hud).
+func Art() []byte { return snap.Pack(hudMovies("game/Data/art.snap")) }
+
+// hudMovies are made-up movies for the HUD rework's specs with that source, with the symbols their classes go into.
+func hudMovies(source string) []snap.File {
+	var files []snap.File
+	for _, sp := range moviepatch.Hud {
+		if sp.Source != source {
+			continue
+		}
+		symbols := []string{}
+		for _, p := range sp.Parts() {
+			symbols = append(symbols, p.Into...)
+		}
+		if len(symbols) == 0 {
+			symbols = []string{"maxis.Hud.ScorePanel"}
+		}
+		files = append(files, snap.File{Name: sp.MoviePath, Data: movie(symbols...)})
+	}
+	return files
+}
 
 // Code is the synthetic code.snap: the front end's movie path with the same kind of made-up movie, for the setup step
 // of the Collection's items.
@@ -49,16 +74,21 @@ func movieSnap(path, docClass string) []byte {
 	return snap.Pack([]snap.File{{Name: path, Data: movie(docClass)}})
 }
 
-// movie is a made-up movie of one frame (a sprite, its symbol docClass, a placed object).
-func movie(docClass string) []byte {
+// movie is a made-up movie of one frame (a sprite per symbol, their names, the first one placed).
+func movie(symbols ...string) []byte {
 	tag := func(code int, data []byte) []byte {
 		return append(binary.LittleEndian.AppendUint16(nil, uint16(code<<6|len(data))), data...)
 	}
 	var body []byte
 	body = append(body, 0, 0, 24, 1, 0) // an empty RECT, 24 fps, 1 frame
 	body = append(body, tag(69, []byte{8, 0, 0, 0})...)
-	body = append(body, tag(39, append([]byte{5, 0, 1, 0}, append(tag(1, nil), tag(0, nil)...)...))...)
-	body = append(body, tag(76, []byte("\x01\x00\x05\x00"+docClass+"\x00"))...)
+	names := []byte{byte(len(symbols)), 0}
+	for i, s := range symbols {
+		id := byte(5 + i)
+		body = append(body, tag(39, append([]byte{id, 0, 1, 0}, append(tag(1, nil), tag(0, nil)...)...))...)
+		names = append(append(append(names, id, 0), s...), 0)
+	}
+	body = append(body, tag(76, names)...)
 	body = append(body, tag(26, []byte{2, 3, 0, 5, 0})...)
 	body = append(body, tag(1, nil)...)
 	body = append(body, tag(0, nil)...)

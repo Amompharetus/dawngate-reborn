@@ -1437,6 +1437,21 @@ static void TestHostControlLongLines(const std::string& examplesPath) {
   CHECK(Encode(u).find("started") == std::string::npos);
   CHECK(Decode("{\"t\":\"reportGMSUpdate\",\"phase\":\"inGame\"}", m, &err) && !std::get<GMSUpdate>(m).started);
   CHECK(!Decode("{\"t\":\"reportGMSUpdate\",\"started\":1}", m, &err));
+  // SHOPGUIDES: the locked-in Shapers, before started (left out when none); gmshost's TestGMSUpdateShapers pins the line
+  GMSUpdate sh;
+  sh.phase = kPhaseInGame;
+  sh.elapsedMs = 5;
+  sh.players = {7};
+  sh.shapers.push_back(ShaperLocked{7, 0x12345678});
+  sh.started = true;
+  const std::string shLine =
+      "{\"t\":\"reportGMSUpdate\",\"phase\":\"inGame\",\"elapsedMs\":5,\"players\":[7],\"shapers\":[{\"user\":7,"
+      "\"noun\":305419896}],\"started\":true}";
+  CHECK_STR(Encode(sh), shLine + "\n");
+  CHECK(Decode(shLine, m, &err) && std::get<GMSUpdate>(m).shapers.size() == 1 &&
+        std::get<GMSUpdate>(m).shapers[0].user == 7 && std::get<GMSUpdate>(m).shapers[0].noun == 0x12345678);
+  CHECK(Decode("{\"t\":\"reportGMSUpdate\",\"shapers\":null}", m, &err) && std::get<GMSUpdate>(m).shapers.empty());
+  CHECK(!Decode("{\"t\":\"reportGMSUpdate\",\"shapers\":[1]}", m, &err));
 
   // a startGame of about 230 KB: ten players with 1100 ward names each
   StartGame big;

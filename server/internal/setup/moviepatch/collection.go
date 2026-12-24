@@ -40,8 +40,27 @@ var Collection = Spec{What: "the Collection's items", Source: "game/Data/code.sn
 	More: []Part{{Class: "LobbyReady", CharID: 2001, Depth: 2001, Tags: LobbyTags},
 		{Class: "LeaderboardRating", CharID: 2002, Depth: 2002, Tags: LeaderboardTags},
 		{Class: "ProfileModes", CharID: 2003, Depth: 2003, Tags: ProfileTags},
-		{Class: "RoleVimTip", CharID: 2004, Depth: 2004, Tags: RoleVimTags}},
+		{Class: "RoleVimTip", CharID: 2004, Depth: 2004, Tags: RoleVimTags},
+		{Class: "CollectionGuides", CharID: 2054, Depth: 2054, Tags: CollGuidesTags},
+		{Class: "ProfilePage", CharID: 2055, Depth: 2055, Tags: ProfilePageTags}},
 	Extra: []snap.File{{Name: RoleVimSettingsPath, Data: RoleVimSettings(false)}}}
+
+// ProfilePageTags are the Profile page's four tags (client_ui/profile/ProfilePage.as: the server's common/profile.html in
+// the Profile screen, over its three panels): DefineSprite 2055, DoABC (the class), SymbolClass 2055 -> ProfilePage,
+// PlaceObject3 of 2055 at depth 2055 without an instance name. 2051 to 2055 are the shop rework's and this page's: the
+// ids from 2004 on are taken in other builds of this movie.
+var ProfilePageTags = mustHex(profilePageTagsHex)
+
+//go:embed profilepage_tags.hex
+var profilePageTagsHex string
+
+// CollGuidesTags are the Collection > Guides editor's four tags (client_ui/collection, CollectionGuides: the shop
+// rework's pre-match guide builder over the UI channel's guides.*, server/internal/guides): DefineSprite 2054, DoABC
+// (the class), SymbolClass 2054 -> CollectionGuides, PlaceObject3 of 2054 at depth 2054 without an instance name.
+var CollGuidesTags = mustHex(collGuidesTagsHex)
+
+//go:embed collguides_tags.hex
+var collGuidesTagsHex string
 
 // LobbyTags are the lobby's ready check's four tags: DefineSprite 2001, DoABC (the class), SymbolClass 2001 ->
 // LobbyReady, PlaceObject3 of 2001 at depth 2001 without an instance name.

@@ -41,10 +41,17 @@ const SettingPreferredRegion = "PreferredRegion"
 // the client's settings calls like the other settings of ours.
 const settingDraftMusic = "DraftMusic"
 
+// settingHudPortraits is the HUD's team portraits place ("top" or "sides"), written only by hud.prefs.set (hudstate):
+// the client's settings calls never see it.
+const settingHudPortraits = "DGHudPortraits"
+
+// settingHudMapSize is the minimap's size in per cent, written only by hud.prefs.set too.
+const settingHudMapSize = "DGHudMapSize"
+
 // ourSetting tells the account settings the server keeps for itself, which the client's settings calls never read or
 // write.
 func ourSetting(key string) bool {
-	return key == SettingPreferredRegion || key == settingDraftMusic
+	return key == SettingPreferredRegion || key == settingDraftMusic || key == settingHudPortraits || key == settingHudMapSize
 }
 
 // The region area's call and event on the UI channel.

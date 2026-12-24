@@ -62,6 +62,10 @@ func TestEncodeValues(t *testing.T) {
 		want string
 	}{
 		{LogoutGMS{}, `{"t":"logoutGMS"}`},
+		// SHOPGUIDES: the locked-in Shapers, before started (control_tests.cpp pins the same line)
+		{GMSUpdate{Phase: PhaseInGame, ElapsedMs: 5, Players: []int64{7}, Shapers: []ShaperLocked{{User: 7, Noun: 0x12345678}},
+			Started: true},
+			`{"t":"reportGMSUpdate","phase":"inGame","elapsedMs":5,"players":[7],"shapers":[{"user":7,"noun":305419896}],"started":true}`},
 		// SEATAUTH: the host's question and the answer
 		{VerifyHello{Addr: "127.0.1.10:50123", User: 2000000001}, `{"t":"verifyHello","addr":"127.0.1.10:50123","user":2000000001}`},
 		{HelloVerdict{Addr: "127.0.1.10:50123", User: 2000000001, OK: true},

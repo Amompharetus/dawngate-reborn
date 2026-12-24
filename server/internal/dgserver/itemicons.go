@@ -31,6 +31,21 @@ func itemIconsWeb(c *content.Content, contentFile string) *web.ItemIcons {
 	return &web.ItemIcons{Dir: dir, Names: names}
 }
 
+// profileArtWeb is what the HTTP server answers under profileart/: the PNGs in the Profile's folder (nil: none).
+func profileArtWeb(contentFile string) *web.ItemIcons {
+	if contentFile == "" {
+		return nil
+	}
+	dir, names := content.ProfileArtDir(contentFile), map[string]bool{}
+	files, _ := os.ReadDir(dir) // no folder: no names, every picture 404
+	for _, f := range files {
+		if f.Type().IsRegular() && filepath.Ext(f.Name()) == ".png" {
+			names[f.Name()] = true
+		}
+	}
+	return &web.ItemIcons{Dir: dir, Names: names}
+}
+
 // itemIconsNote is the start-up line about the icons.
 func itemIconsNote(ic *web.ItemIcons, c *content.Content) string {
 	switch {
@@ -54,5 +69,10 @@ func makeArt(dir, file string, c *content.Content) error {
 		return err
 	}
 	fmt.Printf("art beside %s: %s (%d written)\n", file, a.Summary(), a.Written)
+	p, err := gamecontent.WriteProfileArt(dir, file, c, false)
+	if err != nil {
+		return err
+	}
+	fmt.Printf("art beside %s: %s (%d written)\n", file, p.Summary(), p.Written)
 	return nil
 }

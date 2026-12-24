@@ -75,6 +75,16 @@ func clearRememberedPassword(dataDir string) {
 	_ = os.Remove(rememberPwPath(dataDir))
 }
 
+// UpdateRememberedPassword refreshes the stored password if "Remember Password" is enabled.
+func UpdateRememberedPassword(dataDir, account, newPassword string) {
+	updateRememberedPassword(dataDir, account, newPassword)
+}
+
+// UpdateRememberedAccount updates the stored account name if "Remember Password" is enabled.
+func UpdateRememberedAccount(dataDir, newAccount string) {
+	updateRememberedAccount(dataDir, newAccount)
+}
+
 // updateRememberedPassword refreshes the stored password if "Remember Password" is enabled.
 func updateRememberedPassword(dataDir, account, newPassword string) {
 	if dataDir == "" || newPassword == "" {

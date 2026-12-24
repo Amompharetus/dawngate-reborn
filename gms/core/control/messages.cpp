@@ -142,6 +142,15 @@ struct Encoder {
     Json players = Json::Array();
     for (int64_t p : m.players) players.Push(Json::Int(p));
     o.Set("players", std::move(players));
+    if (!m.shapers.empty()) {  // SHOPGUIDES (Go: omitempty)
+      Json list = Json::Array();
+      for (const ShaperLocked& s : m.shapers) {
+        Json e = Json::Object();
+        e.Set("user", Json::Int(s.user)).Set("noun", Json::Int(s.noun));
+        list.Push(std::move(e));
+      }
+      o.Set("shapers", std::move(list));
+    }
     if (m.started) o.Set("started", Json::Bool(true));  // CTLLINE (Go: omitempty)
   }
   void operator()(const PlayerFinish& m) {
@@ -686,6 +695,28 @@ bool Decode(std::string_view line, Message& out, std::string* err) {
     GMSUpdate m;
     f.Str("phase", m.phase); f.Int("elapsedMs", m.elapsedMs); f.IntList("players", m.players);
     if (f.err.empty()) f.Bool("started", m.started);  // CTLLINE
+    const Json* shapers = f.err.empty() ? o.Find("shapers") : nullptr;  // SHOPGUIDES: absent or null = none
+    if (shapers && !shapers->IsNull()) {
+      if (!shapers->IsArray()) {
+        f.Bad("shapers", "an array");
+      } else {
+        for (const Json& s : shapers->Items()) {
+          if (!s.IsObject()) {
+            f.Bad("shapers", "an array of objects");
+            break;
+          }
+          Fields se{s, {}};
+          ShaperLocked k;
+          se.Int("user", k.user);
+          se.Int("noun", k.noun);
+          if (!se.err.empty()) {
+            f.err = "shapers: " + se.err;
+            break;
+          }
+          m.shapers.push_back(k);
+        }
+      }
+    }
     out = std::move(m);
   } else if (type == "playerFinish") {
     PlayerFinish m;

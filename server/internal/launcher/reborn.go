@@ -103,21 +103,18 @@ func isLegacyExeBase(base string) bool {
 	return false
 }
 
+// rebornCleanOld deletes what an earlier update left beside the program. The start right after an update deletes nothing,
+// because the program before may still run. The next ordinary start tidies up in one pass.
 func rebornCleanOld(dir string) []string {
-	var removed []string
-	// If handed off from an updating/migrating previous executable, wait briefly for it to exit
-	// so its file handle releases and it gets removed immediately (never left behind in the folder).
-	var names []string
-	if raw := strings.TrimSpace(os.Getenv(rebornCleanupEnv)); raw != "" {
-		for _, part := range strings.Split(raw, ";") {
-			if n := filepath.Base(strings.TrimSpace(part)); n != "" && n != "." && n != ".." {
-				names = append(names, n)
-			}
-		}
+	if os.Getenv(rebornCleanupEnv) != "" || os.Getenv(UpdatedFromEnv) != "" {
+		return nil
 	}
+	var removed []string
 	defaults := []string{
 		rebornOldExeName,
 		rebornExeName + ".new",
+		"Dawngate Reborn Launcher.exe",
+		"Dawngate Reborn Launcher.old.exe",
 	}
 	for _, old := range legacyOldExeNames {
 		defaults = append(defaults, old)
@@ -131,7 +128,7 @@ func rebornCleanOld(dir string) []string {
 	}
 	seen := map[string]bool{}
 	var all []string
-	for _, n := range append(names, defaults...) {
+	for _, n := range defaults {
 		k := strings.ToLower(n)
 		if !seen[k] {
 			seen[k] = true
@@ -139,34 +136,18 @@ func rebornCleanOld(dir string) []string {
 		}
 	}
 
-	// Retry up to 5 seconds when a parent updater process is still winding down.
-	deadline := time.Now().Add(5 * time.Second)
-	wantRetry := os.Getenv(rebornCleanupEnv) != "" || os.Getenv(UpdatedFromEnv) != ""
-	for {
-		stillLocked := false
-		for _, name := range all {
-			p := filepath.Join(dir, name)
-			if _, err := os.Stat(p); err != nil {
-				continue
-			}
-			if err := os.Remove(p); err == nil {
-				removed = append(removed, name)
-			} else {
-				stillLocked = true
-			}
+	for _, name := range all {
+		if os.Remove(filepath.Join(dir, name)) == nil {
+			removed = append(removed, name)
 		}
-		if !stillLocked || !wantRetry || time.Now().After(deadline) {
-			break
-		}
-		time.Sleep(100 * time.Millisecond)
 	}
 	return removed
 }
 
 // rebornMigrateLegacyExe runs if a previous DawngateReborn.exe or Start-Client.exe updated itself
 // to this binary under the old filename. It copies itself to Dawngate Reborn.exe, spawns
-// Dawngate Reborn.exe in a fresh console window, and exits immediately so every legacy exe and
-// .old.exe is deleted within ~100ms.
+// Dawngate Reborn.exe in a fresh console window, and exits. The next ordinary start deletes the
+// legacy exes and .old.exe.
 func rebornMigrateLegacyExe(o IO, args []string, check, setupOnly, nonInteractive bool) (code int, migrated bool) {
 	if check || setupOnly || nonInteractive {
 		return 0, false
@@ -527,7 +508,7 @@ func downloadRebornFile(o IO, apiBase, relSlash, dstPath, wantSHA string, expect
 
 // rebornSelfUpdate checks the DawngateReborn update server for a newer DawngateReborn.exe
 // and replaces the running executable automatically before launching the new binary in a clean console
-// so the old executable exits immediately and is deleted right away (no leftover .old.exe).
+// so the old executable can exit. The next ordinary start deletes it (.old.exe).
 func rebornSelfUpdate(o IO, apiBase string, args []string, check, setupOnly, nonInteractive bool, setting string) (m *rebornManifest, code int, ran bool, err error) {
 	on, err := updateCheckSetting(setting)
 	if err != nil {
@@ -545,7 +526,7 @@ func rebornSelfUpdate(o IO, apiBase string, args []string, check, setupOnly, non
 		fmt.Fprintf(o.Out, "  update   could not reach update server (%v); continuing\n", shortErr(ferr))
 		return nil, 0, false, nil
 	}
-	if check || setupOnly {
+	if check || setupOnly || os.Getenv("DAWNGATE_GUI_CHILD") == "1" {
 		return m, 0, false, nil
 	}
 	var exeEntry *rebornManifestFile
@@ -601,7 +582,6 @@ func rebornSelfUpdate(o IO, apiBase string, args []string, check, setupOnly, non
 		if serr := startDetachedUpdated(targetExe, args, extraEnv); serr != nil {
 			return m, o.fail("Updated %s failed to start: %v\nPlease double-click %s again.", rebornExeName, serr, rebornExeName), true, nil
 		}
-		// Exit immediately so Windows releases the lock on DawngateReborn.old.exe right away.
 		return m, 0, true, nil
 	}
 	exitCode, serr := startUpdated(targetExe, args, version.String())
@@ -656,9 +636,12 @@ func rebornSyncClientFiles(o IO, l setup.Layout, apiBase string, m *rebornManife
 		}
 	}
 	updated, verified, stale := 0, 0, 0
+	allowExe := os.Getenv("DAWNGATE_ALLOW_EXE_UPDATE") == "1"
 	for _, f := range m.Files {
 		if isLauncherManifestFile(f.Path) {
-			continue
+			if !allowExe || !strings.EqualFold(f.Path, rebornExeName) {
+				continue
+			}
 		}
 		dst, ok := resolveRebornTarget(o.ExeDir, l, f.Path)
 		if !ok {

@@ -22,7 +22,7 @@ import (
 //   - The game's web content (the web view runs a 2011 WebKit with the game's natives; dynamic_lore.snap is mounted over the
 //     game's own files; the XML goes to its parsers) comes from Start-Client's own copy of it (web.Builtins), the same
 //     build as the server's. Only the JSON the pages read comes from the server, and the pages put it into the
-//     document as text (their own code: no innerHTML, no script from data).
+//     document as text (their own code: no innerHTML, no script from data), and the home page's news pictures (JPEG).
 //   - DRC names a file the game writes (Dynamic/dl/dl.<DRC>.snap): a name, never a path.
 //   - The addresses the game dials itself (the match's GMS, the telemetry server) are always the tunnel address: the rest of
 //     the way is the tunnel's, so another address could only send the player's traffic outside the tunnel.
@@ -32,12 +32,13 @@ import (
 
 // isServerData says whether a request of the game's goes to the server: only the JSON the game's own pages read.
 func isServerData(path string) bool {
-	for _, s := range []string{web.HomeJSONSuffix, web.GamesJSONSuffix, web.GameJSONSuffix} {
+	for _, s := range []string{web.HomeJSONSuffix, web.GamesJSONSuffix, web.GameJSONSuffix, web.ProfileJSONSuffix, web.ProfileGamesJSONSuffix,
+		web.ProfileTipsJSONSuffix} {
 		if strings.HasSuffix(path, s) {
 			return true
 		}
 	}
-	return false
+	return web.IsPicturePath(path) // the item icons and the Profile page's art: PNGs under their two folders only
 }
 
 // safeDRC is what a web content version may be: BGWeb's DRC becomes part of a file name and of a URL path in the game.

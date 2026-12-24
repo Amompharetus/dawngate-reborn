@@ -232,6 +232,16 @@ func (cr *chatRooms) memberIDs(id int64) ([]int64, bool) {
 	return ids, true
 }
 
+// roomName returns room id's display name (or "" if not found).
+func (cr *chatRooms) roomName(id int64) string {
+	cr.mu.Lock()
+	defer cr.mu.Unlock()
+	if r := cr.byIDLocked(id); r != nil {
+		return r.Name
+	}
+	return ""
+}
+
 // peerIDs returns all distinct persona IDs currently sharing any chatroom with id.
 func (cr *chatRooms) peerIDs(id int64) []int64 {
 	cr.mu.Lock()

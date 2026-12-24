@@ -573,6 +573,8 @@ class ServerMatch final : public gms::IMatch, public gms::check::IWorld {
       return false;
     }
     used_[index] = true;
+    if (entry && !entry->noun.empty())  // SHOPGUIDES: no shaper select: the roster's Shaper is the player's
+      hostctl::ShaperLocked(static_cast<std::int64_t>(req.userId), nounId);
     Player& pl = players_[conn];
     pl.index = index;
     pl.user = req.userId;
@@ -1145,6 +1147,11 @@ class ServerMatch final : public gms::IMatch, public gms::check::IWorld {
       if (human) humanRoles.emplace_back(static_cast<int>(k.team), static_cast<int>(k.role));
     }
     if (!bots::Players().empty()) bots::SplitLanesAtReveal(humanRoles);
+    // SHOPGUIDES: each human's locked-in Shaper to dgserver (the next reportGMSUpdate, the inGame one at the latest)
+    for (const gms::ShaperPick& k : picks)
+      for (const auto& kv : players_)
+        if (kv.second.index == k.gameplayIndex && kv.second.user != 0 && k.shaper != 0)
+          hostctl::ShaperLocked(static_cast<std::int64_t>(kv.second.user), k.shaper);
   }
 
   // WARDSKIN: a human's ward skin and announcer pack from shaper select (C8 0E, echoed to its client, which shows and

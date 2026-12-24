@@ -1,0 +1,107 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Dawngate Reborn</title>
+<link rel="stylesheet" href="launcher.css">
+<script src="launcher.js" defer></script>
+</head>
+<body>
+<div id="app" data-phase="checking">
+  <div class="art" id="art"><i class="hue"></i></div><div class="tint"></div>
+  <div id="cast"><img id="hero" alt=""></div>
+  <div class="shade"></div>
+
+  <main>
+    <section class="lead">
+      <img class="mark" src="wordmark.webp" alt="Dawngate Reborn">
+      <div class="go">
+        <button class="play" id="play"><span></span></button>
+        <div class="bar" id="bar"><b id="pct"></b><div><i></i></div></div>
+        <p class="line"><span id="p-text"></span><span id="p-detail"></span><span id="server"></span></p>
+      </div>
+      <article id="latest" hidden>
+        <p class="kick">New patch notes<time id="l-date"></time></p>
+        <h1 id="l-title"></h1>
+        <p id="l-sum"></p>
+        <button class="link" id="l-read">Read patch notes</button>
+      </article>
+    </section>
+    <button class="who" data-open="https://dawngatereborn.com/wiki/shapers/"><b id="h-name"></b><span>See all Shapers</span></button>
+    <aside id="side" hidden>
+      <div class="count" id="count"><b id="c-n"></b><span><b id="c-a"></b><em id="c-b"></em></span></div>
+      <div class="tabs" role="tablist"><button id="t-friends" role="tab">Friends</button><button id="t-live" role="tab">Games</button><button id="t-news" role="tab">Patches</button></div>
+      <p class="sum" id="sum"></p>
+      <div class="list" id="list"></div>
+      <button class="me" id="me"><i id="me-i"></i><span><b id="me-n"></b><em id="me-s"></em></span></button>
+    </aside>
+  </main>
+
+  <header id="strip">
+    <nav>
+      <button data-open="https://dawngatereborn.com/">Website</button>
+      <button data-open="https://dawngatereborn.com/wiki/shapers/">Shapers</button>
+      <button data-open="https://dawngatereborn.com/wiki/items/">Items</button>
+    </nav>
+    <span class="gap"></span>
+    <button class="win" id="discord" data-open="https://discord.gg/6xxHSuSE9V" title="Discord" aria-label="Discord"><svg class="fill" viewBox="0 0 24 24"><path d="M20.3 4.4A19.8 19.8 0 0 0 15.4 2.9l-.6 1.2a18.3 18.3 0 0 0-5.5 0l-.6-1.2a19.7 19.7 0 0 0-5 1.5C.5 9 -.3 13.6.1 18.1a20 20 0 0 0 6 3l1.3-2a13 13 0 0 1-2-.9l.5-.4a14.2 14.2 0 0 0 12.2 0l.5.4a12 12 0 0 1-2 1l1.3 1.9a19.9 19.9 0 0 0 6-3c.5-5.2-.8-9.7-3.6-13.7zM8 15.3c-1.2 0-2.2-1.1-2.2-2.4s1-2.4 2.2-2.4 2.2 1.1 2.1 2.4c0 1.3-.9 2.4-2.1 2.4zm8 0c-1.2 0-2.2-1.1-2.2-2.4s1-2.4 2.2-2.4 2.2 1.1 2.1 2.4c0 1.3-.9 2.4-2.1 2.4z"/></svg></button>
+    <button class="win" data-open="https://x.com/DawngateReborn" title="X" aria-label="X"><svg class="fill" viewBox="0 0 24 24"><path d="M18.2 2.3h3.3l-7.2 8.2L22.8 21.7h-6.7l-5.2-6.8-6 6.8H1.6l7.7-8.8L1.3 2.3H8l4.7 6.2zm-1.2 17.5h1.9L7.1 4.1h-2z"/></svg></button>
+    <button class="win" id="gear" title="Settings" aria-label="Settings" aria-haspopup="true"><svg class="fill" viewBox="0 0 24 24"><path d="M10.2 2h3.6l.5 2.7 1.9.8 2.3-1.5 2.5 2.5-1.5 2.3.8 1.9 2.7.5v3.6l-2.7.5-.8 1.9 1.5 2.3-2.5 2.5-2.3-1.5-1.9.8-.5 2.7h-3.6l-.5-2.7-1.9-.8-2.3 1.5L3 19.5l1.500-2.300-.800-1.900L1 14.800v-3.600l2.700-.500.800-1.900L3 6.500 5.500 4l2.300 1.500 1.900-.800zM12 8.500a3.500 3.500 0 1 0 0 7 3.500 3.500 0 0 0 0-7z" fill-rule="evenodd"/></svg></button>
+    <i class="cut"></i>
+    <button class="win" id="min" title="Minimize" aria-label="Minimize"><svg viewBox="0 0 24 24"><path d="M4 12h16"/></svg></button>
+    <button class="win" id="close" title="Close" aria-label="Close"><svg viewBox="0 0 24 24"><path d="M5 5l14 14M19 5L5 19"/></svg></button>
+  </header>
+  <div class="menu" id="menu" hidden>
+    <button id="m-repair">Check game files</button>
+    <button id="m-folder">Open game folder</button>
+    <button id="m-logs">Open logs</button>
+    <p id="m-ver"></p>
+  </div>
+
+
+  <button class="acct" id="acct" hidden><b id="a-name"></b><span id="a-sub"></span></button>
+  <p class="legal">Unofficial fan project. Not affiliated with or endorsed by Electronic Arts.</p>
+
+  <div class="veil" id="veil" hidden>
+    <section class="dlg note" id="d-note" role="dialog" aria-labelledby="n-title" hidden>
+      <h2 id="n-title"></h2>
+      <div class="text"><time id="n-date"></time><div id="n-text"></div></div>
+      <div class="row"><button class="btn" id="n-web">Open on the website</button><span class="gap"></span><button class="btn" data-x>Close</button></div>
+    </section>
+    <form class="dlg" id="d-sign" role="dialog" aria-labelledby="s-title" hidden>
+      <h2 id="s-title"></h2><p id="s-lead"></p>
+      <label>Username<input id="s-name" autocomplete="off" spellcheck="false" maxlength="64"></label>
+      <label>Password<input id="s-pw" type="password" autocomplete="off" maxlength="63"></label>
+      <label id="s-pw2l">Repeat password<input id="s-pw2" type="password" autocomplete="off" maxlength="63"></label>
+      <p class="err" id="s-err" hidden></p>
+      <div class="row"><button type="button" class="btn quiet" id="s-swap"></button><span class="gap"></span><button type="button" class="btn" data-x>Cancel</button><button class="btn hot" id="s-go"></button></div>
+    </form>
+    <section class="dlg" id="d-acct" role="dialog" aria-labelledby="ac-title" hidden>
+      <h2 id="ac-title">Account</h2>
+      <p id="ac-who"></p>
+      <div class="atabs" role="tablist">
+        <button type="button" id="at-name" role="tab" aria-selected="true">Change username</button>
+        <button type="button" id="at-pw" role="tab" aria-selected="false">Change password</button>
+      </div>
+      <form id="ac-f-name">
+        <label>New username<input id="ac-name" autocomplete="off" spellcheck="false" maxlength="32"></label>
+        <p class="err" id="ac-err" hidden></p>
+        <p class="ok" id="ac-ok" hidden></p>
+        <div class="row"><button type="button" class="btn quiet" id="ac-out">Sign out</button><span class="gap"></span><button type="button" class="btn" data-x>Close</button><button class="btn hot" id="ac-save-name">Save</button></div>
+      </form>
+      <form id="ac-f-pw" hidden>
+        <label>New password<input id="ac-pw" type="password" autocomplete="off" maxlength="63"></label>
+        <label>Repeat new password<input id="ac-pw2" type="password" autocomplete="off" maxlength="63"></label>
+        <p class="err" id="ac-pw-err" hidden></p>
+        <p class="ok" id="ac-pw-ok" hidden></p>
+        <div class="row"><button type="button" class="btn quiet" id="ac-out2">Sign out</button><span class="gap"></span><button type="button" class="btn" data-x>Close</button><button class="btn hot" id="ac-save-pw">Save</button></div>
+      </form>
+    </section>
+    <section class="dlg" id="d-ask" role="dialog" aria-labelledby="q-title" hidden>
+      <h2 id="q-title"></h2><p id="q-text"></p>
+      <div class="row"><span class="gap"></span><button class="btn" data-x>Cancel</button><button class="btn hot" id="q-go"></button></div>
+    </section>
+  </div>
+</div>
+</body>
+</html>

@@ -18,3 +18,6 @@ func IsConsole(f *os.File) bool {
 
 // PickZip has no dialog outside Windows.
 func PickZip(string) (string, error) { return "", errors.ErrUnsupported }
+
+// hideTyping is for Windows' console only.
+var hideTyping = func() (show func(), ok bool) { return nil, false }

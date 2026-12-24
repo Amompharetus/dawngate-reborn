@@ -410,6 +410,96 @@ func (p *playgroups) keyOf(id int64) string {
 // a target). A chat room (ROOMS2, target (0x15, 1)) is like a playgroup: its members get the line, only a member may
 // send, and the client's FLAG 6 echoes it to the sender (whose own line the room window shows only as that copy).
 // Other target types: MESSAGING_ERR_TARGET_TYPE_INVALID.
+// ChatLogEntry is a non-whisper, human-readable chat message relayed by the server.
+type ChatLogEntry struct {
+	Timestamp   int64
+	ChannelType string
+	ChannelKey  string
+	MatchID     int64
+	Sender      string
+	Message     string
+}
+
+func (s *Server) logChatMessage(sender store.Persona, msg ClientMessage, now time.Time) {
+	if s.ChatLog == nil || msg.Type != MessageTypeChat || msg.TargetType == ObjTypeUser || len(msg.Targets) == 0 {
+		return
+	}
+	text := ""
+	if v, ok := msgAttr(msg, MsgAttrText); ok && v != "" {
+		text = v
+	} else if v, ok := msgAttr(msg, MsgAttrTextUnfiltered); ok && v != "" {
+		text = v
+	}
+	text = strings.TrimSpace(text)
+	if text == "" || strings.HasPrefix(text, "~DS|") || text == "~DQ" || strings.HasPrefix(text, "~DQ|") || strings.HasPrefix(text, "~DP|") || strings.HasPrefix(text, "~DGLM|") {
+		return
+	}
+	id := msg.Targets[0]
+	var chType, chKey string
+	var matchID int64
+
+	switch msg.TargetType {
+	case ObjTypeRoom:
+		chType = "Public Chatroom"
+		if name := s.rooms.roomName(id); name != "" {
+			chKey = name
+		} else {
+			chKey = fmt.Sprintf("Room %d", id)
+		}
+	case ObjTypeGame:
+		chType = "In-Match All"
+		chKey = fmt.Sprintf("GG-%d", id)
+		matchID = id
+	case ObjTypePlaygroup:
+		key := s.groups.keyOf(id)
+		chKey = key
+		if mc, ok := parseMatchChatKey(key); ok {
+			matchID = mc.game
+			inGame := false
+			if hg := s.hosted.get(mc.game); hg != nil {
+				hg.mu.Lock()
+				inGame = hg.state == GameStateInGame
+				hg.mu.Unlock()
+			}
+			if mc.tg {
+				if !inGame {
+					chType = "Lobby / Shaper Select"
+				} else if mc.team == 2 {
+					chType = "Spectator"
+				} else if mc.team == 0 {
+					chType = "In-Match Mortal"
+				} else if mc.team == 1 {
+					chType = "In-Match Spirit"
+				} else {
+					chType = "In-Match Team"
+				}
+			} else {
+				if inGame {
+					chType = "In-Match All"
+				} else {
+					chType = "Lobby / Shaper Select"
+				}
+			}
+		} else {
+			chType = "Party"
+			if chKey == "" {
+				chKey = fmt.Sprintf("Party %d", id)
+			}
+		}
+	default:
+		return
+	}
+
+	s.ChatLog(ChatLogEntry{
+		Timestamp:   now.Unix(),
+		ChannelType: chType,
+		ChannelKey:  chKey,
+		MatchID:     matchID,
+		Sender:      sender.Name,
+		Message:     text,
+	})
+}
+
 // dropNonMatchSync suppresses internal HUD sync/ping control messages (~DS|, ~DQ, ~DP|)
 // when sent to any target that is not an active in-game team chat (TG-<game>-<team> in GameStateInGame),
 // preventing stale HUD timers from leaking sync lines into practice or pre-game lobby chats.
@@ -588,6 +678,7 @@ func (s *Server) relay(sender store.Persona, msg ClientMessage) relayResult {
 			res.stored = append(res.stored, id)
 		}
 	}
+	s.logChatMessage(sender, msg, now)
 	return res
 }
 

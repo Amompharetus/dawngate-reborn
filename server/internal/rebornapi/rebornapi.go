@@ -92,6 +92,7 @@ type Config struct {
 	Store       *store.Store
 	Status      func() Status
 	Live        func() LiveStatus
+	Friends     func(userID int64) []byte // the player's friends as JSON, for the launcher; nil: none
 	EndSessions func(userID int64)
 	Logf        func(format string, a ...any)
 }
@@ -193,6 +194,7 @@ func Start(cfg Config) (*Server, error) {
 	mux.HandleFunc("/api/account/login", s.handleLogin)
 	mux.HandleFunc("/api/account/me", s.handleMe)
 	mux.HandleFunc("/api/account/username", s.handleUsername)
+	mux.HandleFunc("/api/friends", s.handleFriends)
 	mux.HandleFunc("/api/account/password", s.handlePassword)
 
 	s.http = &http.Server{
@@ -927,6 +929,26 @@ func (s *Server) handleMe(w http.ResponseWriter, r *http.Request) {
 		"ok":   true,
 		"name": display,
 	})
+}
+
+// handleFriends answers the launcher's friends list: the friends of the player whose token it is, never anyone else's.
+func (s *Server) handleFriends(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		writeErr(w, http.StatusMethodNotAllowed, "method not allowed")
+		return
+	}
+	cred, _, err := s.verifyBearer(r)
+	if err != nil {
+		writeErr(w, http.StatusUnauthorized, "Session expired. Please log in again.")
+		return
+	}
+	if s.cfg.Friends == nil {
+		writeErr(w, http.StatusNotFound, "no friends list here")
+		return
+	}
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	w.Header().Set("Cache-Control", "no-store")
+	w.Write(s.cfg.Friends(cred.UserID))
 }
 
 func (s *Server) handleUsername(w http.ResponseWriter, r *http.Request) {

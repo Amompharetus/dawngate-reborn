@@ -218,20 +218,26 @@ func TestHomePage(t *testing.T) {
 	page := string(HomePage())
 	for _, want := range []string{
 		"function onLivingLoreVoteUpdate()", "function onRegionKillswitchEuUpdate()", "function onWebVersionUpdate()",
-		`clientCall("requestMainMenuContent", content)`, "<!DOCTYPE html>", `"home.json?n="`, "JSON.parse(",
-		"show(playContent)", "playContent = 5", "playContent = 9", "return show(12);", "return show(10);",
-		"return show(11);", "return show(0);", "return show(2);", "not run by Waystone Games or Electronic Arts",
-		// MHIST3: the match history in the same view, a stored result's match by its id (0: no link)
-		`location.href = "history.html" + where;`, `openHistory("#match=" + id)`, "r.matchId > 0", `return openHistory('');">Recent games</a>`,
-		// MAPRULES5: a map's own victory with its score (home.json's kills)
-		`" won the kill race" + score`, `" won on time" + score`, `" won in sudden death"`,
-		// WINBIND-B: the Binding race's score (home.json's bindings)
-		`" won the Binding race" + bind`, `" won on time with more Bindings" + bind`,
+		`clientCall("requestMainMenuContent", content)`, "<!DOCTYPE html>", "home.json", "JSON.parse(",
+		`"news/patches.json"`, `"news/community.json"`, "not affiliated with or endorsed by Electronic Arts or Waystone Games",
+		// MHIST3: the match history in the same view, a stored result's match by its id
+		`location.href = "history.html" + where;`, `openHistory("#match=" + id)`,
+		// links leave the game only for these sites, in the player's own browser
+		`if (OUTSIDE.test(url)) { clientCall("openExternalBrowser", url); }`,
 	} {
 		if !strings.Contains(page, want) {
 			t.Errorf("home.html lacks %q", want)
 		}
 	}
+	// the page's own links and pictures: every home-ui file it names is built in; the rest keeps to the rules of every page
+	for _, m := range regexp.MustCompile(`url\((home-ui/[a-z-]+\.png)\)`).FindAllStringSubmatch(page, -1) {
+		if _, err := homeFiles.ReadFile("www/" + m[1]); err != nil {
+			t.Errorf("home.html: %v", err)
+		}
+		page = strings.ReplaceAll(page, m[0], "")
+	}
+	page = strings.ReplaceAll(page, `"url(" + src + ")"`, "")
+	page = regexp.MustCompile(`= "https://(discord\.gg/[A-Za-z0-9]+|discord\.com/channels/[0-9/]+|x\.com/DawngateReborn|dawngatereborn\.com/)"`).ReplaceAllString(page, "")
 	checkPageRules(t, "home.html", page)
 }
 
@@ -414,6 +420,18 @@ func TestHistoryPage(t *testing.T) {
 	for _, kind := range []string{"Stun", "Root", "Slow", "Fear", "Silence", "Knockback", "Pin", "Suppression"} {
 		if !strings.Contains(page, kind+": \"") {
 			t.Errorf("history.html: no label for the crowd-control kind %s", kind)
+		}
+	}
+}
+
+// The home page's news paths go to the server; nothing else under news/ does.
+func TestIsHomeNews(t *testing.T) {
+	const root = "/" + webContentRoot + "/common/news/"
+	for path, want := range map[string]bool{root + "patches.json": true, root + "community.json": true, root + "img/a-1_b.jpg": true,
+		root + "covers/img/c.jpg": true, root + "other.json": false, root + "img/a.png": false, root + "img/../x.jpg": false,
+		root + "img/a.jpg/b": false, "/x" + root + "patches.json": false, root + "img/%2e.jpg": false} {
+		if IsHomeNews(path) != want {
+			t.Errorf("%s: %v", path, !want)
 		}
 	}
 }

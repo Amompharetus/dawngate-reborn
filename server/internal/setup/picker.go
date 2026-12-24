@@ -44,6 +44,19 @@ func (s *Setup) stepChatRooms(step, copy string) bool {
 	return s.stepMovie(step, copy, moviepatch.ChatRooms, "the chat rooms opened by default", "an older chat rooms class")
 }
 
+// stepHud installs the HUD rework (moviepatch.Hud; the kit's HUD-REWORK-SPEC.md): three added archives, zz_Hud*.snap,
+// each the copy's own movie (from art.snap or HUD.snap, which must be the build's) with our classes inside the HUD
+// panels' symbols, which lay the panels' clips out as Decade's mock (one slim bottom bar, the crest's clock and workers,
+// the team portraits' A/B layout, the minimap's full frame). zz_HudBar.snap also holds the settings file
+// (moviepatch.HudSettings). Every player copy gets it; each archive reports its own line.
+func (s *Setup) stepHud(step, copy string) bool {
+	ok := true
+	for _, sp := range moviepatch.Hud {
+		ok = s.stepMovie(step+": "+sp.Class+" "+filepath.Base(sp.Rel), copy, sp, sp.What, "an older HUD rework class") && ok
+	}
+	return ok
+}
+
 // stepOptions installs the Options menu's "Grab-style drag scroll (middle mouse)" check box, game\Data\zz_Options.snap:
 // the copy's own gameplay tab movie (from Options.snap, which must be the build's) with the class that adds one more of
 // the tab's own check boxes, OptionDragGrab (moviepatch.Options). Every player copy gets it: the game's Options code

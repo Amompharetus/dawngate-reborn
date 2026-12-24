@@ -22,6 +22,9 @@ import (
 // ItemIconsPart is the common folder of the item icons (".../common/itemicons/<item>.png" for any DRC or locale).
 const ItemIconsPart = "/common/itemicons/"
 
+// ProfileArtPart is the folder of the Profile page's pictures (HTTP.ProfileArt), served as the item icons.
+const ProfileArtPart = "/common/profileart/"
+
 // iconMaxAge is an icon's cache lifetime: a day (a new setup's icons show within that).
 const iconMaxAge = 86400
 
@@ -35,16 +38,25 @@ type ItemIcons struct {
 
 // itemIconName is the file name a path asks for under ItemIconsPart ("" when the path isn't one: no folder, a
 // further slash or backslash, or an escape).
-func itemIconName(p string) string {
-	i := strings.LastIndex(p, ItemIconsPart)
+func itemIconName(p string) string { return pictureName(p, ItemIconsPart) }
+
+// pictureName is itemIconName for a folder.
+func pictureName(p, part string) string {
+	i := strings.LastIndex(p, part)
 	if i < 0 {
 		return ""
 	}
-	name := p[i+len(ItemIconsPart):]
+	name := p[i+len(part):]
 	if name == "" || strings.ContainsAny(name, `/\%`) {
 		return ""
 	}
 	return name
+}
+
+// IsPicturePath says whether a path names a PNG under one of the two picture folders (the launcher's front passes only
+// these and the pages' JSON to a server).
+func IsPicturePath(p string) bool {
+	return strings.HasSuffix(pictureName(p, ItemIconsPart), ".png") || strings.HasSuffix(pictureName(p, ProfileArtPart), ".png")
 }
 
 // isItemIconPath says whether a path is under the icons' folder at all (a refused name is answered 404 there).
@@ -54,10 +66,14 @@ func isItemIconPath(p string) bool { return strings.Contains(p, ItemIconsPart) }
 // If-None-Match), anything else 404. One log line per client address in homeLogEvery (a page asks for dozens of
 // icons), and every refusal.
 func (h *HTTP) serveItemIcon(c net.Conn, peer, method, target, ifNoneMatch string) {
-	ic := h.ItemIcons
+	h.servePicture(c, h.ItemIcons, ItemIconsPart, peer, method, target, ifNoneMatch)
+}
+
+// servePicture is serveItemIcon for a folder's pictures.
+func (h *HTTP) servePicture(c net.Conn, ic *ItemIcons, part, peer, method, target, ifNoneMatch string) {
 	const who = "http"
 	status, ctype, etag, body := "404 Not Found", "text/plain; charset=utf-8", "", []byte("no such item icon\n")
-	if name := itemIconName(urlPath(target)); name != "" && ic.Names[name] {
+	if name := pictureName(urlPath(target), part); name != "" && ic.Names[name] {
 		if b, err := os.ReadFile(filepath.Join(ic.Dir, name)); err == nil {
 			sum := sha256.Sum256(b)
 			status, ctype, etag, body = "200 OK", "image/png", `"`+hex.EncodeToString(sum[:8])+`"`, b

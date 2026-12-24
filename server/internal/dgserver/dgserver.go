@@ -30,6 +30,8 @@ import (
 	"dawngate/server/internal/discordhook"
 	"dawngate/server/internal/gms"
 	"dawngate/server/internal/gmshost"
+	"dawngate/server/internal/guides"
+	"dawngate/server/internal/hudstate"
 	"dawngate/server/internal/limits"
 	"dawngate/server/internal/logging"
 	"dawngate/server/internal/matchmaker"
@@ -91,6 +93,11 @@ type config struct {
 	leaderboardMinGames  int                // LBFIX: the fewest games for the Leaderboard (--leaderboard-min-games)
 	ratingLeaderboard    bool               // RATING1: the Leaderboard ranks by skill rating (--rating-leaderboard, on by default)
 	showRating           bool               // RATINGSHOW1: players see their rating in the profile box (--show-rating, on by default)
+	guidesPublic         string             // SHOPGUIDES: the public guide policy (--guides-public open|curated|off)
+	guidesWriters        string             // SHOPGUIDES: --guides-writers, stored as the setting guides.writers ("-" clears)
+	guidesModerators     string             // SHOPGUIDES: --guides-moderators, stored as the setting guides.moderators
+	guidesSeed           string             // SHOPGUIDES: --guides-seed ("" the project's guides, "-" none, else a file)
+	guidesSeedAuthor     string             // SHOPGUIDES: --guides-seed-author, the persona the seed guides belong to
 	customBots           bool               // B15: bots in a custom game's open seats (--custom-bots)
 	leftLossAfter        time.Duration      // PROFILE3: a left game's least match time to count as a loss (--left-loss-after)
 	noHelloCheck         bool               // --gms-hello-check off: every match host's verifyHello answered ok
@@ -539,6 +546,7 @@ type instance struct {
 	// B14: stops the broadcast file's watcher (nil without --broadcast-file)
 	stopWatch func()
 	ui        *uichannel.Server // the game UI's own channel
+	hud       *hudstate.Hub     // the HUD rework's live data (Publish: the match host's enemy ults and wells)
 	// ONLINECOUNT: stops the players-online count (nil with --online-count off)
 	stopCount func()
 	// the served CA modulus's fingerprint (--serve-ca; "" without)
@@ -720,8 +728,20 @@ func start(cfg config) (*instance, error) {
 	bz.GMSPort = gp
 	bz.GMSHost = cfg.gmsBind // "" = the public host
 	bz.Store, bz.Content, bz.Policy = st, cont, cfg.policy
+	wireGuides(cfg, bz, ui, st, cont, log) // SHOPGUIDES: guides.go
+	in.hud = hudstate.New()                // HUD rework phase 2: hud.allies relay now; hud.enemies/hud.wells need dgsim
+	in.hud.Attach(ui)
+	in.hud.UsePrefs(hudPrefs{st})       // the HUD's Settings rows (team portraits top or sides), in the account's settings
 	bz.Hosts = in.hosts                 // nil without --gms-dir: B8's announced GMS port
 	wireRegions(cfg, in.hosts, bz, log) // REGION5: regions.go
+	if cfg.dataDir != "" {
+		if cl, err := openChatLogger(cfg.dataDir, log); err != nil {
+			log.Logf("chatlog", "open chat_logs.db: %v", err)
+		} else {
+			bz.ChatLog = cl.Enqueue
+			defer cl.Close()
+		}
+	}
 	bz.MM = matchmaker.New(cfg.mm)
 	in.matches = func() int { return len(bz.HostedMatches()) }
 	bz.MMRefuse = cfg.mmRefuse
@@ -815,10 +835,13 @@ func start(cfg config) (*instance, error) {
 	}
 	httpSrv.ItemIcons = itemIconsWeb(bz.Content, cfg.contentFile()) // the history page's item icons (itemicons.go)
 	log.Logf("stub", "%s", itemIconsNote(httpSrv.ItemIcons, bz.Content))
+	httpSrv.ProfileArt = profileArtWeb(cfg.contentFile()) // the Profile page's pictures (itemicons.go)
 	// MHIST2: the match history's JSON (history.go)
 	if bz.Store != nil {
 		hist := newHistory(bz.Store, bz.Content, cfg.historyNames, bz.Now, log.Logf)
 		hist.watched = bz.WatchedMatch // SPECSTATS: a spectator's review opens the match it watched
+		// the Profile page shows the rating the main menu's box does (profile.go)
+		hist.profile.rating = func(a store.Account) (int64, bool) { return bz.ShownRating(a.History) }
 		httpSrv.History = hist.Serve
 		if cfg.testHistorySeed != "" { // MHIST3's test aid (historyseed.go)
 			if note, err := seedHistory(bz.Store, bz.Content, cfg.testHistorySeed, bz.Now()); err != nil {
@@ -900,6 +923,65 @@ func start(cfg config) (*instance, error) {
 					MatchesRunning: st.MatchesRunning,
 				}
 			},
+			Live: func() rebornapi.LiveStatus {
+				st := statusFn()
+				players := bz.OnlineUserNames()
+				lobbies := make([]rebornapi.LiveLobby, 0)
+				matches := make([]rebornapi.LiveMatch, 0)
+				now := time.Now()
+				for _, m := range bz.HostedMatches() {
+					activePlayers, activeSpecs := 0, 0
+					for _, p := range m.Players {
+						if p.Left {
+							continue
+						}
+						if p.Team == blaze.SpectatorTeam {
+							activeSpecs++
+						} else {
+							activePlayers++
+						}
+					}
+					if m.Lobby {
+						lobbies = append(lobbies, rebornapi.LiveLobby{
+							Name:        m.Name,
+							Kind:        m.Kind,
+							Region:      m.Region,
+							Players:     activePlayers,
+							Spectators:  activeSpecs,
+							Private:     m.Private,
+							BotsEnabled: m.BotsEnabled,
+						})
+					} else {
+						ref := m.Started
+						if !m.InGameAt.IsZero() {
+							ref = m.InGameAt
+						}
+						elapsed := int(now.Sub(ref).Seconds())
+						if elapsed < 0 {
+							elapsed = 0
+						}
+						matches = append(matches, rebornapi.LiveMatch{
+							Name:       m.Name,
+							Kind:       m.Kind,
+							Region:     m.Region,
+							State:      m.State,
+							Players:    activePlayers,
+							Spectators: activeSpecs,
+							Bots:       m.Bots[0] + m.Bots[1],
+							ElapsedSec: elapsed,
+						})
+					}
+				}
+				return rebornapi.LiveStatus{
+					PlayersOnline:  st.PlayersOnline,
+					MatchesRunning: len(matches),
+					PvPQueue:       bz.PvPQueueCount(),
+					Players:        players,
+					OpenLobbies:    lobbies,
+					RunningGames:   matches,
+				}
+			},
+			Friends:     launcherFriends(bz),
 			EndSessions: func(uid int64) { bz.EndAccountSessions(uid, "password changed") },
 			Logf:        func(f string, a ...any) { log.Logf("stub", f, a...) },
 		}); err != nil {
@@ -1369,6 +1451,11 @@ func Run(args []string, h Hooks) int {
 	discordOpts := addDiscordFlags(fs)
 	fs.IntVar(&cfg.leaderboardMinGames, "leaderboard-min-games", blaze.LeaderboardMinGames, "the main menu's Leaderboard lists the accounts with at least this many rated games (with --rating-leaderboard off: PvP and custom games; the screen says 10)")
 	ratingBoard := fs.String("rating-leaderboard", "on", `the main menu's Leaderboard ranks by skill rating from balanced PvP and custom games (on), or by the wins of every PvP and custom game (off); the ratings are kept either way`)
+	fs.StringVar(&cfg.guidesPublic, "guides-public", guides.PublicCurated, `the community item guides' public list (the in-match shop's Guides tab): curated (only admins and the server setting guides.writers' persona names publish; everyone makes Private and Friends guides and shares build codes), open (everyone publishes; admins and guides.moderators hide troll builds) or off`)
+	fs.StringVar(&cfg.guidesWriters, "guides-writers", "", `comma-separated persona names who may publish public guides under --guides-public curated (GMs, ambassadors, approved writers; admins always may); stored in the account store as the setting guides.writers, so it stays for later starts without the flag; "-" clears it`)
+	fs.StringVar(&cfg.guidesModerators, "guides-moderators", "", `comma-separated persona names who may hide public guides (admins always may); stored as the setting guides.moderators; "-" clears it`)
+	fs.StringVar(&cfg.guidesSeed, "guides-seed", "", `the guides added once as public guides of --guides-seed-author: empty = the project's own (one per Shaper and role, from Decade's guides), "-" = none, or a JSON file of guides in the same form`)
+	fs.StringVar(&cfg.guidesSeedAuthor, "guides-seed-author", "Decade", `the persona the --guides-seed guides belong to; until it exists nothing is added`)
 	showRating := fs.String("show-rating", "on", `players see their own skill rating in the main menu's profile box once they have --leaderboard-min-games rated games (on), or no rating (off); the ratings are kept either way`)
 	level := fs.String("map", blaze.HostedLevel, "the map every hosted game loads: SM_Map_v5 (the game's map) or MM_Map_v3 (the cut one-lane map; every player's copy and the host copy need its zz_MM_Map_v3.snap) or a map of --maps, by its name or tag; a custom game's name tag may pick another (--custom-maps)")
 	fs.StringVar(level, "level", blaze.HostedLevel, "the same as --map")
@@ -1613,6 +1700,12 @@ func Run(args []string, h Hooks) int {
 		return 2
 	}
 	cfg.showRating = ratingOn
+	switch cfg.guidesPublic {
+	case guides.PublicCurated, guides.PublicOpen, guides.PublicOff:
+	default:
+		fmt.Fprintln(os.Stderr, "dgserver: --guides-public: curated, open or off")
+		return 2
+	}
 	recordOn, recordErr := discordhook.ParseOnOff(*matchRecord)
 	if recordErr != nil {
 		fmt.Fprintln(os.Stderr, "dgserver: --match-record:", recordErr)
@@ -1982,4 +2075,34 @@ func waitForStop(seconds int, stop <-chan struct{}) {
 	case <-timeout:
 	case <-stop:
 	}
+}
+
+// hudPrefs keeps the HUD's settings in the account's settings (hudstate.Prefs).
+type hudPrefs struct{ st *store.Store }
+
+// account is the account the user interface channel's user (a persona's id) belongs to; an account's own id works too.
+func (p hudPrefs) account(user int64) (store.Account, bool) {
+	if a, _, ok := p.st.PersonaByID(user); ok {
+		return a, true
+	}
+	return p.st.Account(user)
+}
+
+func (p hudPrefs) HudPref(user int64, key string) string {
+	a, _ := p.account(user)
+	return a.Settings[key]
+}
+
+func (p hudPrefs) SetHudPref(user int64, key, value string) error {
+	acct, ok := p.account(user)
+	if !ok {
+		return store.ErrNoAccount
+	}
+	_, err := p.st.Update(acct.UserID, func(a *store.Account) {
+		if a.Settings == nil {
+			a.Settings = map[string]string{}
+		}
+		a.Settings[key] = value
+	})
+	return err
 }

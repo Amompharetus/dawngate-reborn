@@ -26,6 +26,7 @@
 
 #include <cstdint>
 #include <functional>
+#include <map>
 #include <string>
 #include <vector>
 
@@ -101,6 +102,9 @@ class HostControl {
   void PlayerAdded(int64_t user, int64_t index);
   void PlayerGone(int64_t user, const std::string& reason);
   void SetPhase(const std::string& phase, int64_t nowMs);
+  // SHOPGUIDES: a player's locked-in Shaper (its default skin Noun's asset id); every reportGMSUpdate from then on
+  // carries it, so dgserver knows it from the inGame update on (the in-match shop's guides). 0 forgets it.
+  void SetShaper(int64_t user, int64_t noun);
   const std::string& Phase() const { return phase_; }
   const std::vector<int64_t>& Players() const { return players_; }
   void SendPlayerFinish(const PlayerFinish& m);
@@ -152,6 +156,7 @@ class HostControl {
   std::vector<HelloVerdict> verdicts_;
   std::string phase_ = kPhaseLoading;
   std::vector<int64_t> players_;
+  std::map<int64_t, int64_t> shapers_;  // SHOPGUIDES: user -> locked-in Shaper Noun
   int sent_ = 0, received_ = 0, badLines_ = 0, errors_ = 0;
 };
 

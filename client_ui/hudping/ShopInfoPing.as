@@ -31,6 +31,7 @@ package {
     import flash.events.KeyboardEvent;
     import flash.events.MouseEvent;
     import flash.external.ExternalInterface;
+    import flash.geom.Point;
     import flash.geom.Rectangle;
     import flash.text.TextField;
     import flash.text.TextFieldType;
@@ -175,6 +176,7 @@ package {
 
         // One-time live C++ cItem* catalog cache (all 6 Basic + 23 Adv + 62 Leg + 4 Cons)
         private var harvestDone:Boolean = false;
+        private var preloadedOnce:Boolean = false;
         private var liveByAsset:Object = {};
         private var liveByName:Object = {};
         private var parentsByAsset:Object = {};
@@ -259,6 +261,20 @@ package {
                 }
 
                 var vis:Boolean = (shop != null && shop.visible);
+                if (!vis && !wasShopVisible && !preloadedOnce && frames >= 12) {
+                    // Pre-harvest all 95 items & populate full data providers while the shop is still closed
+                    // so ShopBrowse and ShopGuides have every row, icon, and Recommended build ready before first open.
+                    hideDeadSearchBtn();
+                    if (!harvestDone) {
+                        harvestAllItemsOnce();
+                    }
+                    if (harvestDone) {
+                        if (!browseAllActive && isNativeUnselected()) {
+                            enterBrowseAll();
+                        }
+                        preloadedOnce = true;
+                    }
+                }
                 if (wasShopVisible && !vis) {
                     restoreSavedPaths();
                     inPathSync = false;
@@ -1076,7 +1092,7 @@ package {
         }
 
         private function applyNativeSearch(rawQuery:String):void {
-            currentQuery = rawQuery.replace(/^\s+|\s+$/g, "");
+            currentQuery = trimStr(rawQuery);
             if (clearBtn != null) clearBtn.visible = (currentQuery.length > 0);
 
             if (currentQuery.length == 0) {
@@ -1113,7 +1129,7 @@ package {
             ensureCatalogMap();
 
             var ql:String = currentQuery.toLowerCase();
-            var tokens:Array = ql.split(/\s+/);
+            var tokens:Array = splitWords(ql);
             var lightning:Boolean = isLightningMode();
             var motUnlocked:Boolean = lightning && canTransformMotivation();
             var curVim:int = parseDigits(stripHtml(textOf(getProp(shop, "mcAvailGold"))));
@@ -2260,8 +2276,19 @@ package {
             }
 
             var avail:DisplayObject = getProp(shop, "mcAvailGold") as DisplayObject;
-            if (avail != null && hitRectPad(avail, sx, sy, 6)) {
-                return sendRawPing("VM", fmtNum(parseDigits(stripHtml(textOf(avail)))), "", "");
+            var hitShopVim:Boolean = (avail != null && hitRectPad(avail, sx, sy, 6));
+            if (!hitShopVim && shop != null && shop.stage != null) {
+                var vimContainer:DisplayObject = (avail != null && avail.parent != null) ? avail.parent : shop;
+                var lp:Point = vimContainer.globalToLocal(new Point(sx, sy));
+                if (lp.x >= 802 && lp.x <= 964 && lp.y >= 576 && lp.y <= 612) {
+                    hitShopVim = true;
+                }
+            }
+            if (hitShopVim) {
+                var sv:int = parseDigits(stripHtml(textOf(avail)));
+                if (sv >= 0) {
+                    return sendRawPing("VM", fmtNum(sv), "", "");
+                }
             }
 
             var pt:DisplayObject = getProp(shop, "mcPurchaseTarget") as DisplayObject;
@@ -2276,7 +2303,93 @@ package {
                     return sendShopPing(getItemName(ptId), cTxt);
                 }
             }
+
+            var customHit:Object = findHitAsset(shop, sx, sy, 8);
+            if (customHit != null) {
+                var caId:String = strProp(customHit, "mAssetId");
+                if (caId != "") {
+                    if (isMotivationNameStr(caId.toLowerCase()) && !canTransformMotivation()) {
+                        return true;
+                    }
+                    var caCost:int = parseDigits(stripHtml(textOf(getProp(customHit, "mcCost"))));
+                    if (caCost <= 0) caCost = getItemPrice(caId);
+                    return sendShopPing(getItemName(caId), caCost);
+                }
+                var crId:String = strProp(customHit, "mRollOverId");
+                if (crId != "") {
+                    var crn:String = customHit.name != null ? String(customHit.name) : "";
+                    if (crn.indexOf("mcInv") == 0 || crn.indexOf("mcCons") == 0) {
+                        return sendRawPing("IT", getItemName(crId), "", "NONE");
+                    }
+                    if (isMotivationNameStr(crId.toLowerCase()) && !canTransformMotivation()) {
+                        return true;
+                    }
+                    return sendShopPing(getItemName(crId), getItemPrice(crId));
+                }
+            }
+
+            // Right-side Current Selection panel (mcSelIcon + mcSelToolTip below "Current selection")
+            var selIcon:DisplayObject = getProp(shop, "mcSelIcon") as DisplayObject;
+            var selTip:DisplayObject = getProp(shop, "mcSelToolTip") as DisplayObject;
+            var selShown:Boolean = (selIcon != null && selIcon.visible && selIcon.x < 3000) ||
+                (selTip != null && selTip.visible && selTip.x < 3000);
+            if (selShown) {
+                var hitSel:Boolean = (selIcon != null && selIcon.visible && selIcon.x < 3000 && hitRectPad(selIcon, sx, sy, 4)) ||
+                    (selTip != null && selTip.visible && selTip.x < 3000 && hitRectPad(selTip, sx, sy, 4));
+                if (!hitSel && shop != null) {
+                    var slp:Point = shop.globalToLocal(new Point(sx, sy));
+                    if (slp.x >= 756 && slp.x <= 1010 && slp.y >= 146 && slp.y <= 574) {
+                        hitSel = true;
+                    }
+                }
+                if (hitSel) {
+                    var shopBus:Object = shop.getChildByName("__dgShopBus");
+                    var selAid:String = (shopBus != null && shopBus.hasOwnProperty("selAsset") && shopBus["selAsset"] != null) ? String(shopBus["selAsset"]) : "";
+                    if (selAid == "" && pt != null) {
+                        selAid = strProp(pt, "mRollOverId");
+                    }
+                    if (selAid == "" && selIcon != null) {
+                        var sRes:String = strProp(selIcon, "Resource");
+                        if (sRes != "") {
+                            var sSl:int = Math.max(sRes.lastIndexOf("/"), sRes.lastIndexOf("\\"));
+                            var sBase:String = sSl >= 0 ? sRes.substr(sSl + 1) : sRes;
+                            var sDot:int = sBase.indexOf(".");
+                            if (sDot > 0) sBase = sBase.substr(0, sDot);
+                            if (sBase != "") selAid = sBase + ".Item";
+                        }
+                    }
+                    if (selAid != "") {
+                        if (shopBus != null && shopBus.hasOwnProperty("inSell") && shopBus["inSell"] === true) {
+                            return sendRawPing("IT", getItemName(selAid), "", "NONE");
+                        }
+                        if (isMotivationNameStr(selAid.toLowerCase()) && !canTransformMotivation()) {
+                            return true;
+                        }
+                        return sendShopPing(getItemName(selAid), getItemPrice(selAid));
+                    }
+                }
+            }
             return false;
+        }
+
+        private function findHitAsset(root:DisplayObjectContainer, sx:Number, sy:Number, maxDepth:int):Object {
+            if (root == null || maxDepth < 0) return null;
+            var n:int = root.numChildren;
+            for (var i:int = n - 1; i >= 0; i--) {
+                var ch:DisplayObject = root.getChildAt(i);
+                if (ch == null || !ch.visible || ch.x > 3000) continue;
+                if (ch.hasOwnProperty("mAssetId") && hitRectPad(ch, sx, sy, 0)) {
+                    if (strProp(ch, "mAssetId") != "") return ch;
+                }
+                if (ch.hasOwnProperty("mRollOverId") && hitRectPad(ch, sx, sy, 0)) {
+                    if (strProp(ch, "mRollOverId") != "") return ch;
+                }
+                if (ch is DisplayObjectContainer && maxDepth > 0) {
+                    var found:Object = findHitAsset(DisplayObjectContainer(ch), sx, sy, maxDepth - 1);
+                    if (found != null) return found;
+                }
+            }
+            return null;
         }
 
         private function sendShopPing(itemName:String, cost:int):Boolean {
@@ -2322,7 +2435,13 @@ package {
             } catch (e:Error) {
             }
             if (out == "") {
-                out = id.replace(/\.Item$/, "").replace(/^[A-Za-z]+_/, "").replace(/_/g, " ");
+                var s2:String = id;
+                if (s2.length > 5 && s2.substr(s2.length - 5) == ".Item") {
+                    s2 = s2.substr(0, s2.length - 5);
+                }
+                var us:int = s2.indexOf("_");
+                if (us >= 0) s2 = s2.substr(us + 1);
+                out = s2.split("_").join(" ");
             }
             itemNameCache[id] = out;
             return out;
@@ -2398,9 +2517,43 @@ package {
             return "";
         }
 
+        private static function trimStr(s:String):String {
+            if (s == null || s == "") return "";
+            var a:int = 0, b:int = s.length;
+            while (a < b && s.charCodeAt(a) <= 32) a++;
+            while (b > a && s.charCodeAt(b - 1) <= 32) b--;
+            return s.substring(a, b);
+        }
+
+        private static function splitWords(s:String):Array {
+            var out:Array = [];
+            var cur:String = "";
+            for (var i:int = 0; i < s.length; i++) {
+                if (s.charCodeAt(i) <= 32) {
+                    if (cur.length > 0) { out.push(cur); cur = ""; }
+                } else {
+                    cur += s.charAt(i);
+                }
+            }
+            if (cur.length > 0) out.push(cur);
+            return out;
+        }
+
         private static function stripHtml(s:String):String {
             if (s == null || s == "") return "";
-            return s.replace(/<[^>]*>/g, "").replace(/^\s+|\s+$/g, "");
+            var out:String = "";
+            var at:int = 0;
+            while (true) {
+                var a:int = s.indexOf("<", at);
+                var b:int = a < 0 ? -1 : s.indexOf(">", a);
+                if (b < 0) {
+                    out += s.substr(at);
+                    break;
+                }
+                out += s.substring(at, a);
+                at = b + 1;
+            }
+            return trimStr(out);
         }
 
         private static function parseDigits(s:String):int {
@@ -2415,7 +2568,14 @@ package {
         }
 
         private static function clean(s:String):String {
-            return s == null ? "" : s.replace(/[|<>\r\n]/g, " ");
+            if (s == null || s == "") return "";
+            var out:String = "";
+            for (var i:int = 0; i < s.length; i++) {
+                var ch:String = s.charAt(i);
+                if (ch == "|" || ch == "<" || ch == ">" || ch == "\r" || ch == "\n") out += " ";
+                else out += ch;
+            }
+            return out;
         }
 
         private static function fmtNum(n:int):String {

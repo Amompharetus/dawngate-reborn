@@ -223,6 +223,9 @@ type hostedPlayer struct {
 	// (ready.go, hostedGame.tilesMode): it can't change during a lobby, and a rejoin is a new hostedPlayer
 	rating     int64
 	ratingRead bool
+	// SHOPGUIDES: the PlayerClass short name of the player's locked-in Shaper ("WarlockKnight"), from the host's
+	// reportGMSUpdate shapers (inGame at the latest); "" before (Server.MatchShaper)
+	shaper string
 }
 
 // startHostedGame is resetDedicatedServer with a match host: reply now, announce the game once the
@@ -574,6 +577,7 @@ func (hg *hostedGame) events() gmshost.Events {
 			hg.mu.Lock()
 			hg.hostPhase = u.Phase
 			hg.mu.Unlock()
+			hg.noteShapers(u.Shapers) // SHOPGUIDES
 			switch u.Phase {
 			case gmshost.PhaseInGame:
 				hg.setState(GameStateInGame)
@@ -860,4 +864,49 @@ func (hg *hostedGame) grantHeld(mt *gmshost.Match, h *heldRewards, after string)
 	if mt != nil {
 		mt.Rewards(h.hp.p.ID, toWire(r))
 	}
+}
+
+// noteShapers keeps each human's locked-in Shaper from a reportGMSUpdate (SHOPGUIDES): the PlayerClass short name of
+// the Noun the host reported, for Server.MatchShaper. An unknown Noun leaves the player's as it was.
+func (hg *hostedGame) noteShapers(list []gmshost.ShaperLocked) {
+	if len(list) == 0 {
+		return
+	}
+	hg.mu.Lock()
+	defer hg.mu.Unlock()
+	for _, k := range list {
+		class, ok := hg.s.Content.ClassOfNoun(uint32(k.Noun))
+		if !ok {
+			continue
+		}
+		for _, hp := range hg.players {
+			if hp.p.ID == k.User {
+				hp.shaper = class
+			}
+		}
+	}
+}
+
+// MatchShaper is the PlayerClass short name of the Shaper user (a Blaze user, as the UI channel names it) plays in
+// the hosted game they are in, once its host reported it (SHOPGUIDES; guides.Service.CurrentShaper). False when the
+// user is in no hosted game, has left it, or its Shaper isn't known yet.
+func (s *Server) MatchShaper(user int64) (string, bool) {
+	s.hosted.mu.Lock()
+	games := make([]*hostedGame, 0, len(s.hosted.byID))
+	for _, hg := range s.hosted.byID {
+		games = append(games, hg)
+	}
+	s.hosted.mu.Unlock()
+	for _, hg := range games {
+		hg.mu.Lock()
+		for _, hp := range hg.players {
+			if hp.p.ID == user && !hp.removed && hp.shaper != "" {
+				class := hp.shaper
+				hg.mu.Unlock()
+				return class, true
+			}
+		}
+		hg.mu.Unlock()
+	}
+	return "", false
 }

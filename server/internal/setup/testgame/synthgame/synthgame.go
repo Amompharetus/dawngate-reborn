@@ -265,6 +265,9 @@ func Write(dir string) error {
 	if err := os.WriteFile(filepath.Join(data, "HUD.snap"), HUD(), 0o644); err != nil {
 		return err
 	}
+	if err := os.WriteFile(filepath.Join(data, "art.snap"), Art(), 0o644); err != nil {
+		return err
+	}
 	if err := os.WriteFile(filepath.Join(data, "code.snap"), Code(), 0o644); err != nil {
 		return err
 	}

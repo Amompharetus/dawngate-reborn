@@ -60,7 +60,8 @@ class HostedMatch final : public IMatch {
   // the host DLL's ServerMatch gives it
   std::vector<OtherPlayer> OtherPlayers() override { return inner_.OtherPlayers(); }
   bool ShaperSelectSetup(ShaperSelectConfig* config) override;
-  void OnShaperPicks(const std::vector<ShaperPick>& picks) override { inner_.OnShaperPicks(picks); }
+  // SHOPGUIDES: each human's locked-in Shaper to dgserver (HostControl::SetShaper), then the inner match's
+  void OnShaperPicks(const std::vector<ShaperPick>& picks) override;
   // G3a: a returning user on a new connection (the roster's addPlayer/disconnectPlayer for it are G3's)
   void OnRejoin(ConnId conn, ConnId previous, const PlayerSlot& slot) override {
     inner_.OnRejoin(conn, previous, slot);

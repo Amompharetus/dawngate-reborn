@@ -4,95 +4,162 @@
 <meta charset="utf-8">
 <title>Dawngate</title>
 <!--
-  Dawngate restoration server: the main menu's home page. The client's HomePageBodyView loads
-  ~webContentUrlRootCommon~/home.html into an EAWebKit view (WebKit 535, 1440 x 633, transparent: the menu
-  art shows through) and runs onLivingLoreVoteUpdate() and onRegionKillswitchEuUpdate() in it; it reloads
-  the page itself when the web content version changes, and on every return to Home. The native object
-  Client (bound by the client) opens the menu's screens.
+  The main menu's home page. The client opens it in an EAWebKit view (WebKit 535, about 1440 x 633 on a 16:9 screen,
+  transparent over the menu's art), calls the on...Update hooks at the end of the script, and loads it again on every
+  return to Home.
 
-  The page polls home.json beside it every 10 s (the server's live data: the queue, the running matches,
-  the open custom games, the last results) and updates itself in place. Its links to the match history
-  (history.html: the recent games, and a stored result's match by #match=<id>) load that page into this
-  view; its Home links load this page again. Self-contained on purpose: no
-  scripts, styles or images from other hosts; the pictures and fonts are the client's own (game:// and
-  the font families the client registers), so in a normal browser they fall back to Arial and no art.
-  ES5 only: the view has no Function.prototype.bind and no flexbox. Text from the server (a custom
-  game's title) is always inserted as text, never as HTML.
+  Data, all beside this page:
+    home.json             live, from dgserver, every 10 s: queue, matches, open custom games, results
+    news/patches.json     patch notes from the Discord channel, every 5 minutes (sitefeed writes it)
+    news/community.json   Discord member counts and events (sitefeed writes it)
+  A missing file only hides its part.
+
+  Pictures: home-art/<Shaper>.jpg is the full scene behind a topic (only the one being shown is loaded),
+  home-art/small/<Shaper>.jpg its face in the list, home-ui/ the menu's own button textures and the icons.
+
+  ES5 only, no flexbox, no calc(). Text from a file goes in as text, never as HTML. Links leave the game only through
+  openLink, on a click, and only to the places in OUTSIDE.
+  Sizes are in em of #wrap's font size, which fit() sets from the view's size (144 em wide on a 16:9 screen).
 -->
 <style type="text/css">
-  html, body { margin: 0; padding: 0; background: transparent; }
-  body { color: #bcbcbc; font-family: FrizQuaReg, Arial, sans-serif; font-size: 15px; overflow-x: hidden; }
+  html, body { margin: 0; padding: 0; height: 100%; background: #000000; overflow: hidden; }
+  body { color: #b4b1ad; font-family: "Hybrid Medium", FrizQuaReg, Arial, sans-serif; cursor: default; }
   ::-webkit-scrollbar { width: 15px; }
   ::-webkit-scrollbar-track { background-color: #262626; }
   ::-webkit-scrollbar-thumb { background: -webkit-linear-gradient(left, #3d3d3d 0%, #333333 100%); border: 1px solid #262626; }
-  a { color: #b3814e; text-decoration: none; cursor: pointer; }
-  .wrap { width: 1120px; margin: 0 auto; padding: 12px 0 18px 0; }
-  .head { font-family: MasonSansAlternate, Cinzel, Arial, sans-serif; color: #cfd4b3; letter-spacing: 2px; }
-  .label { font-family: MasonSansAlternate, Cinzel, Arial, sans-serif; color: #b3814e; font-size: 14px; letter-spacing: 3px; }
-  .muted { color: #8c8f80; }
-  .panel { background: rgba(50, 50, 50, .85); border: 1px solid rgba(179, 129, 78, .28);
-           -webkit-box-shadow: 0 2px 10px rgba(0, 0, 0, .6); box-shadow: 0 2px 10px rgba(0, 0, 0, .6); }
+  a { color: #f0624a; text-decoration: none; cursor: pointer; }
+  a:hover { color: #ff9a80; }
+  .mason { font-family: MasonSansAlternate, Cinzel, Arial, sans-serif; font-weight: normal; letter-spacing: .05em; }
+  div, a { -webkit-box-sizing: border-box; box-sizing: border-box; }
+  .cut { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+  .fill { position: absolute; left: 0; top: 0; width: 100%; height: 100%; }
 
-  /* Play now: one card, one button. The Dawngate itself stands behind the button. */
-  #play { position: relative; height: 150px; overflow: hidden;
-          background: rgba(22, 24, 24, .88) url(game://UI/XHTML/labs/images/picture1.png) no-repeat 640px -16px;
-          background-size: 520px 170px; }
-  #play .shade { position: absolute; left: 0; top: 0; width: 1120px; height: 150px;
-                 background: -webkit-linear-gradient(left, rgba(22, 24, 24, .96) 0%, rgba(22, 24, 24, .9) 48%, rgba(22, 24, 24, .15) 78%, rgba(22, 24, 24, .35) 100%); }
-  #play .label { position: absolute; left: 26px; top: 16px; }
-  #playTitle { position: absolute; left: 26px; top: 40px; width: 700px; font-size: 30px; white-space: nowrap;
-               overflow: hidden; text-overflow: ellipsis; }
-  #playLine { position: absolute; left: 26px; top: 84px; width: 700px; font-size: 18px; color: #cfd4b3; white-space: nowrap; }
-  #playNote { position: absolute; left: 26px; top: 112px; width: 700px; font-size: 14px; white-space: nowrap; }
-  #playBtn { position: absolute; left: 850px; top: 47px; width: 230px; height: 56px; line-height: 56px; text-align: center;
-             font-family: MasonSansAlternate, Cinzel, Arial, sans-serif; font-size: 24px; letter-spacing: 5px; color: #fbeedd;
-             background: -webkit-linear-gradient(top, #e05a33 0%, #b93a1f 48%, #8f2513 100%);
-             border: 1px solid #f19a6d; -webkit-border-radius: 3px; border-radius: 3px;
-             -webkit-box-shadow: 0 0 14px rgba(232, 92, 50, .55), inset 0 1px 0 rgba(255, 220, 190, .35);
-             box-shadow: 0 0 14px rgba(232, 92, 50, .55), inset 0 1px 0 rgba(255, 220, 190, .35);
-             text-shadow: 0 1px 2px rgba(0, 0, 0, .7); cursor: pointer; }
-  #playBtn:hover { background: -webkit-linear-gradient(top, #f06a40 0%, #cc4526 48%, #a02c17 100%); }
+  /* the page ends above the menu's bottom bar (friends, chat, mail), which reaches 1.1 em into the view, with an edge as the menu's */
+  #wrap { position: absolute; left: 0; right: 0; top: 0; bottom: 1.1em; min-width: 100em; overflow: hidden; font-size: 10px; }
+  #edge { position: absolute; left: 0; right: 0; bottom: 0; height: .7em; background: -webkit-linear-gradient(top, rgba(0, 0, 0, 0) 0%, rgba(0, 0, 0, .75) 100%); border-bottom: 2px solid #3d352f; pointer-events: none; }
 
-  /* The live strip. */
-  #live { margin-top: 10px; margin-bottom: 14px; height: 50px; }
-  #live .cell { float: left; width: 278px; height: 50px; border-left: 1px solid rgba(179, 129, 78, .22); }
-  #live .cell.first { border-left: 0; }
-  #live .num { display: block; margin: 5px 0 0 22px; font-family: MasonSansAlternate, Cinzel, Arial, sans-serif;
-               font-size: 22px; color: #8fd8cc; letter-spacing: 1px; text-shadow: 0 0 8px rgba(80, 200, 190, .35); }
-  #live .what { display: block; margin: 0 0 0 22px; font-size: 12px; color: #9a9d8d; letter-spacing: 1px; }
+  /* the scene, and the dark that keeps text on it readable */
+  #scene { background: no-repeat 50% 12%; background-size: cover; }
+  #dim { background: -webkit-linear-gradient(left, rgba(14, 12, 13, .95) 0%, rgba(14, 12, 13, .84) 19%, rgba(14, 12, 13, .72) 36%, rgba(14, 12, 13, .3) 52%, rgba(14, 12, 13, 0) 68%); }
+  #ground { position: absolute; left: 0; bottom: 0; width: 100%; height: 30em; background: -webkit-linear-gradient(top, rgba(14, 12, 13, 0) 0%, rgba(14, 12, 13, .88) 75%); }
+  #ceil { position: absolute; left: 0; top: 0; width: 100%; height: 6em; background: -webkit-linear-gradient(top, rgba(14, 12, 13, .8) 0%, rgba(14, 12, 13, 0) 100%); }
 
-  /* Lists. */
-  .section { margin-top: 4px; }
-  .section h2 { margin: 0 0 6px 0; font-weight: normal; font-size: 18px; }
-  .section h2 .more { float: right; font-family: FrizQuaReg, Arial, sans-serif; font-size: 13px; letter-spacing: 0; margin-top: 3px; }
-  .col { float: left; width: 549px; }
-  .col.right { margin-left: 22px; }
-  .clear { clear: both; }
-  table.list { width: 100%; border-collapse: collapse; table-layout: fixed; }
-  table.list td { height: 27px; padding: 0 10px; border-top: 1px solid rgba(255, 255, 255, .05); white-space: nowrap;
-                  overflow: hidden; text-overflow: ellipsis; font-size: 14px; }
-  table.list tr.top td { border-top: 0; }
-  table.list th { height: 22px; padding: 0 10px; text-align: left; font-weight: normal; font-size: 12px; color: #8c8f80;
-                  letter-spacing: 1px; background: rgba(0, 0, 0, .25); }
-  table.list td.empty { color: #8c8f80; font-style: italic; }
-  .t1 { color: #7fb2e5; }
-  .t2 { color: #e58a7f; }
-  .live { color: #8fd8cc; }
-  .tag { display: inline-block; margin-left: 6px; padding: 0 5px; font-size: 11px; line-height: 16px; color: #9a9d8d;
-         border: 1px solid rgba(154, 157, 141, .45); -webkit-border-radius: 2px; border-radius: 2px; }
-  .rowwrap { padding: 6px 0 8px 0; }
+  /* buttons: the menu's own textures */
+  .red, .dark { display: inline-block; color: #ffffff; text-align: center; white-space: nowrap; background: no-repeat 0 0; background-size: 100% 100%; text-shadow: 0 1px 3px rgba(0, 0, 0, .8); }
+  .red { padding: 0 2.3em; font-size: 1.8em; line-height: 2.9em; min-width: 11.6em; background-image: url(home-ui/red.png); }
+  .red:hover { color: #ffffff; background-image: url(home-ui/red-on.png); }
+  .dark { padding: 0 1.5em; font-size: 1.4em; line-height: 2.5em; min-width: 8em; background-image: url(home-ui/dark.png); }
+  .dark:hover { color: #ffffff; background-image: url(home-ui/dark-on.png); }
 
-  #notes p { margin: 0; padding: 8px 14px; font-size: 14px; line-height: 1.4; border-top: 1px solid rgba(255, 255, 255, .05); }
-  #notes p.top { border-top: 0; }
-  #goto { padding: 12px 14px; }
-  #goto a { display: inline-block; margin: 0 10px 0 0; padding: 6px 18px; font-family: MasonSansAlternate, Cinzel, Arial, sans-serif;
-            font-size: 15px; letter-spacing: 2px; color: #cfd4b3; border: 1px solid rgba(179, 129, 78, .6);
-            background: -webkit-linear-gradient(top, rgba(70, 64, 56, .9) 0%, rgba(38, 36, 33, .9) 100%); }
-  #goto a:hover { border-color: #b3814e; color: #ffffff; }
-  .foot { margin-top: 14px; font-size: 12px; color: #77796d; text-align: center; }
+  /* the topics */
+  #rail { position: absolute; left: 0; top: 0; bottom: 0; width: 28em; border-right: 1px solid rgba(224, 204, 177, .16); }
+  .topic { position: relative; display: block; height: 7em; overflow: hidden; color: #cbbda9; }
+  .topic .pic { position: absolute; left: 1.6em; top: 1.1em; width: 4.8em; height: 4.8em; background: #1b1817 no-repeat 50% 50%; background-size: cover; border: 1px solid #000000;
+                -webkit-box-shadow: 0 0 0 1px rgba(224, 204, 177, .34); box-shadow: 0 0 0 1px rgba(224, 204, 177, .34); }
+  .icon { background: url(home-ui/icons.png) no-repeat; }
+  .topic .in { display: table-cell; height: 7em; padding-left: 7.9em; vertical-align: middle; }
+  .topic .t { width: 11.8em; font-size: 1.6em; line-height: 1.24em; max-height: 2.48em; overflow: hidden; }
+  .topic .s { width: 14.6em; margin-top: .1em; font-size: 1.3em; line-height: 1.3em; color: #9d968d; }
+  .topic:hover { color: #ffffff; background: rgba(224, 204, 177, .07); }
+  .topic.on { color: #ffffff; background: -webkit-linear-gradient(left, rgba(175, 50, 33, .72) 0%, rgba(128, 7, 5, .18) 75%, rgba(128, 7, 5, 0) 100%); }
+  .topic.on .s { color: #e0ccb1; }
+  .topic.on .pic { -webkit-box-shadow: 0 0 0 1px #e0ccb1; box-shadow: 0 0 0 1px #e0ccb1; }
+  #topics { padding-top: 1em; }
+  #all { position: absolute; left: 0; right: 0; bottom: 0; height: 6.4em; border-top: 1px solid rgba(224, 204, 177, .16); }
+  #all i { position: absolute; left: 2.5em; top: 1.7em; width: 3em; height: 3em; background-size: 15em 3em; background-position: -12em 0; }
+  #all .in { height: 6.4em; }
+
+  /* the topic being shown */
+  #mid { position: absolute; left: 28em; right: 35em; top: 0; bottom: 0; }
+  #hero { position: absolute; left: 3.4em; right: 2em; top: 3.4em; }
+  .kick { font-size: 1.5em; line-height: 1.4em; color: #ff7d5f; letter-spacing: .04em; text-shadow: 0 1px 3px #000000; }
+  .kick span { color: #d3c5b1; letter-spacing: 0; }
+  #hero h1 { margin: .12em 0 .3em 0; width: 12.2em; font-size: 4.4em; line-height: 1.12em; max-height: 3.36em; overflow: hidden; color: #ffffff; text-shadow: 0 2px 6px #000000; }
+  #hero p { margin: 0; width: 23em; font-size: 1.75em; line-height: 1.45em; max-height: 7.25em; overflow: hidden; color: #e6ded3; text-shadow: 0 1px 4px #000000; }
+  #hero .do { margin-top: 2.6em; }
+  #hero .do .dark { margin-left: .8em; font-size: 1.6em; line-height: 2.9em; vertical-align: top; }
+
+  /* Discord, X, website */
+  #social { position: absolute; left: 3.4em; right: 2.4em; bottom: 4.3em; height: 8.4em; }
+  #social a { position: relative; float: left; height: 100%; overflow: hidden; background: rgba(20, 17, 18, .84); border: 1px solid #000000; color: #b4b1ad;
+              -webkit-box-shadow: 0 0 0 1px rgba(224, 204, 177, .26); box-shadow: 0 0 0 1px rgba(224, 204, 177, .26); }
+  #social a:hover { -webkit-box-shadow: 0 0 0 1px #e0ccb1; box-shadow: 0 0 0 1px #e0ccb1; background: rgba(48, 27, 24, .92); }
+  #social i { position: absolute; left: 0; top: 0; width: 7em; height: 100%; background: -webkit-linear-gradient(top, #453c44 0%, #2c282e 60%, #1f1c20 100%); }
+  #social i b { position: absolute; left: 1.2em; top: 1.8em; width: 4.6em; height: 4.6em; background-size: 23em 4.6em; }
+  #social .t { position: absolute; left: 4.4em; top: .82em; font-size: 1.85em; line-height: 1.3em; color: #ffffff; white-space: nowrap; }
+  #social .s { position: absolute; left: 5.43em; top: 3.05em; font-size: 1.5em; line-height: 1.3em; white-space: nowrap; }
+  #discord { width: 32%; }
+  #x { width: 32%; margin: 0 2%; } #x i b { background-position: -4.6em 0; }
+  #site { width: 32%; } #site i b { background-position: -9.2em 0; }
+  #legal { position: absolute; left: 0; right: 0; bottom: 1.1em; font-size: 1.2em; line-height: 1.3em; color: #a49c92; text-align: center; white-space: nowrap; }
+
+  /* play with others */
+  #play { position: absolute; right: 0; top: 0; bottom: 0; width: 35em; overflow: hidden; background: rgba(16, 14, 15, .9); border-left: 1px solid rgba(224, 204, 177, .16); }
+  .pad { padding: 0 1.8em; }
+  #online { height: 7em; overflow: hidden; background: -webkit-linear-gradient(top, rgba(128, 28, 16, .62) 0%, rgba(60, 20, 14, .35) 100%); border-bottom: 1px solid rgba(224, 204, 177, .16); }
+  #online .n { float: left; margin: 0 -.1em 0 .47em; font-size: 3.8em; line-height: 1.84em; color: #ffffff; }
+  #online .w { float: left; margin: 1em 0 0 1.16em; font-size: 1.55em; line-height: 1.4em; color: #f0e8de; white-space: nowrap; }
+  #online .w span { color: #bdb3a6; }
+  .queue { position: relative; height: 10em; border-bottom: 1px solid #2c2926; }
+  .queue .t { padding-top: .8em; font-size: 1.75em; line-height: 1.3em; color: #ffffff; }
+  .queue .s { font-size: 1.45em; line-height: 1.4em; width: 13.6em; }
+  .queue .dark { position: absolute; right: 1.2em; top: 1.1em; }
+  .bar { position: relative; height: .7em; overflow: hidden; background: #2b2826; }
+  .bar i { display: block; height: 100%; background: -webkit-linear-gradient(left, #af3221 0%, #ff7d4f 100%); }
+  .queue .bar { position: absolute; left: 1.8em; right: 1.8em; bottom: 1.4em; }
+  .hd { position: relative; height: 3.8em; }
+  .hd h2 { margin: 0; padding-top: .7em; font-size: 1.7em; line-height: 1.3em; color: #f0624a; }
+  .hd a { position: absolute; right: 1.25em; top: .92em; font-size: 1.45em; line-height: 1.4em; white-space: nowrap; }
+  .row { position: relative; height: 4.8em; border-top: 1px solid #262321; }
+  a.row { display: block; color: #b4b1ad; }
+  a.row:hover { background: rgba(240, 98, 74, .13); }
+  .row .a { position: absolute; left: 1.2em; top: .34em; width: 15.6em; font-size: 1.55em; line-height: 1.35em; color: #ffffff; }
+  .row .b { position: absolute; left: 1.33em; bottom: .36em; width: 18.4em; font-size: 1.35em; line-height: 1.3em; }
+  .row .c { position: absolute; right: 1.15em; top: .34em; font-size: 1.55em; line-height: 1.35em; color: #ffffff; text-align: right; white-space: nowrap; }
+  .row .d { position: absolute; right: 1.33em; bottom: .36em; font-size: 1.35em; line-height: 1.3em; text-align: right; white-space: nowrap; }
+  .row .bar { position: absolute; right: 1.8em; bottom: .95em; width: 7em; height: .55em; }
+  .row .go { color: #7fd6a4; }
+  .none { padding: .5em 1.24em .9em 1.24em; font-size: 1.45em; line-height: 1.35em; border-top: 1px solid #262321; }
+
+  /* patch notes, opened over the scene; the topics and the live games stay */
+  #reader { display: none; position: absolute; left: 0; top: 0; right: 0; bottom: 0; overflow-x: hidden; overflow-y: auto; background: rgba(16, 14, 15, .93); }
+  #reader .top { padding: 3.2em 3em 0 3em; text-align: center; }
+  #reader h1 { margin: 0; font-size: 3.4em; line-height: 1.2em; color: #ffffff; }
+  #reader .by { margin-top: .5em; font-size: 1.5em; line-height: 1.4em; color: #d3c5b1; }
+  .rule { position: relative; height: 1px; margin: 2em 4.5em 0 4.5em; background: -webkit-linear-gradient(left, rgba(224, 204, 177, 0) 0%, rgba(224, 204, 177, .6) 50%, rgba(224, 204, 177, 0) 100%); }
+  .rule i { position: absolute; left: 50%; top: -.4em; width: .8em; height: .8em; margin-left: -.4em; background: #ee3738; -webkit-transform: rotate(45deg); }
+  #body { padding: 1.6em 7em 1em 7em; }
+  #body h4 { margin: 1.1em 0 .45em 0; padding-bottom: .3em; font-size: 2em; line-height: 1.25em; color: #f0624a; font-weight: normal; border-bottom: 1px solid rgba(224, 204, 177, .16); }
+  #body p, #body li { font-size: 1.7em; line-height: 1.55em; color: #d6cfc6; }
+  #body p { margin: 0 0 .8em 0; }
+  #body ul { margin: 0 0 1.2em 0; padding: 0; list-style: none; }
+  #body li { position: relative; margin: .2em 0; padding-left: 1.3em; }
+  #body li i { position: absolute; left: .3em; top: .6em; width: .38em; height: .38em; background: #ee3738; -webkit-transform: rotate(45deg); }
+  #body b { color: #ffffff; font-weight: normal; }
+  #reader .do { padding: .6em 7em 3em 7em; text-align: center; }
+  #reader .do a { margin: 0 .4em; }
+  .old { position: relative; display: block; height: 7em; margin: 0 -1.6em; border-bottom: 1px solid rgba(224, 204, 177, .12); color: #b4b1ad; }
+  .old:hover { background: rgba(224, 204, 177, .07); color: #b4b1ad; }
+  .old .pic { position: absolute; left: 1.6em; top: 1.1em; width: 4.8em; height: 4.8em; background: no-repeat 50% 50%; background-size: cover; border: 1px solid #000000; -webkit-box-shadow: 0 0 0 1px rgba(224, 204, 177, .34); box-shadow: 0 0 0 1px rgba(224, 204, 177, .34); }
+  .old .t { position: absolute; left: 4.4em; right: 9em; top: .7em; font-size: 1.8em; line-height: 1.3em; color: #ffffff; }
+  .old .s { position: absolute; left: 5.28em; right: 11em; top: 2.55em; font-size: 1.5em; line-height: 1.3em; }
+  .old .d { position: absolute; right: 1.07em; top: 1.65em; font-size: 1.5em; line-height: 1.3em; color: #d3c5b1; }
 </style>
 <script type="text/javascript">
-  // Calls a function of the client's native Client object; null if there is none (e.g. in a browser).
+  var DISCORD = "https://discord.gg/6xxHSuSE9V", X = "https://x.com/DawngateReborn", SITE = "https://dawngatereborn.com/";
+  // The Builds and Guides forum in our Discord. An invite link made on that forum works here too, and lets new players join.
+  var GUIDES = "https://discord.com/channels/1579237244781461546/1579239570682290176";
+  // The only addresses the page may open: our site, our X account and Discord.
+  var OUTSIDE = /^https:\/\/(dawngatereborn\.com\/[\w\/.-]*|x\.com\/DawngateReborn|discord\.gg\/[A-Za-z0-9-]{2,32}(\?event=\d{15,21})?|discord\.com\/(channels|events)\/\d{15,21}(\/\d{15,21}){1,2})$/;
+
+  // The Shapers with art in home-art/: a patch note without its own picture shows the first Shaper its title or text names.
+  var ART = ["Amarynth", "Ashabel", "Basko", "Cerulean", "Desecrator", "Dibs", "Faris", "Fenmore", "Flin", "Freia", "Kahgen", "Kel", "Kensu", "Kindra", "King of Masks", "Lillin", "Marah", "Mikella", "Mina", "Moya", "Nissa", "Petrus", "Raina", "Renzo", "Rezen", "Sakari", "Salous", "Tess", "Varion", "Vex", "Viyana", "Voluc", "Zalgus", "Zeri"];
+  var ART_ANY = ["Voluc", "Tess", "Petrus", "Mina", "Flin", "Kindra"];
+  var MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
+  var DAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
+  var DOT = " \u00b7 ";
+
+  // ---- The client ----
   function clientCall(name) {
     try {
       if (typeof Client != "undefined" && Client && typeof Client[name] == "function") {
@@ -101,427 +168,427 @@
     } catch (e) {}
     return null;
   }
+  // Menu screens (the client's MainMenuContent): 5 PLAY, 9 Custom Games, 2 Help.
+  function show(content) { clientCall("requestMainMenuContent", content); return false; }
+  function openHistory(where) { location.href = "history.html" + where; return false; }
+  function openLink(url) { if (OUTSIDE.test(url)) { clientCall("openExternalBrowser", url); } return false; }
 
-  // Main menu content ids (the client's MainMenuContent): 5 the PLAY screen, 9 Custom Games, 12 Collection,
-  // 10 Profile, 11 Leaderboard, 0 Lore, 2 Help.
-  function show(content) {
-    clientCall("requestMainMenuContent", content);
-    return false;
-  }
-
-  // The match history (history.html beside this page) in this same view: "" the recent games, "#match=<id>" a match.
-  function openHistory(where) {
-    location.href = "history.html" + where;
-    return false;
-  }
-
-  var POLL_MS = 10000;
-  var SEP = " " + String.fromCharCode(183) + " ";  // a middle dot, kept out of the ASCII source
-  var data = null;       // the last home.json
-  var gotAt = 0;         // when it came (ms, our clock): its times count from here
-  var playContent = 5;   // what the Play now button opens
-  var tickers = [];      // {el, base, dir, fmt}: a time that changes every second
-  var polls = 0;
-  var lastLists = "";
-
+  // ---- Small tools ----
   function el(id) { return document.getElementById(id); }
   function now() { return (new Date()).getTime(); }
-
-  function setText(node, text) {
-    if (typeof node == "string") { node = el(node); }
-    if (!node) { return; }
-    var t = text == null ? "" : String(text);
-    if (node.firstChild && node.firstChild.nodeType == 3 && !node.firstChild.nextSibling) {
-      if (node.firstChild.nodeValue != t) { node.firstChild.nodeValue = t; }
-      return;
-    }
-    while (node.firstChild) { node.removeChild(node.firstChild); }
-    node.appendChild(document.createTextNode(t));
-  }
-
-  function make(tag, cls, text) {
+  function list(v) { return v && v.length && typeof v != "string" ? v : []; }
+  function num(v) { return typeof v == "number" && v > 0 ? Math.floor(v) : 0; }
+  function clear(n) { while (n.firstChild) { n.removeChild(n.firstChild); } return n; }
+  function setText(id, t) { clear(el(id)).appendChild(document.createTextNode(t == null ? "" : String(t))); }
+  function add(into, tag, cls, text) {
     var n = document.createElement(tag);
     if (cls) { n.className = cls; }
     if (text != null) { n.appendChild(document.createTextNode(String(text))); }
+    into.appendChild(n);
     return n;
   }
-
+  function plural(n, one, many) { return n + " " + (n == 1 ? one : many); }
   function pad2(n) { return n < 10 ? "0" + n : "" + n; }
-
-  // 0:42, 12:34, 1:02:03
   function clock(sec) {
     sec = Math.max(0, Math.floor(sec));
     var h = Math.floor(sec / 3600), m = Math.floor(sec / 60) % 60, s = sec % 60;
-    return h > 0 ? h + ":" + pad2(m) + ":" + pad2(s) : m + ":" + pad2(s);
+    return h ? h + ":" + pad2(m) + ":" + pad2(s) : m + ":" + pad2(s);
   }
-
   function ago(sec) {
-    sec = Math.max(0, Math.floor(sec));
     if (sec < 60) { return "just now"; }
     if (sec < 3600) { return Math.floor(sec / 60) + " min ago"; }
     if (sec < 86400) { return Math.floor(sec / 3600) + " h ago"; }
-    return Math.floor(sec / 86400) + " d ago";
+    return plural(Math.floor(sec / 86400), "day ago", "days ago");
   }
-
-  function plural(n, one, many) { return n + " " + (n == 1 ? one : many); }
-
-  // A ticker counts from the home.json it was made from (at: when that came), so a list that isn't rebuilt
-  // keeps counting without a jump.
-  function addTicker(node, base, dir, fmt) {
-    tickers.push({ el: node, base: base, at: gotAt || now(), dir: dir, fmt: fmt });
-    tickOne(tickers[tickers.length - 1]);
+  // An RFC 3339 time as a Date in the player's own time zone, or null.
+  function when(s) {
+    var m = /^(\d{4})-(\d\d)-(\d\d)T(\d\d):(\d\d):(\d\d)(?:\.\d+)?(?:Z|([+-])(\d\d):(\d\d))$/.exec(s || "");
+    if (!m) { return null; }
+    var t = Date.UTC(+m[1], m[2] - 1, +m[3], +m[4], +m[5], +m[6]);
+    if (m[7]) { t -= (m[7] == "-" ? -1 : 1) * (m[8] * 60 + +m[9]) * 60000; }
+    return new Date(t);
   }
-
-  function tickOne(t) {
-    var v = t.base + t.dir * (now() - t.at) / 1000;
-    setText(t.el, t.fmt(v < 0 ? 0 : v));
-  }
-
-  function tick() {
-    for (var i = 0; i < tickers.length; i++) { tickOne(tickers[i]); }
-  }
-
-  function list(v) { return v && v.length ? v : []; }
-
-  // ---- Play now -------------------------------------------------------------------------------------
-  function startsText(sec) { return sec <= 0 ? "starting now" : "starts in " + clock(sec); }
-
-  function renderPlay(d) {
-    var q = d ? d.queue : null;
-    var title = el("playTitle"), line = el("playLine"), note = el("playNote"), btn = el("playBtn");
-    var lineText = "", noteText = "", ticking = null;
-    var lobby = null, games = d ? list(d.customGames) : [];
-    for (var i = 0; i < games.length; i++) {
-      var g = games[i];
-      if (!g.private && g.players < g.seats && (!lobby || g.players > lobby.players)) { lobby = g; }
-    }
-    // Remove the old Play now tickers (the list tickers are rebuilt with the lists).
-    var kept = [];
-    for (var k = 0; k < tickers.length; k++) { if (!tickers[k].play) { kept.push(tickers[k]); } }
-    tickers = kept;
-
-    if (q && q.players > 0) {
-      setText(title, q.players + " of " + q.capacity + " in the PvP queue");
-      var fill = q.botsFill && q.players < q.capacity ? " (bots fill the empty seats)" : "";
-      if (q.startsInSec != null) {
-        ticking = { base: q.startsInSec, fill: fill };
-      } else if (q.players < q.minPlayers) {
-        lineText = "needs " + plural(q.minPlayers - q.players, "more player", "more players") + " to start" + fill;
-      } else {
-        lineText = "waiting for players" + fill;
-      }
-      noteText = "Join them: PLAY, then QUEUE SOLO on the Versus tab.";
-      setText(btn, "PLAY");
-      playContent = 5;
-    } else if (lobby) {
-      setText(title, lobby.title || "Custom game");
-      lineText = "Custom game" + SEP + lobby.map + SEP + lobby.players + " of " + lobby.seats + " seats taken";
-      noteText = lobby.bots ? "Bots fill the empty seats when it starts." : "Open to join now.";
-      setText(btn, "BROWSE GAMES");
-      playContent = 9;
-    } else {
-      setText(title, "Quiet right now");
-      lineText = "Start a practice match against bots: PLAY, then Practice.";
-      if (q && q.botsFill) {
-        noteText = "Or queue for PvP: if no one joins within " + clock(q.fillAfterSec) + ", bots fill the empty seats.";
-      } else if (q) {
-        noteText = "Or queue for PvP and wait for other players.";
-      }
-      setText(btn, "PLAY");
-      playContent = 5;
-    }
-    btn.style.fontSize = playContent == 9 ? "19px" : "24px";
-    btn.style.letterSpacing = playContent == 9 ? "3px" : "5px";
-    if (ticking) {
-      var fillText = ticking.fill;
-      var t = { el: line, base: ticking.base, at: gotAt || now(), dir: -1, play: true,
-                fmt: function (v) { return startsText(Math.ceil(v)) + fillText; } };
-      tickers.push(t);
-      tickOne(t);
-    } else {
-      setText(line, lineText);
-    }
-    setText(note, noteText);
-  }
-
-  function playClicked() { return show(playContent); }
-
-  // ---- The live strip -------------------------------------------------------------------------------
-  function renderLive(d) {
-    var o = d ? d.online : null;
-    setText("liveOnline", o ? o.players : "-");
-    setText("liveInMatches", o ? o.inMatches : "-");
-    setText("liveMatches", o ? o.matches : "-");
-    setText("liveRelease", d && d.server && d.server.release ? d.server.release : "-");
-    setText("liveMatchesWhat", o && o.matches == 1 ? "match running" : "matches running");
-  }
-
-  // ---- Happening now and Just finished --------------------------------------------------------------
-  // "2 + 3 bots", "2 players", "5 bots"
-  function sideText(humans, bots) {
-    if (humans > 0 && bots > 0) { return humans + " + " + plural(bots, "bot", "bots"); }
-    if (humans > 0) { return plural(humans, "player", "players"); }
-    return bots > 0 ? plural(bots, "bot", "bots") : "nobody";
-  }
-
-  function emptyRow(tbody, cols, text) {
-    var tr = make("tr", "top"), td = make("td", "empty", text);
-    td.colSpan = cols;
-    tr.appendChild(td);
-    tbody.appendChild(tr);
-  }
-
-  function fillBody(id) {
-    var tb = el(id);
-    while (tb.firstChild) { tb.removeChild(tb.firstChild); }
-    return tb;
-  }
-
-  function renderMatches(d) {
-    var tb = fillBody("matchRows"), ms = d ? list(d.matches) : [];
-    if (!ms.length) { emptyRow(tb, 3, d ? "No matches running." : "-"); }
-    for (var i = 0; i < ms.length && i < 4; i++) {
-      var m = ms[i], tr = make("tr", i == 0 ? "top" : "");
-      tr.appendChild(make("td", "", m.kind + SEP + m.map));
-      var sides = make("td", "");
-      sides.appendChild(make("span", "t1", sideText(m.teams[0].humans, m.teams[0].bots)));
-      sides.appendChild(make("span", "muted", "  vs  "));
-      sides.appendChild(make("span", "t2", sideText(m.teams[1].humans, m.teams[1].bots)));
-      tr.appendChild(sides);
-      var when = make("td", "live");
-      when.style.textAlign = "right";
-      tr.appendChild(when);
-      if (m.state == "playing") {
-        addTicker(when, m.elapsedSec, 1, clock);
-      } else {
-        setText(when, m.state == "starting" ? "starting" : "ending");
-      }
-      tb.appendChild(tr);
-    }
-    setText("matchMore", ms.length > 4 ? "+" + (ms.length - 4) + " more" : "");
-  }
-
-  function renderCustom(d) {
-    var tb = fillBody("customRows"), gs = d ? list(d.customGames) : [];
-    if (!gs.length) { emptyRow(tb, 3, d ? "No open custom games." : "-"); }
-    for (var i = 0; i < gs.length && i < 4; i++) {
-      var g = gs[i], tr = make("tr", i == 0 ? "top" : ""), name = make("td", "");
-      name.appendChild(document.createTextNode(g.title || "Custom game"));
-      if (g.private) { name.appendChild(make("span", "tag", "password")); }
-      if (g.bots) { name.appendChild(make("span", "tag", "bots")); }
-      tr.appendChild(name);
-      tr.appendChild(make("td", "muted", g.map));
-      var seats = make("td", "", g.players + " / " + g.seats);
-      seats.style.textAlign = "right";
-      tr.appendChild(seats);
-      tb.appendChild(tr);
-    }
-    setText("customMore", gs.length > 4 ? "+" + (gs.length - 4) + " more" : "");
-  }
-
-  function shapersText(side) {
-    var names = [], unknown = 0, s = list(side.shapers);
-    for (var i = 0; i < s.length; i++) { if (s[i]) { names.push(s[i]); } else { unknown++; } }
-    if (unknown) { names.push(plural(unknown, "player", "players")); }
-    if (side.bots > 0) { names.push(plural(side.bots, "bot", "bots")); }
-    return names.length ? names.join(", ") : "-";
-  }
-
-  // A map's own victory names its score (kills, the teams' kills, only for those ends): "Team 1 won the kill race
-  // 20-17", "Team 1 won on time 12-9", "Team 1 won in sudden death"; a Binding race's (bindings, the teams' destroyed
-  // enemy Bindings): "Team 1 won the Binding race 3-1", "Team 1 won on time with more Bindings 2-1".
-  function resultText(r) {
-    if (r.winner != 1 && r.winner != 2) { return "No winner"; }
-    var DASH = String.fromCharCode(8211);
-    var k = r.kills, score = k && k.length == 2 ? " " + k[r.winner - 1] + DASH + k[2 - r.winner] : "";
-    var b = r.bindings, bind = b && b.length == 2 ? " " + b[r.winner - 1] + DASH + b[2 - r.winner] : "";
-    if (r.reason == "kills") { return "Team " + r.winner + " won the kill race" + score; }
-    if (r.reason == "bindings") { return "Team " + r.winner + " won the Binding race" + bind; }
-    if (r.reason == "time" && bind && b[0] != b[1]) { return "Team " + r.winner + " won on time with more Bindings" + bind; }
-    if (r.reason == "time") { return "Team " + r.winner + " won on time" + score; }
-    if (r.reason == "suddenDeath") { return "Team " + r.winner + " won in sudden death"; }
-    var why = r.reason == "guardian" ? " (Guardian fell)" : r.reason == "surrender" ? " (surrender)" : "";
-    return "Team " + r.winner + " won" + why;
-  }
-
-  function renderResults(d) {
-    var tb = fillBody("resultRows"), rs = d ? list(d.results) : [];
-    if (!rs.length) { emptyRow(tb, 6, d ? "No match has finished since the server started." : "-"); }
-    for (var i = 0; i < rs.length && i < 5; i++) {
-      var r = rs[i], tr = make("tr", i == 0 ? "top" : "");
-      if (r.matchId > 0) {
-        // A stored match: its stats on the history page (0 = not stored, no link).
-        var mc = make("td", ""), ml = make("a", "", r.kind + SEP + r.map);
-        ml.onclick = (function (id) { return function () { return openHistory("#match=" + id); }; })(r.matchId);
-        mc.appendChild(ml);
-        tr.appendChild(mc);
-      } else {
-        tr.appendChild(make("td", "", r.kind + SEP + r.map));
-      }
-      tr.appendChild(make("td", r.winner == 1 ? "t1" : r.winner == 2 ? "t2" : "muted", resultText(r)));
-      tr.appendChild(make("td", "", clock(r.durationSec)));
-      tr.appendChild(make("td", "t1", shapersText(r.teams[0])));
-      tr.appendChild(make("td", "t2", shapersText(r.teams[1])));
-      var when = make("td", "muted");
-      when.style.textAlign = "right";
-      tr.appendChild(when);
-      addTicker(when, r.endedAgoSec, 1, ago);
-      tb.appendChild(tr);
-    }
-  }
-
-  function renderNotes(d) {
-    var box = el("notes"), s = d ? d.server : null, notes = [];
-    if (s && s.halloween) {
-      notes.push("Halloween on this server: candles, pumpkins and tombs decorate the Dawngate.");
-    }
-    var maps = s ? list(s.customMaps) : [];
-    for (var i = 0; i < maps.length; i++) {
-      if (maps[i] == "Anshavar Pass") {
-        notes.push("Anshavar Pass, the unfinished one-lane map, is open in custom games: choose it under Map: in CREATE GAME.");
-      } else {
-        notes.push(maps[i] + " is open in custom games: choose it under Map: in CREATE GAME.");
-      }
-    }
-    while (box.firstChild) { box.removeChild(box.firstChild); }
-    for (var j = 0; j < notes.length; j++) { box.appendChild(make("p", j == 0 ? "top" : "", notes[j])); }
-    el("notesSection").style.display = notes.length ? "block" : "none";
-  }
-
-  // The lists are rebuilt only when they change; their times tick in place and aren't part of the key.
-  function noTimes(k, v) { return k == "elapsedSec" || k == "minutes" || k == "endedAgoSec" ? undefined : v; }
-
-  function renderLists(d) {
-    var key = d ? JSON.stringify([d.matches, d.customGames, d.results, d.server], noTimes) : "none";
-    if (key == lastLists && d) {
-      return;
-    }
-    lastLists = key;
-    var kept = [];
-    for (var k = 0; k < tickers.length; k++) { if (tickers[k].play) { kept.push(tickers[k]); } }
-    tickers = kept;
-    renderMatches(d);
-    renderCustom(d);
-    renderResults(d);
-    renderNotes(d);
-  }
-
-  function render(d) {
-    renderPlay(d);
-    renderLive(d);
-    renderLists(d);
-  }
-
-  // ---- Polling --------------------------------------------------------------------------------------
-  function poll() {
-    var x;
+  function day(d) { return d ? d.getDate() + " " + MONTHS[d.getMonth()] + (d.getFullYear() == (new Date()).getFullYear() ? "" : " " + d.getFullYear()) : ""; }
+  function hour(d) { var h = d.getHours(); return (h % 12 || 12) + ":" + pad2(d.getMinutes()) + (h < 12 ? " AM" : " PM"); }
+  function get(url, done) {
+    var x = new XMLHttpRequest(), over = false;
+    function end(d) { if (!over) { over = true; done(d); } }
     try {
-      x = new XMLHttpRequest();
-      x.open("GET", "home.json?n=" + (++polls), true);
+      x.open("GET", url + "?n=" + now(), true);
       x.onreadystatechange = function () {
         if (x.readyState != 4) { return; }
         var d = null;
-        if (x.status == 200) {
-          try { d = JSON.parse(x.responseText); } catch (e) { d = null; }
-        }
-        if (d && d.version == 1) {
-          data = d;
-          gotAt = now();
-          render(d);
-        } else if (!data) {
-          render(null);
-        }
-        setTimeout(poll, POLL_MS);
+        if (x.status == 200) { try { d = JSON.parse(x.responseText); } catch (e) {} }
+        end(d);
       };
       x.send(null);
-    } catch (e) {
-      if (!data) { render(null); }
-      setTimeout(poll, POLL_MS);
+    } catch (e) { end(null); }
+  }
+
+  // Times that move every second.
+  var tickers = [];
+  function ticker(node, base, dir, fmt) {
+    var t = { el: node, base: base, at: now(), dir: dir, fmt: fmt };
+    tickers.push(t);
+    tickOne(t);
+  }
+  function tickOne(t) {
+    var s = t.fmt(Math.max(0, t.base + t.dir * (now() - t.at) / 1000)), c = t.el.firstChild;
+    if (!c) { t.el.appendChild(document.createTextNode(s)); } else if (c.nodeValue != s) { c.nodeValue = s; }
+  }
+  function tick() {
+    fit();
+    for (var i = 0; i < tickers.length; i++) { tickOne(tickers[i]); } }
+
+  // ---- Play with others ----
+  var polled = false, liveKey = "";
+
+  function bar(into, n, of) {
+    var i = add(add(into, "div", "bar"), "i");
+    i.style.width = Math.min(100, of > 0 ? Math.round(100 * n / of) : 0) + "%";
+  }
+  function row(box, a, b, c, d, click) {
+    var r = add(box, click ? "a" : "div", "row");
+    if (click) { r.onclick = click; }
+    add(r, "div", "a cut", a);
+    add(r, "div", "b cut", b);
+    var top = add(r, "div", "c", c);
+    if (d != null) { add(r, "div", "d", d); }
+    return { row: r, top: top };
+  }
+  function head(box, title, link, click) {
+    var h = add(box, "div", "hd pad");
+    add(h, "h2", "mason", title);
+    if (link) { add(h, "a", "", link).onclick = click; }
+  }
+  function side(t) {
+    var h = num(t && t.humans), b = num(t && t.bots);
+    return h && b ? h + " + " + plural(b, "bot", "bots") : h ? plural(h, "player", "players") : plural(b, "bot", "bots");
+  }
+  function names(t) {
+    var s = list(t && t.shapers), out = [];
+    for (var i = 0; i < s.length; i++) { if (s[i]) { out.push(s[i]); } }
+    if (out.length > 2) { out = [out[0], out[1] + " +" + (out.length - 2)]; }
+    return out.length ? out.join(", ") : "bots";
+  }
+
+  function drawQueue(d) {
+    var q = d.queue, box = clear(el("queue")), can = 0, i, g = list(d.customGames);
+    box.style.display = q ? "block" : "none";
+    if (!q) { return; }
+    var n = num(q.players);
+    add(box, "div", "t mason", "PvP queue");
+    var s = add(box, "div", "s cut");
+    if (!n) {
+      s.appendChild(document.createTextNode(q.botsFill ? "Bots fill in after " + clock(q.fillAfterSec) : "Nobody is waiting yet"));
+    } else if (q.startsInSec != null) {
+      ticker(s, q.startsInSec, -1, function (v) { return n + " of " + q.capacity + DOT + (v < 1 ? "starting now" : "starts in " + clock(v)); });
+    } else {
+      s.appendChild(document.createTextNode(n + " of " + q.capacity + DOT + (n < q.minPlayers ? plural(q.minPlayers - n, "more player", "more players") + " needed" : "waiting for players")));
+    }
+    add(box, "a", "dark mason", n ? "Join" : "Queue up").onclick = function () { return show(5); };
+    bar(box, n, q.capacity);
+  }
+
+  function drawLive(d) {
+    var box = clear(el("lists")), i, r, g = list(d.customGames), m = list(d.matches), f = list(d.results);
+    var left = 6 - (g.length ? 0 : 1);   // rows that fit
+
+    head(box, g.length ? "Open lobbies" + DOT + g.length : "Open lobbies", g.length ? "See all" : "Create one", function () { return show(9); });
+    var ng = Math.min(g.length, 3);
+    if (!ng) { add(box, "div", "none", "No lobby is open right now."); }
+    for (i = 0; i < ng; i++) {
+      r = row(box, g[i].title || "Custom game", g[i].map + (g[i].bots ? DOT + "bots fill in" : "") + (g[i].private ? DOT + "password" : ""),
+        num(g[i].players) + " / " + num(g[i].seats), null, function () { return show(9); });
+      bar(r.row, num(g[i].players), num(g[i].seats));
+    }
+    left -= ng;
+
+    if (m.length) {
+      head(box, "Playing now" + DOT + m.length);
+      var nm = Math.min(m.length, f.length ? Math.max(2, left - 2) : left);
+      nm = Math.min(nm, left);
+      for (i = 0; i < nm; i++) {
+        var t = list(m[i].teams), busy = m[i].state == "playing";
+        r = row(box, m[i].kind, m[i].map + DOT + side(t[0]) + " vs " + side(t[1]), busy ? null : m[i].state == "starting" ? "Starting" : "Ending");
+        r.top.className = "c go";
+        if (busy) { ticker(r.top, num(m[i].elapsedSec), 1, clock); }
+      }
+      left -= nm;
+    }
+    if (f.length && left > 0) {
+      head(box, "Just finished", "All games", function () { return openHistory(""); });
+      for (i = 0; i < f.length && i < left; i++) {
+        var id = num(f[i].matchId), w = f[i].winner;
+        r = row(box, f[i].kind + DOT + (w == 1 || w == 2 ? "Team " + w + " won" : "no winner"),
+          names(list(f[i].teams)[0]) + " vs " + names(list(f[i].teams)[1]), clock(num(f[i].durationSec)), "",
+          id ? (function (id) { return function () { return openHistory("#match=" + id); }; })(id) : null);
+        ticker(r.row.lastChild, num(f[i].endedAgoSec), 1, ago);
+      }
+    }
+    if (!m.length && !f.length) { drawWays(box); }
+  }
+
+  function drawHome(d) {
+    var o = d.online || {}, n = num(o.players), im = num(o.inMatches);
+    el("play").style.visibility = "visible";
+    setText("on", n);
+    setText("onWhat", n == 1 ? "player online" : "players online");
+    setText("inWhat", im ? im + " in a match" : "nobody in a match yet");
+    tickers = [];
+    drawQueue(d);
+    drawLive(d);
+  }
+
+  // Fills a quiet panel: the ways into a game.
+  function drawWays(box) {
+    head(box, "Get into a game");
+    row(box, "Queue for PvP", "Pick Play, then Versus", "", null, function () { return show(5); });
+    row(box, "Custom games", "Browse lobbies or create one", "", null, function () { return show(9); });
+    row(box, "Recent games", "See how the last matches went", "", null, function () { return openHistory(""); });
+  }
+
+  // No answer yet: the panel still says where to go.
+  function drawOffline() {
+    el("play").style.visibility = "visible";
+    setText("on", "");
+    setText("onWhat", "Play with others");
+    setText("inWhat", "Live games are not loading right now");
+    var box = clear(el("lists"));
+    drawWays(box);
+  }
+
+  function poll() {
+    get("home.json", function (d) {
+      if (d && d.version == 1) { polled = true; drawHome(d); } else if (!polled) { drawOffline(); }
+      setTimeout(poll, 10000);
+    });
+  }
+
+  // ---- The topics: patch notes, the next event, how to play ----
+  var notes = [], topics = [], newsKey = null, shown = "", reading = "";
+  var FEW = 5;   // patch notes in the list; the rest are under All patch notes
+
+  // The picture of a patch note: its own, or the first Shaper its title or text names.
+  function shaperOf(n, i) {
+    var where = [n.title, n.body], k, a;
+    for (k = 0; k < where.length; k++) {
+      var best = -1, name = "";
+      for (a = 0; a < ART.length; a++) {
+        var at = (where[k] || "").search(new RegExp("\\b" + ART[a] + "\\b"));
+        if (at >= 0 && (best < 0 || at < best)) { best = at; name = ART[a]; }
+      }
+      if (name) { return name; }
+    }
+    return ART_ANY[i % ART_ANY.length];
+  }
+  function artOf(n, i, small) {
+    if (n.image && /^[\w.-]+$/.test(n.image)) { return "news/img/" + n.image; }
+    return art(shaperOf(n, i), small);
+  }
+  function art(name, small) { return "home-art/" + (small ? "small/" : "") + name.replace(/ /g, "-") + ".jpg"; }
+  function paint(node, src) { node.style.backgroundImage = "url(" + src + ")"; }
+  function kick(into, what, rest) {
+    var k = add(into, "div", "kick", what);
+    if (rest) { add(k, "span", "", DOT + rest); }
+  }
+  function isNew(n) { var d = when(n.date); return d && now() - d.getTime() < 3 * 86400000; }
+
+  function noteTopic(n, i) {
+    return { id: "n" + n.id, title: n.title, sub: day(when(n.date)), art: artOf(n, i), pic: artOf(n, i, true),
+      kick: isNew(n) ? "New patch notes" : "Patch notes", rest: day(when(n.date)), text: n.summary,
+      go: "Read patch notes", act: function () { return openNotes(n.id); } };
+  }
+  // An event shows its cover from Discord if the feed found a big one, or Lillin.
+  function coverOf(e) { return e.image && /^\w+\.jpg$/.test(e.image) ? "news/covers/img/" + e.image : ""; }
+  function eventTopic(e, d) {
+    return { id: "e" + e.id, title: e.name, sub: e.live ? "Happening now" : day(d), art: coverOf(e) || art("Lillin"), pic: art("Lillin", true),
+      kick: e.live ? "Happening now" : "Next event", rest: e.live ? "" : DAYS[d.getDay()] + ", " + day(d) + ", " + hour(d),
+      text: e.text || (e.place ? "It happens in our Discord. " + e.place + "." : "It happens in our Discord. Everyone is welcome."),
+      go: "See the event", act: function () { return openLink(e.url); } };
+  }
+  var WELCOME = { id: "welcome", title: "Dawngate Reborn", sub: "Welcome back to the gate", art: art("Voluc"), pic: art("Voluc", true),
+    kick: "Welcome back to the gate", text: "A fan-made revival, run by the community. Patch notes, game nights and other players to queue with are all in our Discord.",
+    go: "Join the Discord", act: function () { return openLink(DISCORD); } };
+  var LEARN = { id: "learn", title: "How to play", sub: "Roles, wells, first match", art: art("Dibs"), pic: art("Dibs", true),
+    kick: "Learn the game", text: "Take the spirit wells for vim, fight for the lanes, then bring down the enemy Guardian. Practice against bots first. Builds and guides for each Shaper are in our Discord.",
+    go: "Play a match", act: function () { return show(5); }, go2: "Builds and guides", act2: function () { return openLink(GUIDES); } };
+
+  function buildTopics(events) {
+    var i, d, was = topics.length ? topics[0].id : "";
+    topics = [];
+    for (i = 0; i < notes.length && i < FEW; i++) { topics.push(noteTopic(notes[i], i)); }
+    if (!topics.length) { topics.push(WELCOME); }
+    for (i = 0; i < events.length; i++) {
+      d = when(events[i].start);
+      if (d && (events[i].live || d.getTime() > now() - 3600000)) { topics.splice(1, 0, eventTopic(events[i], d)); break; }
+    }
+    topics.push(LEARN);
+    for (i = 0; i < topics.length && topics[i].id != shown; i++) {}
+    if (i == topics.length || shown == was) { shown = topics[0].id; }   // stay on the player's pick
+    drawTopics();
+    if (reading) { drawReader(); }
+  }
+
+  function drawTopics() {
+    var box = clear(el("topics")), i, t, a, p;
+    for (i = 0; i < topics.length; i++) {
+      t = topics[i];
+      a = add(box, "a", (reading ? t.id == "n" + reading : t.id == shown) ? "topic on" : "topic");
+      p = add(a, "div", "pic");
+      paint(p, t.pic);
+      p = add(a, "div", "in");
+      add(p, "div", "t mason", t.title);
+      add(p, "div", "s cut", t.sub);
+      a.onclick = (function (id) { return function () { reading = ""; shown = id; drawTopics(); return false; }; })(t.id);
+      if (t.id == shown) { drawHero(t); }
+    }
+    el("all").style.display = notes.length ? "block" : "none";
+    el("all").className = reading == "all" ? "topic on" : "topic";
+    el("reader").style.display = reading ? "block" : "none";
+    el("front").style.display = reading ? "none" : "block";
+  }
+
+  function drawHero(t) {
+    var h = clear(el("hero")), box;
+    scene(t.art);
+    kick(h, t.kick, t.rest);
+    add(h, "h1", "mason", t.title);
+    if (t.text) { add(h, "p", "", t.text); }
+    box = add(h, "div", "do");
+    add(box, "a", "red mason", t.go).onclick = t.act;
+    if (t.go2) { add(box, "a", "dark mason", t.go2).onclick = t.act2; }
+  }
+  // The picture changes once the new one has arrived, so the scene never goes blank.
+  var sceneOf = "";
+  function scene(src) {
+    if (src == sceneOf) { return; }
+    sceneOf = src;
+    var im = new Image();
+    im.onload = function () { if (src == sceneOf) { paint(el("scene"), src); } };
+    im.src = src;
+  }
+
+  function loadNews() {
+    get("news/patches.json", function (p) {
+      get("news/community.json", function (c) {
+        if (p) { notes = list(p.items); }
+        var events = list(c && c.events), key = JSON.stringify([notes, events]);
+        if (key != newsKey) { newsKey = key; buildTopics(events); }
+        setText("members", c && num(c.online) ? num(c.online) + " online now" : "Find your next match");
+        setTimeout(loadNews, 300000);
+      });
+    });
+  }
+
+  // ---- Patch notes, opened ----
+  // Simple Markdown to elements: bold, italic, code and links on a line; a link leads out only if OUTSIDE allows it.
+  function inline(into, s) {
+    var re = /\*\*(.+?)\*\*|\*(\S(?:.*?\S)?)\*|`([^`]+)`|\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)|(https?:\/\/[^\s<>()]+)/g, at = 0, m;
+    while ((m = re.exec(s))) {
+      if (m.index > at) { into.appendChild(document.createTextNode(s.slice(at, m.index))); }
+      if (m[1]) { add(into, "b", "", m[1].replace(/\*/g, "")); }
+      else if (m[2] || m[3]) { add(into, "span", "", m[2] || m[3]); }
+      else {
+        var url = m[5] || m[6], ok = OUTSIDE.test(url), a = add(into, ok ? "a" : "span", "", m[4] || m[6].replace(/^https?:\/\//, ""));
+        if (ok) { a.onclick = (function (u) { return function () { return openLink(u); }; })(url); }
+      }
+      at = re.lastIndex;
+    }
+    if (at < s.length) { into.appendChild(document.createTextNode(s.slice(at))); }
+  }
+  function markdown(box, src) {
+    var lines = String(src || "").split("\n"), ul = null, i, m, t;
+    for (i = 0; i < lines.length; i++) {
+      t = lines[i].replace(/^\s+|\s+$/g, "");
+      if (!t) { ul = null; }
+      else if ((m = /^#{1,4}\s+(.+)/.exec(t))) { ul = null; inline(add(box, "h4", "mason"), m[1].replace(/\*/g, "")); }
+      else if ((m = /^(?:[-*\u2022]|\d+\.)\s+(.+)/.exec(t))) { ul = ul || add(box, "ul"); var li = add(ul, "li"); add(li, "i"); inline(li, m[1]); }
+      else { ul = null; inline(add(box, "p"), t); }
     }
   }
 
-  function refreshClient() {
-    setText("build", clientCall("getBuildVersion") || "?");
+  function openNotes(id) {
+    reading = id;
+    for (var i = 0; i < topics.length; i++) { if (topics[i].id == "n" + id) { shown = topics[i].id; } }
+    drawTopics();
+    drawReader();
+    el("reader").scrollTop = 0;
+    return false;
+  }
+  function openAll() { return openNotes("all"); }
+
+  function drawReader() {
+    var box = clear(el("reader")), n = null, i, b, a;
+    for (i = 0; i < notes.length; i++) { if (notes[i].id == reading) { n = notes[i]; } }
+    var top = add(box, "div", "top");
+    add(top, "h1", "mason", n ? n.title : "Patch notes");
+    add(top, "div", "by", n ? "Patch notes" + (n.date ? DOT + day(when(n.date)) : "") : "Straight from the patch channel in our Discord");
+    add(add(box, "div", "rule"), "i");
+    b = add(box, "div"); b.id = "body";
+    if (!n) {
+      for (i = 0; i < notes.length; i++) {
+        a = add(b, "a", "old");
+        paint(add(a, "div", "pic"), artOf(notes[i], i, true));
+        add(a, "div", "t mason cut", notes[i].title);
+        add(a, "div", "s cut", notes[i].summary);
+        add(a, "div", "d", day(when(notes[i].date)));
+        a.onclick = (function (id) { return function () { return openNotes(id); }; })(notes[i].id);
+      }
+      return;
+    }
+    markdown(b, n.body || n.summary);
+    b = add(box, "div", "do");
+    add(b, "a", "dark mason", "All patch notes").onclick = openAll;
+    if (OUTSIDE.test(n.url)) { add(b, "a", "dark mason", "Discuss in Discord").onclick = function () { return openLink(n.url); }; }
+  }
+
+  // 144 em across a 16:9 menu; a wider or flatter view keeps the height it needs.
+  var fitted = "";
+  function fit() {
+    var w = document.documentElement.clientWidth || 1440, h = document.documentElement.clientHeight || 630, k = w + "x" + h;
+    if (k == fitted) { return; }
+    fitted = k;
+    el("wrap").style.fontSize = Math.max(6, Math.min(w / 144, h / 62)) + "px";
   }
 
   // Hooks the client runs in this page.
-  function onLivingLoreVoteUpdate() { refreshClient(); }
-  function onRegionKillswitchEuUpdate() { refreshClient(); }
-  function onWebVersionUpdate() { refreshClient(); }
+  function onLivingLoreVoteUpdate() {}
+  function onRegionKillswitchEuUpdate() {}
+  function onWebVersionUpdate() {}
 
-  window.onload = function () {
-    refreshClient();
-    render(null);
-    poll();
-    setInterval(tick, 1000);
-  };
+  window.onresize = fit;
+  window.onload = function () { fit(); loadNews(); poll(); setInterval(tick, 1000); };
 </script>
 </head>
 <body>
-<div class="wrap">
-  <div id="play" class="panel">
-    <div class="shade"></div>
-    <div class="label">PLAY NOW</div>
-    <div id="playTitle" class="head">Dawngate</div>
-    <div id="playLine"></div>
-    <div id="playNote" class="muted"></div>
-    <a id="playBtn" onclick="return playClicked();">PLAY</a>
+<div id="wrap">
+  <div id="scene" class="fill"></div>
+  <div id="dim" class="fill"></div>
+  <div id="ceil"></div>
+  <div id="ground"></div>
+  <div id="rail">
+    <div id="topics"></div>
+    <a id="all" class="topic" style="display: none" onclick="return openAll();"><i class="icon"></i><div class="in"><div class="t mason">All patch notes</div></div></a>
   </div>
-
-  <div id="live" class="panel">
-    <div class="cell first"><span id="liveOnline" class="num">-</span><span class="what">players online</span></div>
-    <div class="cell"><span id="liveInMatches" class="num">-</span><span class="what">in matches</span></div>
-    <div class="cell"><span id="liveMatches" class="num">-</span><span id="liveMatchesWhat" class="what">matches running</span></div>
-    <div class="cell"><span id="liveRelease" class="num">-</span><span class="what">server release</span></div>
-  </div>
-
-  <div class="section">
-    <h2 class="head">HAPPENING NOW</h2>
-    <div class="col">
-      <table class="list panel">
-        <colgroup><col style="width: 232px"><col><col style="width: 82px"></colgroup>
-        <thead><tr><th>MATCHES</th><th>TEAM 1 VS TEAM 2</th><th style="text-align: right"><span id="matchMore"></span></th></tr></thead>
-        <tbody id="matchRows"></tbody>
-      </table>
+  <div id="mid">
+    <div id="front" class="fill">
+      <div id="hero"></div>
+      <div id="social">
+        <a id="discord" onclick="return openLink(DISCORD);"><i><b class="icon"></b></i><div class="t mason">Join our Discord</div><div class="s" id="members">Find your next match</div></a>
+        <a id="x" onclick="return openLink(X);"><i><b class="icon"></b></i><div class="t mason">Follow us on X</div><div class="s">@DawngateReborn</div></a>
+        <a id="site" onclick="return openLink(SITE);"><i><b class="icon"></b></i><div class="t mason">Website</div><div class="s">dawngatereborn.com</div></a>
+      </div>
+      <div id="legal">Dawngate Reborn is a fan-made, unofficial project. It is not affiliated with or endorsed by Electronic Arts or Waystone Games.</div>
     </div>
-    <div class="col right">
-      <table class="list panel">
-        <colgroup><col><col style="width: 140px"><col style="width: 82px"></colgroup>
-        <thead><tr><th>OPEN CUSTOM GAMES <a onclick="return show(9);">browse</a></th><th>MAP</th><th style="text-align: right"><span id="customMore"></span></th></tr></thead>
-        <tbody id="customRows"></tbody>
-      </table>
-    </div>
-    <div class="clear"></div>
+    <div id="reader"></div>
   </div>
-
-  <div class="section" style="margin-top: 14px">
-    <h2 class="head">JUST FINISHED <a class="more" onclick="return openHistory('');">Recent games</a></h2>
-    <table class="list panel">
-      <colgroup><col style="width: 250px"><col style="width: 232px"><col style="width: 70px"><col><col><col style="width: 100px"></colgroup>
-      <thead><tr><th>MATCH</th><th>RESULT</th><th>LENGTH</th><th>TEAM 1</th><th>TEAM 2</th><th></th></tr></thead>
-      <tbody id="resultRows"></tbody>
-    </table>
+  <div id="play" style="visibility: hidden">
+    <div id="online"><div id="on" class="n">-</div><div class="w"><div id="onWhat">players online</div><span id="inWhat"></span></div></div>
+    <div id="queue" class="queue pad" style="display: none"></div>
+    <div id="lists"></div>
   </div>
-
-  <div id="notesSection" class="section" style="margin-top: 14px; display: none">
-    <h2 class="head">SERVER NOTES</h2>
-    <div id="notes" class="panel"></div>
-  </div>
-
-  <div class="section" style="margin-top: 14px">
-    <h2 class="head">GO TO</h2>
-    <div id="goto" class="panel">
-      <a onclick="return show(12);">Collection</a>
-      <a onclick="return show(10);">Profile</a>
-      <a onclick="return show(11);">Leaderboard</a>
-      <a onclick="return show(0);">Lore</a>
-      <a onclick="return show(2);">Help</a>
-      <a onclick="return openHistory('');">Recent games</a>
-    </div>
-  </div>
-
-  <p class="foot">A restored community server: not run by Waystone Games or Electronic Arts.
-     &middot; client <span id="build">?</span></p>
+  <div id="edge"></div>
 </div>
 </body>
 </html>

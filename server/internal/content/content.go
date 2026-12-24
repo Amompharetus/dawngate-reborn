@@ -106,6 +106,8 @@ type Content struct {
 	// ItemShop is the shop's item set in its order (ItemSet ActiveItems_SM_Map_V5), by item name: the order the
 	// in-match shop lists the items of a column in (Life, Resilience, Will, Power, Time, Hunger).
 	ItemShop []string `json:"itemShop,omitempty"`
+	// Roles are the four roles' names and texts as shaper select shows them (RolesTuning, roles.go).
+	Roles []Role `json:"roles,omitempty"`
 
 	byID     map[uint32]int
 	withheld map[uint32]bool // the catalogIDs in Withheld
@@ -424,6 +426,27 @@ func (c *Content) ShaperOf(id uint32) (uint32, bool) {
 		}
 	}
 	return 0, false
+}
+
+// ClassOfNoun is the PlayerClass short name ("WarlockKnight" for PC_WarlockKnight) of a Shaper's Noun asset id or of
+// one of its skins' (SHOPGUIDES: the match host's reportGMSUpdate shapers); false when none matches.
+func (c *Content) ClassOfNoun(id uint32) (string, bool) {
+	if c == nil || id == 0 {
+		return "", false
+	}
+	class := ""
+	for _, it := range c.Items {
+		if (it.ItemType == ItemShaper || it.ItemType == ItemShaperSkin) && (it.CatalogID == id || AssetID(it.Asset) == id) {
+			class = it.Shaper
+			break
+		}
+	}
+	for _, s := range c.Shapers {
+		if (class != "" && s.Name == class) || (class == "" && AssetID(s.Name+".Noun") == id) {
+			return strings.TrimPrefix(s.Name, "PC_"), true
+		}
+	}
+	return "", false
 }
 
 // Listed returns the client's rule for the items it can show: an item whose title (its CollectionItem.longName

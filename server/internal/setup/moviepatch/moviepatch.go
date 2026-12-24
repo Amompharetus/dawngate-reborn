@@ -125,6 +125,19 @@ var ItemShopTags = mustHex(itemShopTagsHex)
 //go:embed itemshop_tags.hex
 var itemShopTagsHex string
 
+// ShopGuidesTags are the shop's Guides tab's four tags (client_ui/itemshop/ShopGuides.as, character and depth 2051).
+var ShopGuidesTags = mustHex(shopGuidesTagsHex)
+
+//go:embed shopguides_tags.hex
+var shopGuidesTagsHex string
+
+// ShopBrowseTags are the shop's base item tree row, item info fit and gold vim plate's four tags
+// (client_ui/itemshop/ShopBrowse.as, character and depth 2052).
+var ShopBrowseTags = mustHex(shopBrowseTagsHex)
+
+//go:embed shopbrowse_tags.hex
+var shopBrowseTagsHex string
+
 // Spec is one added class: the archive in a copy its movie comes from (Source), the added archive (Rel), the movie's
 // path in both, the class's tags, its name, character id and root depth.
 type Spec struct {
@@ -132,6 +145,8 @@ type Spec struct {
 	Source, Rel, MoviePath, Class string
 	CharID, Depth                 int
 	Tags                          []byte
+	// Into are the movie's symbols (SymbolClass names) the class's sprite is placed in, instead of the root timeline
+	Into []string
 	// MapList: the archive also holds the create dialog's map list (MapListPath; BuildMaps)
 	MapList bool
 	// WebRoot: the archive also holds the web root of the server WebHost (WebRootPath; DefaultWebHost when empty)
@@ -152,16 +167,18 @@ type Spec struct {
 	ExtraMovies []Spec
 }
 
-// Part is one more class in a spec's movie: its name, character id, root depth and tags.
+// Part is one more class in a spec's movie: its name, character id, depth and tags, and the symbols its sprite is
+// placed in (Spec.Into).
 type Part struct {
 	Class         string
 	CharID, Depth int
 	Tags          []byte
+	Into          []string
 }
 
 // Parts are every class of the spec's movie: its own, then More, in the order their tags go in.
 func (sp Spec) Parts() []Part {
-	return append([]Part{{Class: sp.Class, CharID: sp.CharID, Depth: sp.Depth, Tags: sp.Tags}}, sp.More...)
+	return append([]Part{{Class: sp.Class, CharID: sp.CharID, Depth: sp.Depth, Tags: sp.Tags, Into: sp.Into}}, sp.More...)
 }
 
 // RefundSettingsPath is the shop refund's settings file in zz_ItemShop.snap, which client_ui/itemshop/ShopRefund.as
@@ -209,7 +226,12 @@ var (
 	ItemShop = Spec{What: "the shop's inline refund", Source: "game/Data/HUD.snap",
 		Rel: "game/Data/zz_ItemShop.snap", MoviePath: "UI/Scaleform/HUD/ItemShopUI.gfx",
 		Class: "ShopRefund", CharID: 2000, Depth: 2000, Tags: ItemShopTags,
-		Extra: []snap.File{{Name: RefundSettingsPath, Data: RefundSettings}}}
+		Extra: []snap.File{{Name: RefundSettingsPath, Data: RefundSettings}},
+		// the shop rework's Guides tab (client_ui/itemshop/ShopGuides.as) talks to the server: the channel file
+		Channel: true,
+		More: []Part{{Class: "ShopGuides", CharID: 2051, Depth: 2051, Tags: ShopGuidesTags},
+			// its item tree row, item info fit and gold vim plate (client_ui/itemshop/ShopBrowse.as)
+			{Class: "ShopBrowse", CharID: 2052, Depth: 2052, Tags: ShopBrowseTags}}}
 )
 
 // defining are the tags whose first u16 is the character id they define (standard SWF and Scaleform's 1001-1009).
@@ -389,6 +411,124 @@ func ZlibStored(data []byte) []byte {
 	return binary.BigEndian.AppendUint32(out, adler32.Checksum(data))
 }
 
+func appendTag(b []byte, code int, data []byte) []byte {
+	if len(data) < 0x3F {
+		return append(le.AppendUint16(b, uint16(code<<6|len(data))), data...)
+	}
+	return append(le.AppendUint32(le.AppendUint16(b, uint16(code<<6|0x3F)), uint32(len(data))), data...)
+}
+
+// intoSymbols returns body and tags with every part that has Into moved: its DefineSprite goes before the first of the
+// movie's symbols it is placed in, its PlaceObject3 into each of them, before the symbol's first ShowFrame. The rest of
+// the tags (its DoABC and SymbolClass) stay for the root timeline.
+func intoSymbols(body, tags []byte, parts []Part) ([]byte, []byte, error) {
+	byID := map[int]Part{}
+	for _, p := range parts {
+		if len(p.Into) > 0 {
+			byID[p.CharID] = p
+		}
+	}
+	if len(byID) == 0 {
+		return body, tags, nil
+	}
+	root, err := tagsOf(body, (5+4*int(body[0]>>3)+7)/8+4, len(body))
+	if err != nil {
+		return nil, nil, err
+	}
+	symbols := map[string]int{}
+	for _, t := range root {
+		if t.code == 76 {
+			ps, err := pairs(body, t.start, t.end)
+			if err != nil {
+				return nil, nil, err
+			}
+			for _, p := range ps {
+				symbols[p.name] = p.id
+			}
+		}
+	}
+	type place struct {
+		id  int
+		tag []byte
+	}
+	ours, err := tagsOf(tags, 0, len(tags))
+	if err != nil {
+		return nil, nil, err
+	}
+	var rest []byte
+	sprites, places := map[int][]byte{}, map[int][]place{}
+	for _, t := range ours {
+		id := -1
+		if t.code == 39 && t.end-t.start >= 2 {
+			id = int(le.Uint16(tags[t.start:]))
+		} else if t.code == 70 && t.end-t.start >= 6 {
+			id = int(le.Uint16(tags[t.start+4:]))
+		}
+		p, mine := byID[id]
+		switch {
+		case !mine:
+			rest = append(rest, tags[t.at:t.end]...)
+		case t.code == 39:
+			sprites[id] = tags[t.at:t.end]
+		default:
+			for _, name := range p.Into {
+				sym, ok := symbols[name]
+				if !ok {
+					return nil, nil, fmt.Errorf("the movie has no symbol %s", name)
+				}
+				places[sym] = append(places[sym], place{id, tags[t.at:t.end]})
+			}
+		}
+	}
+	var out []byte
+	last := 0
+	for _, t := range root {
+		if t.code != 39 || t.end-t.start < 4 {
+			continue
+		}
+		sym := int(le.Uint16(body[t.start:]))
+		put, ok := places[sym]
+		if !ok {
+			continue
+		}
+		delete(places, sym)
+		inner, err := tagsOf(body, t.start+4, t.end)
+		if err != nil {
+			return nil, nil, err
+		}
+		show, used := -1, map[int]bool{}
+		for _, q := range inner {
+			switch {
+			case q.code == 1 && show < 0:
+				show = q.at
+			case q.code == 26 && q.end-q.start >= 3:
+				used[int(le.Uint16(body[q.start+1:]))] = true
+			case q.code == 70 && q.end-q.start >= 4:
+				used[int(le.Uint16(body[q.start+2:]))] = true
+			}
+		}
+		if show < 0 {
+			return nil, nil, fmt.Errorf("symbol %d has no ShowFrame", sym)
+		}
+		out = append(out, body[last:t.at]...)
+		sprite := append([]byte(nil), body[t.start:show]...)
+		for _, p := range put {
+			if used[byID[p.id].Depth] {
+				return nil, nil, fmt.Errorf("symbol %d uses depth %d", sym, byID[p.id].Depth)
+			}
+			out = append(out, sprites[p.id]...)
+			delete(sprites, p.id)
+			sprite = append(sprite, p.tag...)
+		}
+		out = appendTag(out, 39, append(sprite, body[show:t.end]...))
+		last = t.end
+	}
+	if len(places) > 0 {
+		return nil, nil, fmt.Errorf("%d symbols of ours have no sprite in the movie", len(places))
+	}
+	return append(out, body[last:]...), rest, nil
+}
+
 // PatchMovie returns the login movie (a CFX file) with tags inserted before the root timeline's first ShowFrame (the
 // server picker's checks; Spec.PatchMovie for another movie).
 func PatchMovie(raw, tags []byte) ([]byte, error) {
@@ -398,7 +538,7 @@ func PatchMovie(raw, tags []byte) ([]byte, error) {
 }
 
 // PatchMovie returns the movie (a CFX file) with the spec's tags (every Part's, in order) inserted before the root
-// timeline's first ShowFrame.
+// timeline's first ShowFrame (a part with Into: its sprite in the movie's symbols, intoSymbols).
 func (sp Spec) PatchMovie(raw []byte) ([]byte, error) {
 	if len(raw) < 8 || (string(raw[:3]) != "CFX" && string(raw[:3]) != "CWS") {
 		return nil, errors.New("not a compressed Scaleform movie (CFX)")
@@ -431,10 +571,17 @@ func (sp Spec) PatchMovie(raw []byte) ([]byte, error) {
 	if s.firstShow < 0 {
 		return nil, errors.New("no ShowFrame on the root timeline")
 	}
+	size := len(body)
+	if body, tags, err = intoSymbols(body, tags, sp.Parts()); err != nil {
+		return nil, err
+	}
+	if s, err = scan(body); err != nil {
+		return nil, err
+	}
 	nb := make([]byte, 0, len(body)+len(tags))
 	nb = append(append(append(nb, body[:s.firstShow]...), tags...), body[s.firstShow:]...)
 	out := append([]byte(nil), raw[:4]...)
-	out = le.AppendUint32(out, length+uint32(len(tags)))
+	out = le.AppendUint32(out, length+uint32(len(nb)-size))
 	return append(out, ZlibStored(nb)...), nil
 }
 

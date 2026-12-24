@@ -1,0 +1,261 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Copyright (C) 2026 the OpenDawngateServer contributors.
+
+// Package hudstate relays the HUD rework's live match data to the HUD movies over the UI channel
+// (client_ui/hud: HudTeam, HudScore; HUD-REWORK-SPEC.md, phase 2).
+//
+//   - hud.allies {mates: [{slot, left, max}]}: the exact ult cooldowns of your teammates. Amom's HudInfoPing (UIRuntime)
+//     already syncs them over silent team messages; it reports them here with the call hud.allies.report and the
+//     server sends them to the same player's other connections (HudTeam in TeamPanel.gfx has its own).
+//   - hud.enemies {enemies: [{slot, left, max}]}: enemy ult seconds, left -1 when the player's team did NOT see the
+//     cast. Only the match host's dgsim knows fog of war: it decides per team at cast time and the server forwards
+//     its result with Publish. Nothing unseen may ever reach a client.
+//   - hud.wells {wells: [{team, unlock}]}: seconds until each relocked Spirit Well opens (240 s after a capture). The
+//     central server doesn't simulate the match: dgsim reads the wells and the server forwards them with Publish.
+//
+// A HUD movie calls hud.subscribe {panel: allies|enemies|wells} at each hello and gets the last state again, so a
+// movie that (re)connects mid-match is right at once. Forget drops a player's state at the match's end.
+package hudstate
+
+import (
+	"encoding/json"
+	"errors"
+	"strconv"
+	"sync"
+
+	"dawngate/server/internal/uichannel"
+)
+
+// UI is what the hub needs of the UI channel (uichannel.Server).
+type UI interface {
+	Handle(call string, h uichannel.Handler)
+	Send(user int64, event string, data any) bool
+}
+
+// Ult is one portrait's ult: Slot is the portrait (TeamPanel mcTeamMate0-3, EnemyTeamPanel mcEnemy0-4), Left the
+// seconds to ready (0 ready, -1 not seen: enemies only), Max the full cooldown (0 unknown).
+type Ult struct {
+	Slot int     `json:"slot"`
+	Left float64 `json:"left"`
+	Max  float64 `json:"max"`
+}
+
+// Well is one Spirit Well's lock: Team "blue" or "red" (the crest's sides), Unlock the seconds until it opens.
+type Well struct {
+	Team   string  `json:"team"`
+	Unlock float64 `json:"unlock"`
+}
+
+// Allies, Enemies and Wells are the events' bodies.
+type Allies struct {
+	Mates []Ult `json:"mates"`
+}
+
+type Enemies struct {
+	Enemies []Ult `json:"enemies"`
+}
+
+type Wells struct {
+	Wells []Well `json:"wells"`
+}
+
+const (
+	maxSlotsAllies  = 4
+	maxSlotsEnemies = 5
+	maxWells        = 4
+	maxSeconds      = 600  // no ult in the game is longer
+	maxUnlock       = 1200 // the first 900 s, or 240 s after a capture
+)
+
+// Hub keeps each player's last state and sends it.
+type Hub struct {
+	ui    UI
+	mu    sync.Mutex
+	last  map[int64]map[string]any // user -> event -> body
+	prefs Prefs
+}
+
+// Prefs keeps a player's HUD settings on the server (the account's settings): the HUD's own Settings rows live in
+// the front end's Options screen, which can't reach the match's HUD movies, so both ask the server.
+type Prefs interface {
+	HudPref(user int64, key string) string
+	SetHudPref(user int64, key, value string) error
+}
+
+// The HUD settings on the channel: hud.prefs {} answers hud.prefs {portraits, map}; hud.prefs.set {portraits} or
+// {map} stores it and answers the same. map is the minimap's size in per cent of the HUD's (70 to 150, 100 by default). portraits is "top" (the default: both teams by the crest) or "sides" (the live client's
+// places: allies on the left edge, enemies on the right).
+const (
+	PrefPortraits    = "portraits"
+	PortraitsTop     = "top"
+	PortraitsSides   = "sides"
+	SettingPortraits = "DGHudPortraits" // the account setting
+	PrefMap          = "map"
+	SettingMap       = "DGHudMapSize" // the account setting
+	mapMin, mapMax   = 70, 150
+	eventPrefs       = "hud.prefs"
+)
+
+// UsePrefs gives the hub its settings store; without one hud.prefs answers the defaults and hud.prefs.set fails.
+func (h *Hub) UsePrefs(p Prefs) {
+	h.mu.Lock()
+	h.prefs = p
+	h.mu.Unlock()
+}
+
+func (h *Hub) prefsOf(user int64) map[string]string {
+	h.mu.Lock()
+	p := h.prefs
+	h.mu.Unlock()
+	v := PortraitsTop
+	if p != nil && p.HudPref(user, SettingPortraits) == PortraitsSides {
+		v = PortraitsSides
+	}
+	size := "100"
+	if p != nil {
+		if n, err := strconv.Atoi(p.HudPref(user, SettingMap)); err == nil && n >= mapMin && n <= mapMax {
+			size = strconv.Itoa(n)
+		}
+	}
+	return map[string]string{PrefPortraits: v, PrefMap: size}
+}
+
+func New() *Hub {
+	return &Hub{last: map[int64]map[string]any{}}
+}
+
+var errBad = errors.New("bad arguments")
+
+// Attach registers hud.subscribe and hud.allies.report on the channel.
+func (h *Hub) Attach(ui UI) {
+	h.ui = ui
+	ui.Handle("hud.subscribe", func(user int64, args json.RawMessage) error {
+		var a struct {
+			Panel string `json:"panel"`
+		}
+		if json.Unmarshal(args, &a) != nil {
+			return errBad
+		}
+		ev := map[string]string{"allies": "hud.allies", "enemies": "hud.enemies", "wells": "hud.wells"}[a.Panel]
+		if ev == "" {
+			return errBad
+		}
+		h.mu.Lock()
+		body, ok := h.last[user][ev]
+		h.mu.Unlock()
+		if ok {
+			ui.Send(user, ev, body)
+		}
+		return nil
+	})
+	ui.Handle("hud.prefs", func(user int64, args json.RawMessage) error {
+		ui.Send(user, eventPrefs, h.prefsOf(user))
+		return nil
+	})
+	ui.Handle("hud.prefs.set", func(user int64, args json.RawMessage) error {
+		var a struct {
+			Portraits *string `json:"portraits"`
+			Map       *int    `json:"map"`
+		}
+		if json.Unmarshal(args, &a) != nil || (a.Portraits == nil) == (a.Map == nil) ||
+			(a.Portraits != nil && *a.Portraits != PortraitsTop && *a.Portraits != PortraitsSides) ||
+			(a.Map != nil && (*a.Map < mapMin || *a.Map > mapMax)) {
+			return errBad
+		}
+		key, value := SettingPortraits, ""
+		if a.Portraits != nil {
+			value = *a.Portraits
+		} else {
+			key, value = SettingMap, strconv.Itoa(*a.Map)
+		}
+		h.mu.Lock()
+		p := h.prefs
+		h.mu.Unlock()
+		if p == nil {
+			return errors.New("no settings store")
+		}
+		if err := p.SetHudPref(user, key, value); err != nil {
+			return err
+		}
+		ui.Send(user, eventPrefs, h.prefsOf(user))
+		return nil
+	})
+	ui.Handle("hud.allies.report", func(user int64, args json.RawMessage) error {
+		var a Allies
+		if json.Unmarshal(args, &a) != nil || !validUlts(a.Mates, maxSlotsAllies, false) {
+			return errBad
+		}
+		h.set(user, "hud.allies", a)
+		ui.Send(user, "hud.allies", a)
+		return nil
+	})
+}
+
+// Publish sends match-host data (hud.enemies for one team's players, hud.wells for everyone in the match) and keeps
+// it for hud.subscribe. body must be Enemies or Wells; anything else, or anything out of range, is refused.
+func (h *Hub) Publish(users []int64, body any) error {
+	var ev string
+	switch b := body.(type) {
+	case Enemies:
+		if !validUlts(b.Enemies, maxSlotsEnemies, true) {
+			return errBad
+		}
+		ev = "hud.enemies"
+	case Wells:
+		if len(b.Wells) > maxWells {
+			return errBad
+		}
+		for _, w := range b.Wells {
+			if (w.Team != "blue" && w.Team != "red") || w.Unlock < 0 || w.Unlock > maxUnlock {
+				return errBad
+			}
+		}
+		ev = "hud.wells"
+	default:
+		return errBad
+	}
+	for _, u := range users {
+		h.set(u, ev, body)
+		if h.ui != nil {
+			h.ui.Send(u, ev, body)
+		}
+	}
+	return nil
+}
+
+// Forget drops users' state (their match ended).
+func (h *Hub) Forget(users ...int64) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	for _, u := range users {
+		delete(h.last, u)
+	}
+}
+
+func (h *Hub) set(user int64, ev string, body any) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	m := h.last[user]
+	if m == nil {
+		m = map[string]any{}
+		h.last[user] = m
+	}
+	m[ev] = body
+}
+
+func validUlts(list []Ult, slots int, unseen bool) bool {
+	if len(list) > slots {
+		return false
+	}
+	seen := map[int]bool{}
+	for _, u := range list {
+		if u.Slot < 0 || u.Slot >= slots || seen[u.Slot] || u.Max < 0 || u.Max > maxSeconds || u.Left > maxSeconds {
+			return false
+		}
+		if u.Left < 0 && !(unseen && u.Left == -1) {
+			return false
+		}
+		seen[u.Slot] = true
+	}
+	return true
+}

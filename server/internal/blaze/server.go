@@ -37,7 +37,8 @@ import (
 // Server holds the handler table and what handlers need to know about this server.
 type Server struct {
 	Log     *logging.Log
-	Host    string // the address we hand out (dgserver --public-host, A5): ping site, telemetry, GMS; see ClientAddr
+	ChatLog func(ChatLogEntry) // optional 30-day chat logger (wired by dgserver when dataDir is set)
+	Host    string             // the address we hand out (dgserver --public-host, A5): ping site, telemetry, GMS; see ClientAddr
 	QosPort int    // the QoS ping site's port
 	// TelemetryPort is our telemetry sink's port, announced in the postAuth reply (TELE).
 	TelemetryPort int

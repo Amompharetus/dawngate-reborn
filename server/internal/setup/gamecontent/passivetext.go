@@ -128,7 +128,11 @@ func scriptToken(_ *scripts, s *luac.Script, token string, precision, rank int) 
 
 // passiveText is a passive's text at its rank, plain and in coloured runs; "" when it has none.
 func passiveText(sc *scripts, main *luac.Script, rank int, loc *assetdata.Locale) (string, []content.TextPart) {
-	raw := rankedDescription(main, rank, loc)
+	return describe(sc, main, rankedDescription(main, rank, loc), rank)
+}
+
+// describe is a Locale description as passiveText gives it: the numbers filled in from the scripts, in coloured runs.
+func describe(sc *scripts, main *luac.Script, raw string, rank int) (string, []content.TextPart) {
 	if m := fontLead.FindStringIndex(raw); m != nil {
 		raw = strings.TrimLeft(raw[m[1]:], " ")
 	}

@@ -468,6 +468,57 @@ func TestRoleVimArchive(t *testing.T) {
 	}
 }
 
+func TestProfilePageTags(t *testing.T) {
+	// DefineSprite 2055, DoABC "profilepage", SymbolClass 2055 -> ProfilePage, PlaceObject3 at depth 2055
+	p := Collection.More[len(Collection.More)-1]
+	tags, err := tagsOf(p.Tags, 0, len(p.Tags))
+	if err != nil || len(tags) != 4 || tags[3].end != len(p.Tags) {
+		t.Fatalf("profilepage_tags.hex: %d tags, %v", len(tags), err)
+	}
+	for i, code := range []int{39, 82, 76, 70} {
+		if tags[i].code != code {
+			t.Errorf("tag %d: code %d, want %d", i, tags[i].code, code)
+		}
+	}
+	// the page and its questions, the screen's component and panels, the game's web view, the web root's file
+	for _, s := range []string{"/profile.html?embed=1", "dgAsk", "dgProfile", "playerProfile", "gameStatsChartView",
+		"historyByShaperView", "myOverallStatsView", "maxis.WebView", WebRootPath[len("UI/Scaleform/"):], "Tab000"} {
+		if !bytes.Contains(p.Tags, []byte(s)) {
+			t.Errorf("the class lacks %q", s)
+		}
+	}
+	if bytes.Contains(p.Tags, []byte("dgchannel.json")) {
+		t.Error("the class opens a UI channel connection of its own")
+	}
+	ps, err := pairs(p.Tags, tags[2].start, tags[2].end)
+	if err != nil || len(ps) != 1 || ps[0] != (pair{2055, "ProfilePage"}) || p.Class != "ProfilePage" || p.CharID != 2055 {
+		t.Errorf("SymbolClass %+v, %v: want 2055 -> ProfilePage", ps, err)
+	}
+	d := p.Tags[tags[3].start:tags[3].end]
+	if !bytes.Equal(d, cat([]byte{0x06, 0}, u16s(2055, 2055), []byte{0})) || p.Depth != 2055 {
+		t.Errorf("PlaceObject3 %x: not character 2055 at depth 2055 without a name", d)
+	}
+}
+
+// One id per class in a movie, and none of the ids the released client's own later classes have there.
+func TestClassIDsFree(t *testing.T) {
+	for _, c := range []struct {
+		sp    Spec
+		taken []int
+	}{{Collection, []int{2005, 2006}}, {ItemShop, []int{2001}}} {
+		seen := map[int]string{}
+		for _, id := range c.taken {
+			seen[id] = "the released client"
+		}
+		for _, p := range append([]Part{{Class: c.sp.Class, CharID: 2000, Depth: 2000}}, c.sp.More...) {
+			if o := seen[int(p.CharID)]; o != "" || int(p.CharID) != int(p.Depth) {
+				t.Errorf("%s: character %d, depth %d: taken by %s", p.Class, p.CharID, p.Depth, o)
+			}
+			seen[int(p.CharID)] = p.Class
+		}
+	}
+}
+
 // The player's own code.snap of build 854 with the item list of its own game data (skipped without the game files).
 func TestBuildCollection854(t *testing.T) {
 	raw, err := os.ReadFile(testgame.Data(t, "code.snap"))

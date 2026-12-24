@@ -348,7 +348,12 @@ package {
             } catch (err:Error) {
             }
             if (n == "") {
-                n = id.replace(/\.Item$/, "").replace(/^[A-Za-z]+_/, "");
+                var s:String = id;
+                if (s.length > 5 && s.substr(s.length - 5) == ".Item") {
+                    s = s.substr(0, s.length - 5);
+                }
+                var u:int = s.indexOf("_");
+                n = u >= 0 ? s.substr(u + 1) : s;
             }
             names[id] = n;
             return n;
@@ -396,10 +401,12 @@ package {
                     poly(fork, FORK_LINE, FORK_LINE_RGB);
                     addChild(fork);
                 }
+                var hasGuides:Boolean = (shop as DisplayObjectContainer).getChildByName("__dgShopBus") != null;
                 fork.scaleX = link.scaleX; // the link's own placement (1.47 x 1.2)
                 fork.scaleY = link.scaleY;
                 fork.x = LINK_X;
                 fork.y = LINK_Y;
+                fork.alpha = hasGuides ? 0 : 1;
                 fork.visible = true;
                 if (backIcon == null) {
                     var c:Class = getDefinitionByName("maxis.controls.IconLoader") as Class;
@@ -419,6 +426,7 @@ package {
                 backIcon.height = r.height;
                 backIcon.x = BACK_X + r.x;
                 backIcon.y = BACK_Y + r.y;
+                backIcon.alpha = hasGuides ? 0 : 1;
                 backIcon.visible = true;
             } catch (err:Error) {
                 say("mirror threw " + err.message);
@@ -496,7 +504,17 @@ package {
         // ---- reading the shop ----
 
         private static function num(t:String):Number {
-            var d:String = String(t).replace(/[^0-9]/g, "");
+            if (t == null) {
+                return NaN;
+            }
+            var s:String = String(t);
+            var d:String = "";
+            for (var i:int = 0; i < s.length; i++) {
+                var c:int = s.charCodeAt(i);
+                if (c >= 48 && c <= 57) {
+                    d += s.charAt(i);
+                }
+            }
             return d == "" ? NaN : Number(d);
         }
 
@@ -569,6 +587,7 @@ package {
                     }
                     unmirror(); // the game's sell layout before it shows again
                     refunding = false;
+                    publishBus(null);
                 }
                 if (hiddenAt >= 0) {
                     watchClosed();
@@ -883,7 +902,21 @@ package {
                     btn.label = btn.x == SELL_X ? LABEL_SELL : LABEL_PURCHASE;
                     say("label back: " + btn.label);
                 }
+                publishBus(e);
             } catch (err:Error) {
+            }
+        }
+
+        private function publishBus(e:Object):void {
+            try {
+                var sgBus:Object = (shop as DisplayObjectContainer).getChildByName("__dgShopBus");
+                if (sgBus != null) {
+                    sgBus["refundActive"] = refunding;
+                    sgBus["refundWarn"] = refunding ? warnShown : "";
+                    sgBus["refundSlot"] = refunding ? refundSlot : -1;
+                    sgBus["refundCost"] = (refunding && e != null) ? Number(e.cost) : 0;
+                }
+            } catch (errB:Error) {
             }
         }
 
@@ -969,6 +1002,9 @@ package {
             try {
                 coinH = (shop.mcCoins as DisplayObject).getBounds(shop as DisplayObject).height;
             } catch (err1:Error) {
+            }
+            if (!(coinH > 4)) {
+                coinH = 20;
             }
             var a:Rectangle = art.getBounds(art);
             var slotScale:Number = (s as DisplayObject).scaleY;

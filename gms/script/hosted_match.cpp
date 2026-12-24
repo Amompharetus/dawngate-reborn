@@ -40,16 +40,28 @@ bool HostedMatch::OnHelloReq(ConnId conn, const HelloReq& req, PlayerSlot* slot)
   if (!inner_.OnHelloReq(conn, req, slot)) return false;
   slot->gameplayIndex = static_cast<uint8_t>(e->index);
   slot->team = static_cast<uint8_t>(e->team);
-  if (!e->noun.empty()) slot->noun = AssetIdOf(e->noun);
+  if (!e->noun.empty()) {
+    slot->noun = AssetIdOf(e->noun);
+    control_.SetShaper(user, static_cast<int64_t>(slot->noun));  // SHOPGUIDES: no shaper select: the roster's Shaper
+  }
   if (e->spectator) {  // B15b: the session serves it as an observer (its index 10-14); its player's mTeam, no shaper
     slot->team = kSpectatorTeam;
     slot->noun = 0;
+    control_.SetShaper(user, 0);  // SHOPGUIDES: an observer plays no Shaper
   }
   joined_[conn] = Joined{user, static_cast<int>(e->index), static_cast<int>(e->team)};
   Logf("%s match: HelloReq from user %lld (roster \"%s\") -> gameplay index %d, team %d, noun 0x%08x", Clock().c_str(),
        static_cast<long long>(user), e->name.c_str(), static_cast<int>(e->index), static_cast<int>(e->team), slot->noun);
   control_.PlayerAdded(user, e->index);
   return true;
+}
+
+void HostedMatch::OnShaperPicks(const std::vector<ShaperPick>& picks) {
+  for (const ShaperPick& k : picks)
+    for (const auto& kv : joined_)
+      if (kv.second.index == k.gameplayIndex && k.shaper != 0)
+        control_.SetShaper(kv.second.user, static_cast<int64_t>(k.shaper));
+  inner_.OnShaperPicks(picks);
 }
 
 void HostedMatch::OnPoint(ConnId conn, SessionPoint point, ISender& out) {

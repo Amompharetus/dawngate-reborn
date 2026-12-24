@@ -278,8 +278,36 @@ func CheckZipFile(path string) error {
 	return nil
 }
 
-// Prompt asks one question on out and reads a line from in (trimmed; io.EOF when there is no more input).
+// Prompt asks one question on out and reads a line from in (trimmed; io.EOF when there is no more input). A question
+// that asks for a password hides what is typed.
 func Prompt(in *bufio.Reader, out io.Writer, question string) (string, error) {
+	if asksPassword(question) {
+		return PromptSecret(in, out, question)
+	}
+	return prompt(in, out, question)
+}
+
+// asksPassword reports whether question's last line asks for a password: it names one and ends with a colon.
+func asksPassword(question string) bool {
+	q := strings.ToLower(strings.TrimSpace(question))
+	q = q[strings.LastIndex(q, "\n")+1:]
+	return strings.Contains(q, "password") && strings.HasSuffix(q, ":") && !strings.Contains(q, "[y/n]")
+}
+
+// PromptSecret is Prompt for a password: the console doesn't show what is typed. Without a console (a pipe, a file)
+// nothing is shown anyway, and it is Prompt.
+func PromptSecret(in *bufio.Reader, out io.Writer, question string) (string, error) {
+	show, ok := hideTyping()
+	if !ok {
+		return prompt(in, out, question)
+	}
+	defer fmt.Fprintln(out) // the Enter wasn't shown either
+	defer show()
+	q := strings.TrimRight(question, ": ")
+	return prompt(in, out, q+" (hidden while you type): ")
+}
+
+func prompt(in *bufio.Reader, out io.Writer, question string) (string, error) {
 	fmt.Fprint(out, question)
 	line, err := in.ReadString('\n')
 	if err != nil && (line == "" || !errors.Is(err, io.EOF)) {

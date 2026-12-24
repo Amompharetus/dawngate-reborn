@@ -55,6 +55,8 @@ var Builtins = []Builtin{
 		Path: webContentRoot + "/common/home.html"},
 	{Suffix: "/common/history.html", ContentType: "text/html", Body: HistoryPage(),
 		Path: webContentRoot + "/common/history.html"},
+	{Suffix: "/common/profile.html", ContentType: "text/html", Body: ProfilePage(),
+		Path: webContentRoot + "/common/profile.html"},
 }
 
 // WriteBuiltins writes every built-in answer under dir at its Path (dgserver --write-www), so the files
@@ -101,6 +103,9 @@ type HTTP struct {
 	// ItemIcons are the match items' icons the history page shows (itemicons.go; nil: none, the paths fall through
 	// to --www and the built-ins), served at every path with ItemIconsPart before --www and the built-ins.
 	ItemIcons *ItemIcons
+
+	// ProfileArt are the Profile page's pictures, served at every path with ProfileArtPart (nil: none, 404).
+	ProfileArt *ItemIcons
 
 	// Maps are the map packages the server hands out (map delivery, mapdist.go; nil: none, 404 at its paths).
 	Maps    MapPackages
@@ -271,6 +276,12 @@ func (h *HTTP) ServeConn(c net.Conn) {
 	if h.ItemIcons != nil {
 		if f := strings.Fields(req.line); len(f) >= 2 && isItemIconPath(urlPath(f[1])) {
 			h.serveItemIcon(c, peer, f[0], f[1], req.get("if-none-match"))
+			return
+		}
+	}
+	if h.ProfileArt != nil {
+		if f := strings.Fields(req.line); len(f) >= 2 && strings.Contains(urlPath(f[1]), ProfileArtPart) {
+			h.servePicture(c, h.ProfileArt, ProfileArtPart, peer, f[0], f[1], req.get("if-none-match"))
 			return
 		}
 	}

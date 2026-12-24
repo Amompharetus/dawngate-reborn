@@ -391,6 +391,7 @@ func (s *Setup) Client(server string, ca []byte) error {
 		s.stepItemShop("shop refund", s.ClientCopy())
 		s.stepCollection("collection items", s.ClientCopy(), server)
 		s.stepOptions("drag scroll option", s.ClientCopy())
+		s.stepHud("hud rework", s.ClientCopy())
 		if s.Picker {
 			s.stepPicker("server picker", s.ClientCopy())
 		} else {

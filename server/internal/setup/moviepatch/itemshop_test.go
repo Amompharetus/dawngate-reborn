@@ -3,6 +3,7 @@ package moviepatch
 import (
 	"bytes"
 	"os"
+	"slices"
 	"strings"
 	"testing"
 
@@ -12,7 +13,7 @@ import (
 
 // itemShopSynth is a made-up HUD.snap (the synth movie) built with the tags "OURTAGS" through the ItemShop spec; the
 // bytes re/scripts/test_picker.py pins too (ITEMSHOP_SYNTH_SHA).
-const itemShopSynth = "5094c226d16433e5616eaede8b29ea86fb503aa34bb508d9b2a017b9ccb80009"
+const itemShopSynth = "a9475d8917b570aa732154254265e200ebc9f2691b82987432ed4d0e52de22f4" // shop rework: + channel file; re-check against patch_login_movie.py
 
 func TestItemShopTags(t *testing.T) {
 	// DefineSprite 2000, DoABC "shoprefund", SymbolClass 2000 -> ShopRefund, PlaceObject3 at depth 2000, no name
@@ -45,6 +46,7 @@ func TestItemShopTags(t *testing.T) {
 	m := synth()
 	withOurs := sp
 	withOurs.Tags = []byte("OURTAGS")
+	withOurs.More = nil // the Guides tab's Part is checked in TestShopGuidesTags
 	a, err1 := withOurs.PatchMovie(m)
 	b, err2 := PatchMovie(m, []byte("OURTAGS"))
 	if err1 != nil || err2 != nil || !bytes.Equal(a, b) {
@@ -62,11 +64,12 @@ func TestItemShopTags(t *testing.T) {
 		t.Fatal(err)
 	}
 	arc, err := snap.Parse(out)
-	if err != nil || len(arc.Entries) != 2 || arc.Entries[0].Name != sp.MoviePath || arc.Entries[1].Name != RefundSettingsPath {
+	if err != nil || len(arc.Entries) != 3 || arc.Entries[0].Name != sp.MoviePath || arc.Entries[1].Name != ChannelPath ||
+		arc.Entries[2].Name != RefundSettingsPath {
 		t.Fatalf("the archive: %v, %+v", err, arc)
 	}
 	// the default settings: a normal install must give the class its file (else FileDepot.cpp 138 at each match)
-	if b, err := arc.Read(arc.Entries[1]); err != nil || string(b) != "dawngate-refund\t1\nend\n" {
+	if b, err := arc.Read(arc.Entries[2]); err != nil || string(b) != "dawngate-refund\t1\nend\n" {
 		t.Errorf("the default settings %q, %v", b, err)
 	}
 	if got := sum(out); got != itemShopSynth {
@@ -85,8 +88,11 @@ func TestBuildItemShop854(t *testing.T) {
 		t.Fatal(err)
 	}
 	a, err := snap.Parse(out)
-	if err != nil || len(a.Entries) != 2 || a.Entries[0].Name != ItemShop.MoviePath || a.Entries[1].Name != RefundSettingsPath {
-		t.Fatalf("the archive: %v, %+v", err, a)
+	if err != nil || len(a.Entries) == 0 || a.Entries[0].Name != ItemShop.MoviePath {
+		t.Fatalf("the archive: %v", err)
+	}
+	if !slices.ContainsFunc(a.Entries, func(e snap.Entry) bool { return e.Name == RefundSettingsPath }) {
+		t.Fatal("the archive has no refund settings")
 	}
 	movie, err := a.Read(a.Entries[0])
 	if err != nil {
@@ -105,5 +111,50 @@ func TestBuildItemShop854(t *testing.T) {
 		if err := os.WriteFile(p, out, 0o644); err != nil {
 			t.Fatal(err)
 		}
+	}
+}
+
+// The shop's frame and Guides tab (shop rework): a second class in the shop's movie, after ShopRefund's tags, with the channel.
+func TestShopGuidesTags(t *testing.T) {
+	sp := ItemShop
+	if !sp.Channel || len(sp.More) != 2 || sp.More[0].Class != "ShopGuides" || sp.More[0].CharID != 2051 || sp.More[0].Depth != 2051 {
+		t.Fatalf("ItemShop.More %+v, channel %v", sp.More, sp.Channel)
+	}
+	p := sp.More[0]
+	for _, s := range []string{"ShopGuides", "guides.match", "guides.import", "guides.vote", "guides.pin",
+		"Channel/dgchannel.json", "MaxisItemShop.OnBuySellClicked", "MaxisChat.GetShaperNameForPlayerId", "__dgShopBus",
+		"mcRecItems"} {
+		if !bytes.Contains(p.Tags, []byte(s)) {
+			t.Errorf("ShopGuides' tags lack %q", s)
+		}
+	}
+	once, err := sp.PatchMovie(synth())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Contains(once, []byte("ShopGuides")) || !bytes.Contains(once, []byte("shoprefund")) {
+		t.Error("the patched movie lacks one of the two classes")
+	}
+}
+
+// The shop's Items and Consumables tabs (shop rework): a third class in the shop's movie, character and depth 2052.
+func TestShopBrowseTags(t *testing.T) {
+	sp := ItemShop
+	if len(sp.More) != 2 || sp.More[1].Class != "ShopBrowse" || sp.More[1].CharID != 2052 || sp.More[1].Depth != 2052 {
+		t.Fatalf("ItemShop.More %+v", sp.More)
+	}
+	p := sp.More[1]
+	for _, s := range []string{"ShopBrowse", "__dgShopSearch", "__dgShopBus", "MaxisItemShop.OnItemClicked",
+		"TierBasicData", "mcSelToolTip", "mcAvailGold", "basic_power"} {
+		if !bytes.Contains(p.Tags, []byte(s)) {
+			t.Errorf("ShopBrowse's tags lack %q", s)
+		}
+	}
+	once, err := sp.PatchMovie(synth())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Contains(once, []byte("ShopBrowse")) {
+		t.Error("the patched movie lacks ShopBrowse")
 	}
 }

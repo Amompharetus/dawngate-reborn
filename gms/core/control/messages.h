@@ -182,10 +182,19 @@ struct DisconnectPlayer {
 };
 
 // host -> server: heartbeat (every 5 s) and phase changes ("loading", "preGame", "inGame", "postGame").
+// SHOPGUIDES: one player's locked-in Shaper as shaper select revealed it (or as createGame's roster named it): the
+// Blaze user and the shaper's default skin Noun asset id (dgserver maps it to the PlayerClass, content.ClassOfNoun).
+struct ShaperLocked {
+  int64_t user = 0;
+  int64_t noun = 0;
+};
+
 struct GMSUpdate {
   std::string phase;
   int64_t elapsedMs = 0;
   std::vector<int64_t> players;
+  // SHOPGUIDES: the players' locked-in Shapers, by user (omitted when empty: an older server ignores it)
+  std::vector<ShaperLocked> shapers;
   // CTLLINE (kFeatureStartAck): the host has taken startGame; written last, only when true (Go: omitempty).
   bool started = false;
 };

@@ -1,0 +1,4743 @@
+[
+ {
+  "shaper": "TidalQueen",
+  "role": "Tactician",
+  "title": "Burst mage",
+  "vis": "public",
+  "sec": [
+   {
+    "t": "Starting Items",
+    "items": [
+     {
+      "id": "Basic_Life"
+     },
+     {
+      "id": "Consumable_Potion_HealingPotion"
+     },
+     {
+      "id": "Consumable_Potion_HealingPotion"
+     },
+     {
+      "id": "Consumable_Potion_HealingPotion"
+     }
+    ]
+   },
+   {
+    "t": "1st Buyback",
+    "items": [
+     {
+      "id": "Advanced_Purity"
+     },
+     {
+      "id": "Legendary_Harmony"
+     },
+     {
+      "id": "Advanced_Aggression"
+     }
+    ]
+   },
+   {
+    "t": "Core Items",
+    "items": [
+     {
+      "id": "Legendary_Chaos"
+     },
+     {
+      "id": "Legendary_Destruction"
+     }
+    ]
+   },
+   {
+    "t": "Damage Item Options",
+    "items": [
+     {
+      "id": "Legendary_Potency"
+     },
+     {
+      "id": "Legendary_Chaos"
+     },
+     {
+      "id": "Legendary_Wisdom"
+     },
+     {
+      "id": "Legendary_Divinity"
+     },
+     {
+      "id": "Legendary_Justice"
+     }
+    ]
+   },
+   {
+    "t": "Support Item Options",
+    "items": [
+     {
+      "id": "Legendary_Harmony"
+     },
+     {
+      "id": "Legendary_Pestilence"
+     },
+     {
+      "id": "Legendary_Hostility"
+     }
+    ]
+   },
+   {
+    "t": "Penetration",
+    "items": [
+     {
+      "id": "Legendary_Destruction"
+     },
+     {
+      "id": "Legendary_Rage"
+     }
+    ]
+   },
+   {
+    "t": "Defense Armor",
+    "items": [
+     {
+      "id": "Legendary_Order"
+     },
+     {
+      "id": "Legendary_Preservation"
+     }
+    ]
+   },
+   {
+    "t": "Defense Magic Resist",
+    "items": [
+     {
+      "id": "Legendary_Faith"
+     },
+     {
+      "id": "Legendary_Oppression"
+     },
+     {
+      "id": "Advanced_Integrity"
+     }
+    ]
+   },
+   {
+    "t": "CC Immunity",
+    "items": [
+     {
+      "id": "Legendary_Momentum"
+     }
+    ]
+   },
+   {
+    "t": "Heal Debuff",
+    "items": [
+     {
+      "id": "Legendary_Pain"
+     },
+     {
+      "id": "Legendary_Corruption"
+     }
+    ]
+   },
+   {
+    "t": "Debuffs",
+    "items": [
+     {
+      "id": "Legendary_Equilibrium"
+     },
+     {
+      "id": "Legendary_Subjugation"
+     }
+    ]
+   }
+  ],
+  "skill": [
+   "Q",
+   "E",
+   "W"
+  ],
+  "spells": [
+   "Drain",
+   "Blink",
+   "Stasis",
+   "Tailwind",
+   "Wither",
+   "Dispel"
+  ],
+  "loadout": "4LAI97tIWmGNlqBFzHhSS509VKwkWbBCm6H6zGyNYp"
+ },
+ {
+  "shaper": "Dancer",
+  "role": "Gladiator",
+  "title": "Lane mage",
+  "vis": "public",
+  "sec": [
+   {
+    "t": "Starting Items",
+    "items": [
+     {
+      "id": "Basic_Life"
+     },
+     {
+      "id": "Consumable_Potion_HealingPotion"
+     },
+     {
+      "id": "Consumable_Potion_HealingPotion"
+     },
+     {
+      "id": "Consumable_Potion_HealingPotion"
+     }
+    ]
+   },
+   {
+    "t": "1st Buyback",
+    "items": [
+     {
+      "id": "Advanced_Aggression"
+     }
+    ]
+   },
+   {
+    "t": "Core Items",
+    "items": [
+     {
+      "id": "Legendary_Destruction"
+     },
+     {
+      "id": "Legendary_Chaos"
+     }
+    ]
+   },
+   {
+    "t": "Pure Power Options",
+    "items": [
+     {
+      "id": "Legendary_Destruction"
+     },
+     {
+      "id": "Legendary_Wisdom"
+     },
+     {
+      "id": "Legendary_Supremacy"
+     },
+     {
+      "id": "Legendary_Justice"
+     },
+     {
+      "id": "Legendary_Pursuit"
+     }
+    ]
+   },
+   {
+    "t": "Pure Mastery Options",
+    "items": [
+     {
+      "id": "Legendary_Divinity"
+     },
+     {
+      "id": "Legendary_Justice"
+     },
+     {
+      "id": "Legendary_Pain"
+     },
+     {
+      "id": "Legendary_Hostility"
+     },
+     {
+      "id": "Legendary_Chaos"
+     },
+     {
+      "id": "Legendary_Potency"
+     }
+    ]
+   },
+   {
+    "t": "Haste Options",
+    "items": [
+     {
+      "id": "Legendary_Chaos"
+     },
+     {
+      "id": "Legendary_Potency"
+     },
+     {
+      "id": "Legendary_Pursuit"
+     }
+    ]
+   },
+   {
+    "t": "Penetration",
+    "items": [
+     {
+      "id": "Legendary_Rage"
+     },
+     {
+      "id": "Legendary_Judgement"
+     }
+    ],
+    "tip": "Judgement with multiple mages, Rage with MR stacking"
+   },
+   {
+    "t": "Defense Armor",
+    "items": [
+     {
+      "id": "Legendary_Order"
+     },
+     {
+      "id": "Legendary_Preservation"
+     },
+     {
+      "id": "Legendary_Passion"
+     }
+    ]
+   },
+   {
+    "t": "Defense Magic Resist",
+    "items": [
+     {
+      "id": "Legendary_Faith"
+     },
+     {
+      "id": "Legendary_Valor"
+     }
+    ]
+   },
+   {
+    "t": "Defense HP",
+    "items": [
+     {
+      "id": "Legendary_Defiance"
+     },
+     {
+      "id": "Legendary_Prosperity"
+     }
+    ]
+   },
+   {
+    "t": "CC Immunity",
+    "items": [
+     {
+      "id": "Legendary_Momentum"
+     }
+    ]
+   },
+   {
+    "t": "Situational",
+    "items": [
+     {
+      "id": "Legendary_Corruption"
+     },
+     {
+      "id": "Legendary_Equilibrium"
+     },
+     {
+      "id": "Legendary_Subjugation"
+     }
+    ]
+   }
+  ],
+  "desc": "E and W are flexible, but W increases your Q damage, which makes wave clearing and last hitting easier.",
+  "skill": [
+   "Q",
+   "W",
+   "E"
+  ],
+  "spells": [
+   "Blink",
+   "Blitz",
+   "Dispel",
+   "Stasis"
+  ],
+  "loadout": "4JbhyJMI2bXEdsloEMvw3XhxUQ9VVOt1Hr5Tpr6PJK"
+ },
+ {
+  "shaper": "Dancer",
+  "role": "Hunter",
+  "title": "Jungle mage",
+  "vis": "public",
+  "sec": [
+   {
+    "t": "Starting Items",
+    "items": [
+     {
+      "id": "Basic_Resilience"
+     },
+     {
+      "id": "Consumable_Potion_HealingPotion"
+     },
+     {
+      "id": "Consumable_Potion_HealingPotion"
+     },
+     {
+      "id": "Consumable_Potion_HealingPotion"
+     }
+    ]
+   },
+   {
+    "t": "1st Buyback",
+    "items": [
+     {
+      "id": "Advanced_Aggression"
+     }
+    ]
+   },
+   {
+    "t": "Core Items",
+    "items": [
+     {
+      "id": "Legendary_Destruction"
+     },
+     {
+      "id": "Legendary_Chaos"
+     }
+    ]
+   },
+   {
+    "t": "Pure Power Options",
+    "items": [
+     {
+      "id": "Legendary_Destruction"
+     },
+     {
+      "id": "Legendary_Wisdom"
+     },
+     {
+      "id": "Legendary_Supremacy"
+     },
+     {
+      "id": "Legendary_Justice"
+     },
+     {
+      "id": "Legendary_Pursuit"
+     }
+    ]
+   },
+   {
+    "t": "Pure Mastery Options",
+    "items": [
+     {
+      "id": "Legendary_Divinity"
+     },
+     {
+      "id": "Legendary_Justice"
+     },
+     {
+      "id": "Legendary_Pain"
+     },
+     {
+      "id": "Legendary_Hostility"
+     },
+     {
+      "id": "Legendary_Chaos"
+     },
+     {
+      "id": "Legendary_Potency"
+     }
+    ]
+   },
+   {
+    "t": "Haste Options",
+    "items": [
+     {
+      "id": "Legendary_Chaos"
+     },
+     {
+      "id": "Legendary_Potency"
+     },
+     {
+      "id": "Legendary_Pursuit"
+     }
+    ]
+   },
+   {
+    "t": "Penetration",
+    "items": [
+     {
+      "id": "Legendary_Rage"
+     },
+     {
+      "id": "Legendary_Judgement"
+     }
+    ],
+    "tip": "Judgement with multiple mages, Rage with MR stacking"
+   },
+   {
+    "t": "Defense Armor",
+    "items": [
+     {
+      "id": "Legendary_Order"
+     },
+     {
+      "id": "Legendary_Preservation"
+     },
+     {
+      "id": "Legendary_Passion"
+     }
+    ]
+   },
+   {
+    "t": "Defense Magic Resist",
+    "items": [
+     {
+      "id": "Legendary_Faith"
+     },
+     {
+      "id": "Legendary_Valor"
+     }
+    ]
+   },
+   {
+    "t": "Defense HP",
+    "items": [
+     {
+      "id": "Legendary_Defiance"
+     },
+     {
+      "id": "Legendary_Prosperity"
+     }
+    ]
+   },
+   {
+    "t": "CC Immunity",
+    "items": [
+     {
+      "id": "Legendary_Momentum"
+     }
+    ]
+   },
+   {
+    "t": "Situational",
+    "items": [
+     {
+      "id": "Legendary_Corruption"
+     },
+     {
+      "id": "Legendary_Equilibrium"
+     },
+     {
+      "id": "Legendary_Subjugation"
+     }
+    ]
+   }
+  ],
+  "desc": "Can wait on E until level 4",
+  "skill": [
+   "Q",
+   "W",
+   "E"
+  ],
+  "spells": [
+   "Vanquish",
+   "Blink",
+   "Blitz",
+   "Dispel",
+   "Stasis"
+  ],
+  "loadout": "szBiZieWF7Vw7OY9vM0iWQBN7mrH39DuqqIt"
+ },
+ {
+  "shaper": "Enforcer",
+  "role": "Hunter",
+  "title": "Early game brawler",
+  "vis": "public",
+  "sec": [
+   {
+    "t": "Starting Items",
+    "items": [
+     {
+      "id": "Basic_Resilience"
+     },
+     {
+      "id": "Consumable_Potion_HealingPotion"
+     },
+     {
+      "id": "Consumable_Potion_HealingPotion"
+     },
+     {
+      "id": "Consumable_Potion_HealingPotion"
+     }
+    ]
+   },
+   {
+    "t": "1st Buyback",
+    "items": [
+     {
+      "id": "Advanced_Form"
+     },
+     {
+      "id": "Advanced_Pride"
+     }
+    ]
+   },
+   {
+    "t": "Core Items",
+    "items": [
+     {
+      "id": "Legendary_Adamance"
+     },
+     {
+      "id": "Legendary_Vengeance"
+     },
+     {
+      "id": "Legendary_Rebirth"
+     },
+     {
+      "id": "Advanced_Resolve"
+     }
+    ]
+   },
+   {
+    "t": "Armor",
+    "items": [
+     {
+      "id": "Legendary_Order"
+     },
+     {
+      "id": "Legendary_Adamance"
+     },
+     {
+      "id": "Legendary_Preservation"
+     }
+    ]
+   },
+   {
+    "t": "Magic Resist",
+    "items": [
+     {
+      "id": "Legendary_Retribution"
+     },
+     {
+      "id": "Legendary_Faith"
+     }
+    ]
+   },
+   {
+    "t": "Split Damage Defense",
+    "items": [
+     {
+      "id": "Legendary_Hope"
+     }
+    ]
+   },
+   {
+    "t": "CC Reduction",
+    "items": [
+     {
+      "id": "Legendary_Stability"
+     }
+    ]
+   },
+   {
+    "t": "Sustain",
+    "items": [
+     {
+      "id": "Legendary_Rebirth"
+     },
+     {
+      "id": "Legendary_Ambition"
+     }
+    ]
+   },
+   {
+    "t": "Heal Debuff",
+    "items": [
+     {
+      "id": "Legendary_Corruption"
+     }
+    ],
+    "tip": "Debuff (unique, one per team): Equilibrium, Subjugation"
+   }
+  ],
+  "desc": "Take E at level 1 for your first camp, then Q, maxing Q first",
+  "skill": [
+   "Q",
+   "W",
+   "E"
+  ],
+  "spells": [
+   "Vanquish",
+   "Blitz",
+   "Blink",
+   "Wither"
+  ],
+  "loadout": "8Y3Zq4zn27J1uDfQsdvOMNy"
+ },
+ {
+  "shaper": "Warden",
+  "role": "Tactician",
+  "title": "Roaming flipper",
+  "vis": "public",
+  "sec": [
+   {
+    "t": "Starting Items",
+    "items": [
+     {
+      "id": "Basic_Life"
+     },
+     {
+      "id": "Consumable_Potion_HealingPotion"
+     },
+     {
+      "id": "Consumable_Potion_HealingPotion"
+     },
+     {
+      "id": "Consumable_Potion_HealingPotion"
+     }
+    ]
+   },
+   {
+    "t": "1st Shop",
+    "items": [
+     {
+      "id": "Legendary_Prosperity"
+     },
+     {
+      "id": "Advanced_Resolve"
+     }
+    ],
+    "tip": "Greedy scaling 1st shop. You will not spend any Vim outside of Vigor to get…"
+   },
+   {
+    "t": "Cheap Tier 2 Options",
+    "items": [
+     {
+      "id": "Advanced_Resolve"
+     },
+     {
+      "id": "Advanced_Discipline"
+     },
+     {
+      "id": "Advanced_Conviction"
+     },
+     {
+      "id": "Advanced_Freedom"
+     }
+    ]
+   },
+   {
+    "t": "Armor",
+    "items": [
+     {
+      "id": "Legendary_Order"
+     },
+     {
+      "id": "Legendary_Adamance"
+     }
+    ]
+   },
+   {
+    "t": "Armor Shred",
+    "items": [
+     {
+      "id": "Legendary_Judgement"
+     }
+    ]
+   },
+   {
+    "t": "Burst Mages",
+    "items": [
+     {
+      "id": "Legendary_Faith"
+     }
+    ]
+   },
+   {
+    "t": "Mixed Defensive",
+    "items": [
+     {
+      "id": "Legendary_Hope"
+     },
+     {
+      "id": "Advanced_Resolve"
+     }
+    ],
+    "tip": "Early Resolve can be a great way to get tanky stats, then build to other items"
+   },
+   {
+    "t": "Sustain and CC Reduction",
+    "items": [
+     {
+      "id": "Legendary_Stability"
+     },
+     {
+      "id": "Legendary_Rebirth"
+     }
+    ],
+    "tip": "Rebirth is great for a second life in long fights"
+   },
+   {
+    "t": "Heal Debuff",
+    "items": [
+     {
+      "id": "Legendary_Corruption"
+     }
+    ],
+    "tip": "Debuff (unique, don't build multiple on a team): Subjugation, Equilibrium"
+   }
+  ],
+  "skill": [
+   "Q",
+   "W",
+   "E"
+  ],
+  "spells": [
+   "Blink",
+   "Blitz",
+   "Tailwind",
+   "Wither"
+  ],
+  "loadout": "3hUjp9Mv4wPZueNmB1mIMwbfULfpAghRPFCULQ"
+ },
+ {
+  "shaper": "Desecrator",
+  "role": "Gladiator",
+  "title": "Power stacking mage",
+  "vis": "public",
+  "sec": [
+   {
+    "t": "Starting Items",
+    "items": [
+     {
+      "id": "Basic_Life"
+     },
+     {
+      "id": "Consumable_Potion_HealingPotion"
+     },
+     {
+      "id": "Consumable_Potion_HealingPotion"
+     },
+     {
+      "id": "Consumable_Potion_HealingPotion"
+     }
+    ]
+   },
+   {
+    "t": "1st Buyback",
+    "items": [
+     {
+      "id": "Advanced_Might"
+     }
+    ],
+    "tip": "Try and shop for your 1st Might ASAP to begin stacking it. The full stacks…"
+   },
+   {
+    "t": "Early Core Items",
+    "items": [
+     {
+      "id": "Legendary_Strife"
+     },
+     {
+      "id": "Advanced_Might"
+     }
+    ],
+    "tip": "As soon as you can afford Strife and potentially a second Might, try to recall…"
+   },
+   {
+    "t": "Core Items",
+    "items": [
+     {
+      "id": "Legendary_Strife"
+     },
+     {
+      "id": "Legendary_Chaos"
+     },
+     {
+      "id": "Legendary_Decay"
+     },
+     {
+      "id": "Advanced_Aggression"
+     }
+    ]
+   },
+   {
+    "t": "Penetration",
+    "items": [
+     {
+      "id": "Legendary_Rage"
+     },
+     {
+      "id": "Legendary_Destruction"
+     },
+     {
+      "id": "Legendary_Judgement"
+     }
+    ],
+    "tip": "Destruction vs squishies, Rage vs tanks, Judgement with a multi mage team"
+   },
+   {
+    "t": "Pure Power Spike",
+    "items": [
+     {
+      "id": "Legendary_Wisdom"
+     }
+    ]
+   },
+   {
+    "t": "Armor",
+    "items": [
+     {
+      "id": "Legendary_Preservation"
+     }
+    ]
+   },
+   {
+    "t": "MR Defensive",
+    "items": [
+     {
+      "id": "Legendary_Valor"
+     },
+     {
+      "id": "Legendary_Oppression"
+     }
+    ]
+   },
+   {
+    "t": "CC Immunity",
+    "items": [
+     {
+      "id": "Legendary_Momentum"
+     }
+    ],
+    "tip": "Debuff (unique, one per team): Subjugation, Equilibrium"
+   }
+  ],
+  "desc": "You want to rarely ever level W, to improve the damage/clear of your Q+E for power stacking",
+  "skill": [
+   "Q",
+   "E",
+   "W"
+  ],
+  "spells": [
+   "Blink",
+   "Dispel",
+   "Stasis"
+  ],
+  "loadout": "ekyCQ4r7FNTg4DFkwSx587etzNzB"
+ },
+ {
+  "shaper": "Desecrator",
+  "role": "Hunter",
+  "title": "Scaling mage",
+  "vis": "public",
+  "sec": [
+   {
+    "t": "Starting Items",
+    "items": [
+     {
+      "id": "Basic_Resilience"
+     },
+     {
+      "id": "Consumable_Potion_HealingPotion"
+     },
+     {
+      "id": "Consumable_Potion_HealingPotion"
+     },
+     {
+      "id": "Consumable_Potion_HealingPotion"
+     }
+    ]
+   },
+   {
+    "t": "1st Buyback",
+    "items": [
+     {
+      "id": "Advanced_Might"
+     },
+     {
+      "id": "Advanced_Discipline"
+     }
+    ]
+   },
+   {
+    "t": "Core Items",
+    "items": [
+     {
+      "id": "Legendary_Decay"
+     },
+     {
+      "id": "Legendary_Equilibrium"
+     },
+     {
+      "id": "Legendary_Subjugation"
+     }
+    ],
+    "tip": "Debuff item depends on what's best for the enemy"
+   },
+   {
+    "t": "Damage Item Options",
+    "items": [
+     {
+      "id": "Legendary_Destruction"
+     },
+     {
+      "id": "Legendary_Chaos"
+     },
+     {
+      "id": "Legendary_Wisdom"
+     },
+     {
+      "id": "Legendary_Divinity"
+     }
+    ]
+   },
+   {
+    "t": "Penetration",
+    "items": [
+     {
+      "id": "Legendary_Rage"
+     },
+     {
+      "id": "Legendary_Judgement"
+     }
+    ],
+    "tip": "Rage for tank shred, Judgement with a multi mage team"
+   },
+   {
+    "t": "Armor",
+    "items": [
+     {
+      "id": "Legendary_Order"
+     },
+     {
+      "id": "Legendary_Adamance"
+     },
+     {
+      "id": "Legendary_Preservation"
+     }
+    ]
+   },
+   {
+    "t": "Magic Resist",
+    "items": [
+     {
+      "id": "Legendary_Retribution"
+     },
+     {
+      "id": "Legendary_Faith"
+     },
+     {
+      "id": "Legendary_Oppression"
+     }
+    ]
+   },
+   {
+    "t": "Defense Health",
+    "items": [
+     {
+      "id": "Legendary_Rebirth"
+     },
+     {
+      "id": "Legendary_Defiance"
+     }
+    ]
+   },
+   {
+    "t": "CC Immunity",
+    "items": [
+     {
+      "id": "Legendary_Stability"
+     },
+     {
+      "id": "Legendary_Momentum"
+     }
+    ],
+    "tip": "Stability priority if they have a lot of CC"
+   },
+   {
+    "t": "Defense Split",
+    "items": [
+     {
+      "id": "Legendary_Hope"
+     }
+    ]
+   },
+   {
+    "t": "Slow Debuff",
+    "items": [
+     {
+      "id": "Legendary_Pursuit"
+     }
+    ]
+   },
+   {
+    "t": "Situational",
+    "items": [
+     {
+      "id": "Legendary_Corruption"
+     },
+     {
+      "id": "Legendary_Equilibrium"
+     },
+     {
+      "id": "Legendary_Subjugation"
+     }
+    ]
+   }
+  ],
+  "desc": "Do not put a point into W until level 4",
+  "skill": [
+   "Q",
+   "E",
+   "W"
+  ],
+  "spells": [
+   "Vanquish",
+   "Blitz",
+   "Blink",
+   "Wither",
+   "Dispel",
+   "Stasis"
+  ],
+  "loadout": "8Y3Zq4zn27J1uDfQsdvOMNy"
+ },
+ {
+  "shaper": "Dreamer",
+  "role": "Tactician",
+  "title": "Protective utility",
+  "vis": "public",
+  "sec": [
+   {
+    "t": "Starting Items",
+    "items": [
+     {
+      "id": "Basic_Life"
+     },
+     {
+      "id": "Consumable_Potion_HealingPotion"
+     },
+     {
+      "id": "Consumable_Potion_HealingPotion"
+     },
+     {
+      "id": "Consumable_Potion_HealingPotion"
+     }
+    ]
+   },
+   {
+    "t": "1st Buyback",
+    "items": [
+     {
+      "id": "Advanced_Purity"
+     }
+    ]
+   },
+   {
+    "t": "Core Items",
+    "items": [
+     {
+      "id": "Legendary_Pestilence"
+     },
+     {
+      "id": "Legendary_Devotion"
+     }
+    ]
+   },
+   {
+    "t": "Aura Item Options",
+    "items": [
+     {
+      "id": "Legendary_Harmony"
+     },
+     {
+      "id": "Legendary_Devotion"
+     },
+     {
+      "id": "Legendary_Pestilence"
+     },
+     {
+      "id": "Legendary_Hostility"
+     }
+    ]
+   },
+   {
+    "t": "Damage Item Options",
+    "items": [
+     {
+      "id": "Legendary_Destruction"
+     },
+     {
+      "id": "Legendary_Chaos"
+     }
+    ]
+   },
+   {
+    "t": "Defense Armor",
+    "items": [
+     {
+      "id": "Legendary_Order"
+     },
+     {
+      "id": "Legendary_Preservation"
+     }
+    ]
+   },
+   {
+    "t": "Defensive Magic Resist",
+    "items": [
+     {
+      "id": "Legendary_Faith"
+     }
+    ]
+   },
+   {
+    "t": "Defense HP",
+    "items": [
+     {
+      "id": "Legendary_Prosperity"
+     }
+    ]
+   },
+   {
+    "t": "Defense Split",
+    "items": [
+     {
+      "id": "Legendary_Hope"
+     }
+    ]
+   },
+   {
+    "t": "CC Immunity",
+    "items": [
+     {
+      "id": "Legendary_Momentum"
+     }
+    ]
+   },
+   {
+    "t": "Slow Debuff",
+    "items": [
+     {
+      "id": "Legendary_Pursuit"
+     }
+    ]
+   },
+   {
+    "t": "Situational",
+    "items": [
+     {
+      "id": "Legendary_Corruption"
+     },
+     {
+      "id": "Legendary_Pain"
+     },
+     {
+      "id": "Legendary_Equilibrium"
+     },
+     {
+      "id": "Legendary_Subjugation"
+     }
+    ]
+   }
+  ],
+  "desc": "Can max W first if it is a defensive lane",
+  "skill": [
+   "Q",
+   "W",
+   "E"
+  ],
+  "loadout": "ezoE8xRohaQ5vwxtXPOHBTCudUbw"
+ },
+ {
+  "shaper": "Golem",
+  "role": "Gladiator",
+  "title": "On-hit or caster carry",
+  "vis": "public",
+  "sec": [
+   {
+    "t": "Starting Items",
+    "items": [
+     {
+      "id": "Basic_Life"
+     },
+     {
+      "id": "Consumable_Potion_HealingPotion"
+     },
+     {
+      "id": "Consumable_Potion_HealingPotion"
+     },
+     {
+      "id": "Consumable_Potion_HealingPotion"
+     }
+    ]
+   },
+   {
+    "t": "On-Hit Build",
+    "items": [
+     {
+      "id": "Legendary_Betrayal"
+     },
+     {
+      "id": "Legendary_Betrayal"
+     },
+     {
+      "id": "Legendary_Ruin"
+     },
+     {
+      "id": "Legendary_Fate"
+     },
+     {
+      "id": "Legendary_Judgement"
+     }
+    ],
+    "tip": "You can build more on-hit, but building pure tank is also viable."
+   },
+   {
+    "t": "Caster Build",
+    "items": [
+     {
+      "id": "Legendary_Conquest"
+     },
+     {
+      "id": "Legendary_Conquest"
+     },
+     {
+      "id": "Legendary_Chaos"
+     },
+     {
+      "id": "Legendary_Pain"
+     },
+     {
+      "id": "Legendary_Divinity"
+     },
+     {
+      "id": "Legendary_Justice"
+     }
+    ]
+   },
+   {
+    "t": "Penetration",
+    "items": [
+     {
+      "id": "Legendary_Destruction"
+     },
+     {
+      "id": "Legendary_Rage"
+     },
+     {
+      "id": "Legendary_Judgement"
+     },
+     {
+      "id": "Legendary_Oppression"
+     },
+     {
+      "id": "Legendary_Betrayal"
+     }
+    ]
+   },
+   {
+    "t": "Mastery Items",
+    "items": [
+     {
+      "id": "Legendary_Hostility"
+     },
+     {
+      "id": "Legendary_Pain"
+     },
+     {
+      "id": "Legendary_Divinity"
+     },
+     {
+      "id": "Legendary_Justice"
+     }
+    ]
+   },
+   {
+    "t": "Power Items",
+    "items": [
+     {
+      "id": "Legendary_Justice"
+     },
+     {
+      "id": "Legendary_Supremacy"
+     },
+     {
+      "id": "Legendary_Wisdom"
+     }
+    ]
+   },
+   {
+    "t": "Defensive Sustain",
+    "items": [
+     {
+      "id": "Legendary_Ambition"
+     },
+     {
+      "id": "Legendary_Rebirth"
+     }
+    ]
+   },
+   {
+    "t": "Defensive HP",
+    "items": [
+     {
+      "id": "Legendary_Defiance"
+     },
+     {
+      "id": "Legendary_Rampancy"
+     }
+    ]
+   },
+   {
+    "t": "Defensive Armor",
+    "items": [
+     {
+      "id": "Legendary_Preservation"
+     },
+     {
+      "id": "Legendary_Adamance"
+     },
+     {
+      "id": "Legendary_Order"
+     }
+    ]
+   },
+   {
+    "t": "Defensive Magic Resist",
+    "items": [
+     {
+      "id": "Legendary_Betrayal"
+     },
+     {
+      "id": "Legendary_Faith"
+     },
+     {
+      "id": "Legendary_Retribution"
+     },
+     {
+      "id": "Legendary_Oppression"
+     },
+     {
+      "id": "Legendary_Valor"
+     }
+    ]
+   },
+   {
+    "t": "Defensive Hybrid",
+    "items": [
+     {
+      "id": "Legendary_Hope"
+     }
+    ]
+   },
+   {
+    "t": "Situational",
+    "items": [
+     {
+      "id": "Legendary_Equilibrium"
+     },
+     {
+      "id": "Legendary_Subjugation"
+     },
+     {
+      "id": "Legendary_Corruption"
+     },
+     {
+      "id": "Legendary_Pain"
+     },
+     {
+      "id": "Legendary_Pursuit"
+     }
+    ]
+   }
+  ],
+  "desc": "Always max Q first. Max W second for more burst, or E second if you need mobility or an escape from the enemy team. Caster: W › E Max W first, then E.",
+  "skill": [
+   "Q",
+   "W",
+   "E"
+  ],
+  "spells": [
+   "Bastion",
+   "Blink",
+   "Blitz",
+   "Drain",
+   "Dispel",
+   "Stasis"
+  ],
+  "loadout": "8Y3Zq4zn27J1uDfQsdvOMNy"
+ },
+ {
+  "shaper": "Golem",
+  "role": "Hunter",
+  "title": "Melee/ranged assassin",
+  "vis": "public",
+  "sec": [
+   {
+    "t": "Starting Items",
+    "items": [
+     {
+      "id": "Basic_Resilience"
+     },
+     {
+      "id": "Consumable_Potion_HealingPotion"
+     },
+     {
+      "id": "Consumable_Potion_HealingPotion"
+     },
+     {
+      "id": "Consumable_Potion_HealingPotion"
+     }
+    ]
+   },
+   {
+    "t": "1st Buyback",
+    "items": [
+     {
+      "id": "Advanced_Desire"
+     },
+     {
+      "id": "Advanced_Pride"
+     }
+    ]
+   },
+   {
+    "t": "Core Items",
+    "items": [
+     {
+      "id": "Legendary_Ambition"
+     },
+     {
+      "id": "Legendary_Vengeance"
+     },
+     {
+      "id": "Legendary_Betrayal"
+     }
+    ]
+   },
+   {
+    "t": "Damage/On Hit",
+    "items": [
+     {
+      "id": "Legendary_Fate"
+     },
+     {
+      "id": "Legendary_Ruin"
+     },
+     {
+      "id": "Legendary_Pursuit"
+     }
+    ]
+   },
+   {
+    "t": "Armor",
+    "items": [
+     {
+      "id": "Legendary_Adamance"
+     },
+     {
+      "id": "Legendary_Order"
+     },
+     {
+      "id": "Legendary_Preservation"
+     }
+    ]
+   },
+   {
+    "t": "Burst Mages",
+    "items": [
+     {
+      "id": "Legendary_Faith"
+     },
+     {
+      "id": "Legendary_Valor"
+     }
+    ]
+   },
+   {
+    "t": "Mixed Defensive",
+    "items": [
+     {
+      "id": "Legendary_Hope"
+     },
+     {
+      "id": "Advanced_Resolve"
+     }
+    ],
+    "tip": "Early Resolve can be a great way to get tanky stats, then build to other items"
+   },
+   {
+    "t": "CC Protection",
+    "items": [
+     {
+      "id": "Legendary_Momentum"
+     }
+    ]
+   },
+   {
+    "t": "Heal Debuff",
+    "items": [
+     {
+      "id": "Legendary_Corruption"
+     }
+    ],
+    "tip": "Debuff (unique, don't build multiple on a team): Subjugation, Equilibrium"
+   }
+  ],
+  "desc": "Max W 2nd for more damage, or max E 2nd if you need an escape from a high CC team or a gap close",
+  "skill": [
+   "Q",
+   "W",
+   "E"
+  ],
+  "spells": [
+   "Vanquish",
+   "Dispel",
+   "Blink",
+   "Blitz"
+  ],
+  "loadout": "8Y3Zq4zn27J1uDfQsdvOMNy"
+ },
+ {
+  "shaper": "Golem",
+  "role": "Tactician",
+  "title": "On-hit lane harasser",
+  "vis": "public",
+  "sec": [
+   {
+    "t": "Starting Items",
+    "items": [
+     {
+      "id": "Basic_Life"
+     },
+     {
+      "id": "Consumable_Potion_HealingPotion"
+     },
+     {
+      "id": "Consumable_Potion_HealingPotion"
+     },
+     {
+      "id": "Consumable_Potion_HealingPotion"
+     }
+    ]
+   },
+   {
+    "t": "On-Hit Build",
+    "items": [
+     {
+      "id": "Legendary_Betrayal"
+     },
+     {
+      "id": "Legendary_Betrayal"
+     },
+     {
+      "id": "Legendary_Ruin"
+     },
+     {
+      "id": "Legendary_Fate"
+     },
+     {
+      "id": "Legendary_Judgement"
+     }
+    ],
+    "tip": "You can build more on-hit, but building pure tank is also viable."
+   },
+   {
+    "t": "Penetration",
+    "items": [
+     {
+      "id": "Legendary_Rage"
+     },
+     {
+      "id": "Legendary_Judgement"
+     },
+     {
+      "id": "Legendary_Betrayal"
+     }
+    ]
+   },
+   {
+    "t": "Defensive Sustain",
+    "items": [
+     {
+      "id": "Legendary_Ambition"
+     },
+     {
+      "id": "Legendary_Rebirth"
+     }
+    ]
+   },
+   {
+    "t": "Defensive HP",
+    "items": [
+     {
+      "id": "Legendary_Defiance"
+     },
+     {
+      "id": "Legendary_Rampancy"
+     }
+    ]
+   },
+   {
+    "t": "Defensive Armor",
+    "items": [
+     {
+      "id": "Legendary_Preservation"
+     },
+     {
+      "id": "Legendary_Adamance"
+     },
+     {
+      "id": "Legendary_Order"
+     }
+    ]
+   },
+   {
+    "t": "Defensive Magic Resist",
+    "items": [
+     {
+      "id": "Legendary_Betrayal"
+     },
+     {
+      "id": "Legendary_Faith"
+     },
+     {
+      "id": "Legendary_Retribution"
+     },
+     {
+      "id": "Legendary_Oppression"
+     },
+     {
+      "id": "Legendary_Valor"
+     }
+    ]
+   },
+   {
+    "t": "Defensive Hybrid",
+    "items": [
+     {
+      "id": "Legendary_Hope"
+     }
+    ]
+   },
+   {
+    "t": "Debuffs",
+    "items": [
+     {
+      "id": "Legendary_Equilibrium"
+     },
+     {
+      "id": "Legendary_Subjugation"
+     }
+    ]
+   },
+   {
+    "t": "Heal Debuff",
+    "items": [
+     {
+      "id": "Legendary_Corruption"
+     }
+    ]
+   },
+   {
+    "t": "Slow Debuff",
+    "items": [
+     {
+      "id": "Legendary_Pursuit"
+     }
+    ]
+   }
+  ],
+  "desc": "Max Q first, then E over W so you can dash in, auto, and dash out while staying highly mobile.",
+  "skill": [
+   "Q",
+   "E",
+   "W"
+  ],
+  "spells": [
+   "Bastion",
+   "Blink",
+   "Blitz",
+   "Drain",
+   "Dispel",
+   "Stasis"
+  ],
+  "loadout": "8Y3Zq4zn27J1uDfQsdvOMNy"
+ },
+ {
+  "shaper": "Alpha",
+  "role": "Gladiator",
+  "title": "High-risk fighter",
+  "vis": "public",
+  "sec": [
+   {
+    "t": "Starting Items",
+    "items": [
+     {
+      "id": "Basic_Life"
+     },
+     {
+      "id": "Consumable_Potion_HealingPotion"
+     },
+     {
+      "id": "Consumable_Potion_HealingPotion"
+     },
+     {
+      "id": "Consumable_Potion_HealingPotion"
+     },
+     {
+      "id": "Basic_Power"
+     },
+     {
+      "id": "Consumable_Potion_HealingPotion"
+     },
+     {
+      "id": "Consumable_Potion_HealingPotion"
+     },
+     {
+      "id": "Consumable_Potion_HealingPotion"
+     }
+    ],
+    "tip": "Life start is by far safest. Power start is mainly to greed a Strife build."
+   },
+   {
+    "t": "1st Buyback",
+    "items": [
+     {
+      "id": "Advanced_Desire"
+     },
+     {
+      "id": "Legendary_Strife"
+     }
+    ]
+   },
+   {
+    "t": "Core Items",
+    "items": [
+     {
+      "id": "Legendary_Strife"
+     },
+     {
+      "id": "Legendary_Decay"
+     },
+     {
+      "id": "Legendary_Passion"
+     },
+     {
+      "id": "Legendary_Ambition"
+     },
+     {
+      "id": "Legendary_Decay"
+     },
+     {
+      "id": "Legendary_Ambition"
+     },
+     {
+      "id": "Legendary_Valor"
+     },
+     {
+      "id": "Legendary_Oppression"
+     }
+    ],
+    "tip": "Back Might early for stacking. Back Strife early, make sure Might is stacked…"
+   },
+   {
+    "t": "Damage Options",
+    "items": [
+     {
+      "id": "Legendary_Justice"
+     },
+     {
+      "id": "Legendary_Conquest"
+     },
+     {
+      "id": "Legendary_Chaos"
+     },
+     {
+      "id": "Legendary_Divinity"
+     },
+     {
+      "id": "Legendary_Justice"
+     }
+    ]
+   },
+   {
+    "t": "Penetration",
+    "items": [
+     {
+      "id": "Legendary_Rage"
+     },
+     {
+      "id": "Legendary_Destruction"
+     },
+     {
+      "id": "Legendary_Judgement"
+     }
+    ],
+    "tip": "Rage faster spike, Destruction versus squishies, Judgement with a mage team comp"
+   },
+   {
+    "t": "Defensive Armor",
+    "items": [
+     {
+      "id": "Legendary_Preservation"
+     },
+     {
+      "id": "Legendary_Passion"
+     },
+     {
+      "id": "Legendary_Order"
+     },
+     {
+      "id": "Legendary_Adamance"
+     }
+    ]
+   },
+   {
+    "t": "Defensive MR",
+    "items": [
+     {
+      "id": "Legendary_Oppression"
+     },
+     {
+      "id": "Legendary_Faith"
+     },
+     {
+      "id": "Legendary_Valor"
+     }
+    ]
+   },
+   {
+    "t": "Defensive HP",
+    "items": [
+     {
+      "id": "Legendary_Defiance"
+     },
+     {
+      "id": "Legendary_Creation"
+     },
+     {
+      "id": "Legendary_Rampancy"
+     }
+    ]
+   },
+   {
+    "t": "Defensive Split Damage",
+    "items": [
+     {
+      "id": "Legendary_Hope"
+     }
+    ]
+   },
+   {
+    "t": "CC Reduction",
+    "items": [
+     {
+      "id": "Legendary_Stability"
+     },
+     {
+      "id": "Legendary_Momentum"
+     }
+    ],
+    "tip": "Stability better with tank build + gives MS"
+   },
+   {
+    "t": "Heal Debuff",
+    "items": [
+     {
+      "id": "Legendary_Pain"
+     },
+     {
+      "id": "Legendary_Corruption"
+     }
+    ],
+    "tip": "If not stacking Mastery/Power, opt for Corruption over Pain"
+   },
+   {
+    "t": "Debuffs",
+    "items": [
+     {
+      "id": "Legendary_Equilibrium"
+     },
+     {
+      "id": "Legendary_Subjugation"
+     }
+    ]
+   }
+  ],
+  "skill": [
+   "Q",
+   "E",
+   "W"
+  ],
+  "spells": [
+   "Blink",
+   "Dispel",
+   "Blitz",
+   "Stasis",
+   "Bastion",
+   "Wither"
+  ],
+  "loadout": "ezoE8xRohaQ5vwxtXPOHBTCudUbw"
+ },
+ {
+  "shaper": "HuTank",
+  "role": "Hunter",
+  "title": "Tank initiator",
+  "vis": "public",
+  "sec": [
+   {
+    "t": "Starting Items",
+    "items": [
+     {
+      "id": "Basic_Resilience"
+     },
+     {
+      "id": "Consumable_Potion_HealingPotion"
+     },
+     {
+      "id": "Consumable_Potion_HealingPotion"
+     },
+     {
+      "id": "Consumable_Potion_HealingPotion"
+     }
+    ]
+   },
+   {
+    "t": "1st Buyback",
+    "items": [
+     {
+      "id": "Advanced_Form"
+     },
+     {
+      "id": "Advanced_Pride"
+     }
+    ]
+   },
+   {
+    "t": "Core Items",
+    "items": [
+     {
+      "id": "Legendary_Rebirth"
+     },
+     {
+      "id": "Legendary_Hope"
+     },
+     {
+      "id": "Legendary_Rebirth"
+     },
+     {
+      "id": "Legendary_Equilibrium"
+     },
+     {
+      "id": "Legendary_Subjugation"
+     }
+    ]
+   },
+   {
+    "t": "Defensive Armor",
+    "items": [
+     {
+      "id": "Legendary_Adamance"
+     },
+     {
+      "id": "Legendary_Preservation"
+     },
+     {
+      "id": "Legendary_Order"
+     },
+     {
+      "id": "Legendary_Glory"
+     }
+    ]
+   },
+   {
+    "t": "Defensive Magic Resist",
+    "items": [
+     {
+      "id": "Legendary_Faith"
+     }
+    ]
+   },
+   {
+    "t": "Defensive HP",
+    "items": [
+     {
+      "id": "Legendary_Glory"
+     },
+     {
+      "id": "Legendary_Rebirth"
+     },
+     {
+      "id": "Legendary_Creation"
+     }
+    ]
+   },
+   {
+    "t": "CC Immunity",
+    "items": [
+     {
+      "id": "Legendary_Stability"
+     }
+    ]
+   },
+   {
+    "t": "Defense Split",
+    "items": [
+     {
+      "id": "Legendary_Hope"
+     }
+    ]
+   },
+   {
+    "t": "Slow Debuff",
+    "items": [
+     {
+      "id": "Legendary_Pursuit"
+     }
+    ]
+   },
+   {
+    "t": "Heal Debuff",
+    "items": [
+     {
+      "id": "Legendary_Corruption"
+     }
+    ]
+   },
+   {
+    "t": "Debuffs",
+    "items": [
+     {
+      "id": "Legendary_Equilibrium"
+     },
+     {
+      "id": "Legendary_Subjugation"
+     }
+    ]
+   }
+  ],
+  "skill": [
+   "W",
+   "E",
+   "Q"
+  ],
+  "spells": [
+   "Vanquish",
+   "Blitz",
+   "Blink",
+   "Tailwind",
+   "Wither"
+  ],
+  "loadout": "3hxPzgil9eFHmCQ38bYAfJEdF9JruAN72asqsc"
+ },
+ {
+  "shaper": "Survivor",
+  "role": "Hunter",
+  "title": "High mobility assassin",
+  "vis": "public",
+  "sec": [
+   {
+    "t": "Starting Items",
+    "items": [
+     {
+      "id": "Basic_Resilience"
+     },
+     {
+      "id": "Consumable_Potion_HealingPotion"
+     },
+     {
+      "id": "Consumable_Potion_HealingPotion"
+     },
+     {
+      "id": "Consumable_Potion_HealingPotion"
+     }
+    ]
+   },
+   {
+    "t": "1st Buyback",
+    "items": [
+     {
+      "id": "Advanced_Desire"
+     },
+     {
+      "id": "Advanced_Abolition"
+     }
+    ]
+   },
+   {
+    "t": "Core Items",
+    "items": [
+     {
+      "id": "Legendary_Ambition"
+     },
+     {
+      "id": "Legendary_Ruin"
+     }
+    ]
+   },
+   {
+    "t": "On-Hit Options",
+    "items": [
+     {
+      "id": "Legendary_Vengeance"
+     },
+     {
+      "id": "Legendary_Betrayal"
+     },
+     {
+      "id": "Legendary_Fate"
+     },
+     {
+      "id": "Legendary_Finesse"
+     }
+    ]
+   },
+   {
+    "t": "Power Options",
+    "items": [
+     {
+      "id": "Legendary_Justice"
+     },
+     {
+      "id": "Legendary_Dominance"
+     },
+     {
+      "id": "Legendary_Hostility"
+     },
+     {
+      "id": "Legendary_Conquest"
+     }
+    ]
+   },
+   {
+    "t": "Penetration",
+    "items": [
+     {
+      "id": "Legendary_Rage"
+     }
+    ]
+   },
+   {
+    "t": "Defense Armor",
+    "items": [
+     {
+      "id": "Legendary_Order"
+     },
+     {
+      "id": "Legendary_Passion"
+     },
+     {
+      "id": "Legendary_Adamance"
+     },
+     {
+      "id": "Legendary_Preservation"
+     }
+    ]
+   },
+   {
+    "t": "Defense Magic Resist",
+    "items": [
+     {
+      "id": "Legendary_Faith"
+     },
+     {
+      "id": "Legendary_Retribution"
+     }
+    ]
+   },
+   {
+    "t": "Defense Health",
+    "items": [
+     {
+      "id": "Legendary_Rebirth"
+     },
+     {
+      "id": "Legendary_Defiance"
+     }
+    ]
+   },
+   {
+    "t": "CC Immunity",
+    "items": [
+     {
+      "id": "Legendary_Momentum"
+     }
+    ]
+   },
+   {
+    "t": "Slow Debuff",
+    "items": [
+     {
+      "id": "Legendary_Pursuit"
+     }
+    ]
+   },
+   {
+    "t": "Situational",
+    "items": [
+     {
+      "id": "Legendary_Hope"
+     },
+     {
+      "id": "Legendary_Equilibrium"
+     },
+     {
+      "id": "Legendary_Subjugation"
+     }
+    ]
+   }
+  ],
+  "skill": [
+   "Q",
+   "W",
+   "E"
+  ],
+  "spells": [
+   "Vanquish",
+   "Blitz",
+   "Blink",
+   "Wither",
+   "Dispel",
+   "Bastion"
+  ],
+  "loadout": "8Y3Zq4zn27J1uDfQsdvOMNy"
+ },
+ {
+  "shaper": "Raider",
+  "role": "Hunter",
+  "title": "Debuff bruiser",
+  "vis": "public",
+  "sec": [
+   {
+    "t": "Starting Items",
+    "items": [
+     {
+      "id": "Basic_Resilience"
+     },
+     {
+      "id": "Consumable_Potion_HealingPotion"
+     },
+     {
+      "id": "Consumable_Potion_HealingPotion"
+     },
+     {
+      "id": "Consumable_Potion_HealingPotion"
+     }
+    ]
+   },
+   {
+    "t": "1st Buyback",
+    "items": [
+     {
+      "id": "Advanced_Discipline"
+     },
+     {
+      "id": "Advanced_Growth"
+     },
+     {
+      "id": "Legendary_Equilibrium"
+     }
+    ]
+   },
+   {
+    "t": "Core Items",
+    "items": [
+     {
+      "id": "Legendary_Rebirth"
+     },
+     {
+      "id": "Legendary_Subjugation"
+     },
+     {
+      "id": "Legendary_Equilibrium"
+     }
+    ]
+   },
+   {
+    "t": "Armor",
+    "items": [
+     {
+      "id": "Legendary_Adamance"
+     },
+     {
+      "id": "Legendary_Order"
+     },
+     {
+      "id": "Legendary_Preservation"
+     }
+    ],
+    "tip": "Other than Discipline, going early Form and Form items can be viable for a…"
+   },
+   {
+    "t": "Mixed Defensive",
+    "items": [
+     {
+      "id": "Legendary_Hope"
+     },
+     {
+      "id": "Advanced_Resolve"
+     }
+    ],
+    "tip": "Early Resolve can be a great way to get tanky stats, then build to other items"
+   },
+   {
+    "t": "Burst Mages",
+    "items": [
+     {
+      "id": "Legendary_Faith"
+     }
+    ]
+   },
+   {
+    "t": "CC Reduction",
+    "items": [
+     {
+      "id": "Legendary_Stability"
+     }
+    ]
+   },
+   {
+    "t": "Heal Debuff",
+    "items": [
+     {
+      "id": "Legendary_Corruption"
+     }
+    ],
+    "tip": "Salous and Kahgen are some of the few junglers able to apply heal debuffs well"
+   }
+  ],
+  "skill": [
+   "Q",
+   "W",
+   "E"
+  ],
+  "loadout": "3hxPzgil9eFHmCQ38bYAfJEdF9JruAN72asqsc"
+ },
+ {
+  "shaper": "Savage",
+  "role": "Gladiator",
+  "title": "Haste ADC",
+  "vis": "public",
+  "sec": [
+   {
+    "t": "Starting Items",
+    "items": [
+     {
+      "id": "Basic_Hunger"
+     },
+     {
+      "id": "Consumable_Potion_HealingPotion"
+     }
+    ]
+   },
+   {
+    "t": "1st Buyback",
+    "items": [
+     {
+      "id": "Advanced_Pride"
+     },
+     {
+      "id": "Advanced_Abolition"
+     }
+    ]
+   },
+   {
+    "t": "Core Items",
+    "items": [
+     {
+      "id": "Legendary_Vengeance"
+     },
+     {
+      "id": "Legendary_Betrayal"
+     },
+     {
+      "id": "Legendary_Fate"
+     },
+     {
+      "id": "Legendary_Ruin"
+     },
+     {
+      "id": "Legendary_Fate"
+     },
+     {
+      "id": "Legendary_Finesse"
+     }
+    ]
+   },
+   {
+    "t": "On-Hit Items",
+    "items": [
+     {
+      "id": "Legendary_Ruin"
+     },
+     {
+      "id": "Legendary_Finesse"
+     },
+     {
+      "id": "Legendary_Ambition"
+     }
+    ]
+   },
+   {
+    "t": "Mastery Items",
+    "items": [
+     {
+      "id": "Legendary_Dominance"
+     },
+     {
+      "id": "Legendary_Resonance"
+     },
+     {
+      "id": "Legendary_Pain"
+     }
+    ]
+   },
+   {
+    "t": "Penetration",
+    "items": [
+     {
+      "id": "Legendary_Rage"
+     },
+     {
+      "id": "Legendary_Judgement"
+     }
+    ],
+    "tip": "Judgement is better for the Vengeance build than Rage"
+   },
+   {
+    "t": "Defense Armor",
+    "items": [
+     {
+      "id": "Legendary_Order"
+     },
+     {
+      "id": "Legendary_Preservation"
+     }
+    ]
+   },
+   {
+    "t": "Defense MR",
+    "items": [
+     {
+      "id": "Legendary_Faith"
+     },
+     {
+      "id": "Legendary_Retribution"
+     }
+    ],
+    "tip": "Retribution especially strong on the Vengeance build"
+   },
+   {
+    "t": "Defense Split Damage",
+    "items": [
+     {
+      "id": "Legendary_Hope"
+     }
+    ]
+   },
+   {
+    "t": "CC Immunity",
+    "items": [
+     {
+      "id": "Legendary_Momentum"
+     }
+    ]
+   },
+   {
+    "t": "Heal Debuff",
+    "items": [
+     {
+      "id": "Legendary_Corruption"
+     },
+     {
+      "id": "Legendary_Pain"
+     }
+    ],
+    "tip": "Pain can be an option if you go Ruin with Mastery items"
+   },
+   {
+    "t": "Debuffs",
+    "items": [
+     {
+      "id": "Legendary_Equilibrium"
+     },
+     {
+      "id": "Legendary_Subjugation"
+     }
+    ]
+   }
+  ],
+  "desc": "Grab a point in W around level 3 for early ganks",
+  "skill": [
+   "Q",
+   "E",
+   "W"
+  ],
+  "spells": [
+   "Dispel",
+   "Blink",
+   "Blitz",
+   "Bastion"
+  ],
+  "loadout": "8Y3Zq4zn27J1uDfQsdvOMNy"
+ },
+ {
+  "shaper": "ShadowAssassin",
+  "role": "Hunter",
+  "title": "Bruiser assassin",
+  "vis": "public",
+  "sec": [
+   {
+    "t": "Starting Items",
+    "items": [
+     {
+      "id": "Basic_Resilience"
+     },
+     {
+      "id": "Consumable_Potion_HealingPotion"
+     },
+     {
+      "id": "Consumable_Potion_HealingPotion"
+     },
+     {
+      "id": "Consumable_Potion_HealingPotion"
+     }
+    ]
+   },
+   {
+    "t": "Core Items",
+    "items": [
+     {
+      "id": "Legendary_Chaos"
+     },
+     {
+      "id": "Legendary_Pain"
+     },
+     {
+      "id": "Legendary_Oppression"
+     },
+     {
+      "id": "Legendary_Valor"
+     },
+     {
+      "id": "Legendary_Adamance"
+     }
+    ]
+   },
+   {
+    "t": "Pure Power Options",
+    "items": [
+     {
+      "id": "Legendary_Destruction"
+     },
+     {
+      "id": "Legendary_Wisdom"
+     },
+     {
+      "id": "Legendary_Supremacy"
+     },
+     {
+      "id": "Legendary_Justice"
+     },
+     {
+      "id": "Legendary_Conquest"
+     },
+     {
+      "id": "Legendary_Pursuit"
+     }
+    ]
+   },
+   {
+    "t": "Pure Mastery Options",
+    "items": [
+     {
+      "id": "Legendary_Divinity"
+     },
+     {
+      "id": "Legendary_Justice"
+     },
+     {
+      "id": "Legendary_Pain"
+     },
+     {
+      "id": "Legendary_Hostility"
+     },
+     {
+      "id": "Legendary_Chaos"
+     }
+    ]
+   },
+   {
+    "t": "Defensive Armor",
+    "items": [
+     {
+      "id": "Legendary_Adamance"
+     },
+     {
+      "id": "Legendary_Preservation"
+     },
+     {
+      "id": "Legendary_Order"
+     },
+     {
+      "id": "Legendary_Glory"
+     },
+     {
+      "id": "Legendary_Passion"
+     }
+    ]
+   },
+   {
+    "t": "Defensive Magic Resist",
+    "items": [
+     {
+      "id": "Legendary_Oppression"
+     },
+     {
+      "id": "Legendary_Valor"
+     },
+     {
+      "id": "Legendary_Faith"
+     }
+    ]
+   },
+   {
+    "t": "Defensive HP",
+    "items": [
+     {
+      "id": "Legendary_Defiance"
+     },
+     {
+      "id": "Legendary_Rampancy"
+     },
+     {
+      "id": "Legendary_Rebirth"
+     },
+     {
+      "id": "Legendary_Creation"
+     },
+     {
+      "id": "Legendary_Glory"
+     }
+    ]
+   },
+   {
+    "t": "Defensive Healing",
+    "items": [
+     {
+      "id": "Legendary_Creation"
+     },
+     {
+      "id": "Legendary_Rebirth"
+     },
+     {
+      "id": "Legendary_Passion"
+     },
+     {
+      "id": "Legendary_Ambition"
+     }
+    ]
+   },
+   {
+    "t": "CC Immunity",
+    "items": [
+     {
+      "id": "Legendary_Stability"
+     },
+     {
+      "id": "Legendary_Momentum"
+     }
+    ],
+    "tip": "Momentum if Full Offense"
+   },
+   {
+    "t": "Defense Split",
+    "items": [
+     {
+      "id": "Legendary_Hope"
+     }
+    ]
+   },
+   {
+    "t": "Heal Debuff",
+    "items": [
+     {
+      "id": "Legendary_Corruption"
+     }
+    ],
+    "tip": "If power stacking, go Pain"
+   },
+   {
+    "t": "Debuffs",
+    "items": [
+     {
+      "id": "Legendary_Equilibrium"
+     },
+     {
+      "id": "Legendary_Subjugation"
+     }
+    ]
+   }
+  ],
+  "desc": "Don't put a point into E until level 4",
+  "skill": [
+   "Q",
+   "W",
+   "E"
+  ],
+  "spells": [
+   "Vanquish",
+   "Blitz",
+   "Blink",
+   "Stasis",
+   "Drain",
+   "Wither"
+  ],
+  "loadout": "szBiZieWF7Vw7OY9vM0iWQBN7mrH39DuqqIt"
+ },
+ {
+  "shaper": "KingOfMasks",
+  "role": "Tactician",
+  "title": "Utility mage",
+  "vis": "public",
+  "sec": [
+   {
+    "t": "Starting Items",
+    "items": [
+     {
+      "id": "Basic_Life"
+     },
+     {
+      "id": "Consumable_Potion_HealingPotion"
+     },
+     {
+      "id": "Consumable_Potion_HealingPotion"
+     },
+     {
+      "id": "Consumable_Potion_HealingPotion"
+     }
+    ]
+   },
+   {
+    "t": "1st Buyback",
+    "items": [
+     {
+      "id": "Advanced_Aggression"
+     },
+     {
+      "id": "Advanced_Purity"
+     }
+    ]
+   },
+   {
+    "t": "Core Items",
+    "items": [
+     {
+      "id": "Legendary_Chaos"
+     },
+     {
+      "id": "Legendary_Chaos"
+     }
+    ]
+   },
+   {
+    "t": "Late Game Haste",
+    "items": [
+     {
+      "id": "Legendary_Pursuit"
+     },
+     {
+      "id": "Legendary_Potency"
+     },
+     {
+      "id": "Legendary_Chaos"
+     },
+     {
+      "id": "Legendary_Corruption"
+     },
+     {
+      "id": "Legendary_Grace"
+     },
+     {
+      "id": "Legendary_Justice"
+     }
+    ]
+   },
+   {
+    "t": "Late Game Power/Mastery",
+    "items": [
+     {
+      "id": "Legendary_Potency"
+     },
+     {
+      "id": "Legendary_Pain"
+     },
+     {
+      "id": "Legendary_Divinity"
+     },
+     {
+      "id": "Legendary_Justice"
+     }
+    ]
+   },
+   {
+    "t": "Penetration",
+    "items": [
+     {
+      "id": "Legendary_Rage"
+     },
+     {
+      "id": "Legendary_Destruction"
+     },
+     {
+      "id": "Legendary_Judgement"
+     }
+    ],
+    "tip": "Destruction vs squishies, Rage for tank shred, Judgement with 3+ mages on your…"
+   },
+   {
+    "t": "Power Item Options",
+    "items": [
+     {
+      "id": "Legendary_Decay"
+     },
+     {
+      "id": "Legendary_Supremacy"
+     },
+     {
+      "id": "Legendary_Wisdom"
+     },
+     {
+      "id": "Legendary_Justice"
+     }
+    ]
+   },
+   {
+    "t": "Defense Armor",
+    "items": [
+     {
+      "id": "Legendary_Order"
+     },
+     {
+      "id": "Legendary_Preservation"
+     }
+    ]
+   },
+   {
+    "t": "Defense Magic Resist",
+    "items": [
+     {
+      "id": "Legendary_Faith"
+     },
+     {
+      "id": "Legendary_Oppression"
+     },
+     {
+      "id": "Legendary_Valor"
+     }
+    ]
+   },
+   {
+    "t": "Defense Hybrid",
+    "items": [
+     {
+      "id": "Legendary_Hope"
+     }
+    ]
+   },
+   {
+    "t": "Debuffs",
+    "items": [
+     {
+      "id": "Legendary_Subjugation"
+     },
+     {
+      "id": "Legendary_Equilibrium"
+     }
+    ]
+   },
+   {
+    "t": "Situational",
+    "items": [
+     {
+      "id": "Legendary_Pain"
+     },
+     {
+      "id": "Legendary_Corruption"
+     },
+     {
+      "id": "Legendary_Pursuit"
+     },
+     {
+      "id": "Legendary_Momentum"
+     }
+    ]
+   }
+  ],
+  "desc": "Max Q or E first, it's up to you: E gives more utility and teamfight CC with your eggs, Q gives more single target burst. Max W last and put a point in R whenever you can.",
+  "skill": [
+   "Q",
+   "E",
+   "W"
+  ],
+  "spells": [
+   "Drain",
+   "Blink",
+   "Stasis",
+   "Wither",
+   "Dispel",
+   "Blitz"
+  ],
+  "loadout": "t11lJoasG5eM6ccacsZG5nyApDFf7W8c0MjX"
+ },
+ {
+  "shaper": "Druid",
+  "role": "Tactician",
+  "title": "Hard engage tank",
+  "vis": "public",
+  "sec": [
+   {
+    "t": "Starting Items",
+    "items": [
+     {
+      "id": "Basic_Life"
+     },
+     {
+      "id": "Consumable_Potion_HealingPotion"
+     },
+     {
+      "id": "Consumable_Potion_HealingPotion"
+     },
+     {
+      "id": "Consumable_Potion_HealingPotion"
+     }
+    ]
+   },
+   {
+    "t": "1st Shop",
+    "items": [
+     {
+      "id": "Legendary_Prosperity"
+     },
+     {
+      "id": "Advanced_Resolve"
+     }
+    ],
+    "tip": "Greedy scaling 1st shop. You will not spend any Vim outside of Vigor to get…"
+   },
+   {
+    "t": "Cheap Tier 2 Options",
+    "items": [
+     {
+      "id": "Advanced_Resolve"
+     },
+     {
+      "id": "Advanced_Discipline"
+     },
+     {
+      "id": "Advanced_Conviction"
+     }
+    ]
+   },
+   {
+    "t": "Damage",
+    "items": [
+     {
+      "id": "Legendary_Glory"
+     },
+     {
+      "id": "Legendary_Vengeance"
+     }
+    ]
+   },
+   {
+    "t": "Armor",
+    "items": [
+     {
+      "id": "Legendary_Order"
+     },
+     {
+      "id": "Legendary_Adamance"
+     }
+    ]
+   },
+   {
+    "t": "Burst Mages",
+    "items": [
+     {
+      "id": "Legendary_Faith"
+     },
+     {
+      "id": "Legendary_Valor"
+     }
+    ]
+   },
+   {
+    "t": "Mixed Defensive",
+    "items": [
+     {
+      "id": "Legendary_Hope"
+     },
+     {
+      "id": "Advanced_Resolve"
+     }
+    ],
+    "tip": "Early Resolve can be a great way to get tanky stats, then build to other items"
+   },
+   {
+    "t": "Sustain and CC Reduction",
+    "items": [
+     {
+      "id": "Legendary_Stability"
+     },
+     {
+      "id": "Legendary_Rebirth"
+     }
+    ],
+    "tip": "Rebirth is great for a second life in long fights"
+   },
+   {
+    "t": "Heal Debuff",
+    "items": [
+     {
+      "id": "Legendary_Corruption"
+     }
+    ],
+    "tip": "Debuff (unique, don't build multiple on a team): Subjugation, Equilibrium"
+   }
+  ],
+  "skill": [
+   "E",
+   "W",
+   "Q"
+  ],
+  "spells": [
+   "Blitz",
+   "Tailwind",
+   "Wither",
+   "Drain"
+  ],
+  "loadout": "ezoE8xRohaQ5vwxtXPOHBTCudUbw"
+ },
+ {
+  "shaper": "Doll",
+  "role": "Tactician",
+  "title": "Slippery aura support",
+  "vis": "public",
+  "sec": [
+   {
+    "t": "Starting Items",
+    "items": [
+     {
+      "id": "Basic_Life"
+     },
+     {
+      "id": "Consumable_Potion_HealingPotion"
+     },
+     {
+      "id": "Consumable_Potion_HealingPotion"
+     },
+     {
+      "id": "Consumable_Potion_HealingPotion"
+     }
+    ]
+   },
+   {
+    "t": "1st Buyback",
+    "items": [
+     {
+      "id": "Advanced_Purity"
+     },
+     {
+      "id": "Advanced_Purity"
+     },
+     {
+      "id": "Legendary_Devotion"
+     }
+    ]
+   },
+   {
+    "t": "Core Items",
+    "items": [
+     {
+      "id": "Legendary_Pestilence"
+     },
+     {
+      "id": "Legendary_Hostility"
+     }
+    ]
+   },
+   {
+    "t": "Additional Aura",
+    "items": [
+     {
+      "id": "Legendary_Harmony"
+     }
+    ]
+   },
+   {
+    "t": "Damage Amp for",
+    "items": [
+     {
+      "id": "Legendary_Chaos"
+     }
+    ]
+   },
+   {
+    "t": "Damage",
+    "items": [
+     {
+      "id": "Legendary_Potency"
+     }
+    ]
+   },
+   {
+    "t": "Armor",
+    "items": [
+     {
+      "id": "Legendary_Adamance"
+     }
+    ]
+   },
+   {
+    "t": "Magic Resist",
+    "items": [
+     {
+      "id": "Legendary_Oppression"
+     }
+    ]
+   },
+   {
+    "t": "Defensive",
+    "items": [
+     {
+      "id": "Legendary_Defiance"
+     }
+    ]
+   },
+   {
+    "t": "CC Immunity",
+    "items": [
+     {
+      "id": "Legendary_Momentum"
+     }
+    ]
+   },
+   {
+    "t": "Heal Debuff",
+    "items": [
+     {
+      "id": "Legendary_Pain"
+     }
+    ],
+    "tip": "Debuff (unique, one per team): Subjugation, Equilibrium"
+   }
+  ],
+  "desc": "You can max Q first for damage, or E if you'd rather have guaranteed damage reduction and consistent output",
+  "skill": [
+   "Q",
+   "W",
+   "E"
+  ],
+  "spells": [
+   "Drain",
+   "Tailwind",
+   "Wither"
+  ],
+  "loadout": "t11lJoasG5eM6ccacsZG5nyApDFf7W8c0MjX"
+ },
+ {
+  "shaper": "Otter",
+  "role": "Hunter",
+  "title": "On-hit brawler",
+  "vis": "public",
+  "sec": [
+   {
+    "t": "Starting Items",
+    "items": [
+     {
+      "id": "Basic_Resilience"
+     },
+     {
+      "id": "Consumable_Potion_HealingPotion"
+     },
+     {
+      "id": "Consumable_Potion_HealingPotion"
+     },
+     {
+      "id": "Consumable_Potion_HealingPotion"
+     }
+    ]
+   },
+   {
+    "t": "1st Buyback",
+    "items": [
+     {
+      "id": "Advanced_Desire"
+     },
+     {
+      "id": "Advanced_Pride"
+     }
+    ]
+   },
+   {
+    "t": "Core Items",
+    "items": [
+     {
+      "id": "Legendary_Ambition"
+     },
+     {
+      "id": "Legendary_Vengeance"
+     }
+    ]
+   },
+   {
+    "t": "Damage/On Hit",
+    "items": [
+     {
+      "id": "Legendary_Betrayal"
+     },
+     {
+      "id": "Legendary_Ruin"
+     }
+    ]
+   },
+   {
+    "t": "Armor",
+    "items": [
+     {
+      "id": "Legendary_Adamance"
+     },
+     {
+      "id": "Legendary_Order"
+     }
+    ]
+   },
+   {
+    "t": "Burst Mages",
+    "items": [
+     {
+      "id": "Legendary_Faith"
+     }
+    ]
+   },
+   {
+    "t": "Mixed Defensive",
+    "items": [
+     {
+      "id": "Legendary_Hope"
+     },
+     {
+      "id": "Advanced_Resolve"
+     }
+    ],
+    "tip": "Early Resolve can be a great way to get tanky stats, then build to other items"
+   },
+   {
+    "t": "Sustain and CC Reduction",
+    "items": [
+     {
+      "id": "Legendary_Stability"
+     },
+     {
+      "id": "Legendary_Rebirth"
+     }
+    ],
+    "tip": "Rebirth is great for a second life in long fights"
+   }
+  ],
+  "desc": "Take E to level 2 only for jungle sustain, then max W second",
+  "skill": [
+   "Q",
+   "W",
+   "E"
+  ],
+  "loadout": "8Y3Zq4zn27J1uDfQsdvOMNy"
+ },
+ {
+  "shaper": "Artificer",
+  "role": "Hunter",
+  "title": "Brawler",
+  "vis": "public",
+  "sec": [
+   {
+    "t": "Starting Items",
+    "items": [
+     {
+      "id": "Basic_Resilience"
+     },
+     {
+      "id": "Consumable_Potion_HealingPotion"
+     },
+     {
+      "id": "Consumable_Potion_HealingPotion"
+     },
+     {
+      "id": "Consumable_Potion_HealingPotion"
+     }
+    ]
+   },
+   {
+    "t": "1st Buyback",
+    "items": [
+     {
+      "id": "Advanced_Form"
+     },
+     {
+      "id": "Advanced_Form"
+     }
+    ]
+   },
+   {
+    "t": "Core Items",
+    "items": [
+     {
+      "id": "Legendary_Adamance"
+     },
+     {
+      "id": "Legendary_Preservation"
+     },
+     {
+      "id": "Advanced_Resolve"
+     }
+    ]
+   },
+   {
+    "t": "Damage",
+    "items": [
+     {
+      "id": "Legendary_Pursuit"
+     },
+     {
+      "id": "Legendary_Decay"
+     }
+    ]
+   },
+   {
+    "t": "Penetration",
+    "items": [
+     {
+      "id": "Legendary_Judgement"
+     },
+     {
+      "id": "Legendary_Destruction"
+     },
+     {
+      "id": "Legendary_Rage"
+     }
+    ]
+   },
+   {
+    "t": "Armor",
+    "items": [
+     {
+      "id": "Legendary_Order"
+     }
+    ]
+   },
+   {
+    "t": "Magic Resist",
+    "items": [
+     {
+      "id": "Legendary_Retribution"
+     },
+     {
+      "id": "Legendary_Faith"
+     }
+    ]
+   },
+   {
+    "t": "Sustain",
+    "items": [
+     {
+      "id": "Legendary_Passion"
+     },
+     {
+      "id": "Legendary_Rebirth"
+     },
+     {
+      "id": "Legendary_Ambition"
+     }
+    ]
+   },
+   {
+    "t": "Split Damage Defense",
+    "items": [
+     {
+      "id": "Legendary_Hope"
+     }
+    ]
+   },
+   {
+    "t": "CC Reduction",
+    "items": [
+     {
+      "id": "Legendary_Stability"
+     },
+     {
+      "id": "Legendary_Momentum"
+     }
+    ]
+   },
+   {
+    "t": "Heal Debuff",
+    "items": [
+     {
+      "id": "Legendary_Corruption"
+     }
+    ],
+    "tip": "Debuff (unique, one per team): Equilibrium, Subjugation"
+   }
+  ],
+  "desc": "On the Power Armor 16/16 page, max E first instead",
+  "skill": [
+   "Q",
+   "W",
+   "E"
+  ],
+  "spells": [
+   "Vanquish",
+   "Blink",
+   "Blitz"
+  ],
+  "loadout": "szBiZieWF7Vw7OY9vM0iWQBN7mrH39DuqqIt"
+ },
+ {
+  "shaper": "Sculptor",
+  "role": "Tactician",
+  "title": "Tanky lane bully",
+  "vis": "public",
+  "sec": [
+   {
+    "t": "Starting Items",
+    "items": [
+     {
+      "id": "Basic_Life"
+     },
+     {
+      "id": "Consumable_Potion_HealingPotion"
+     },
+     {
+      "id": "Consumable_Potion_HealingPotion"
+     },
+     {
+      "id": "Consumable_Potion_HealingPotion"
+     }
+    ]
+   },
+   {
+    "t": "Early Items",
+    "items": [
+     {
+      "id": "Advanced_Purity"
+     },
+     {
+      "id": "Advanced_Vigor"
+     }
+    ]
+   },
+   {
+    "t": "Aura Items",
+    "items": [
+     {
+      "id": "Legendary_Pestilence"
+     },
+     {
+      "id": "Legendary_Devotion"
+     },
+     {
+      "id": "Legendary_Influence"
+     }
+    ]
+   },
+   {
+    "t": "Defense Health",
+    "items": [
+     {
+      "id": "Legendary_Rebirth"
+     },
+     {
+      "id": "Legendary_Defiance"
+     }
+    ]
+   },
+   {
+    "t": "Defensive Armor",
+    "items": [
+     {
+      "id": "Legendary_Order"
+     },
+     {
+      "id": "Legendary_Preservation"
+     }
+    ]
+   },
+   {
+    "t": "Defense Magic Resist",
+    "items": [
+     {
+      "id": "Legendary_Faith"
+     }
+    ]
+   },
+   {
+    "t": "Defense Split",
+    "items": [
+     {
+      "id": "Legendary_Hope"
+     }
+    ]
+   }
+  ],
+  "desc": "Usually start E at level 1 for stun setup on harass or an easy kill for invades",
+  "skill": [
+   "W",
+   "Q",
+   "E"
+  ],
+  "spells": [
+   "Drain",
+   "Tailwind",
+   "Wither",
+   "Blink"
+  ],
+  "loadout": "ezoE8xRohaQ5vwxtXPOHBTCudUbw"
+ },
+ {
+  "shaper": "SnowQueen",
+  "role": "Tactician",
+  "title": "Burst mage",
+  "vis": "public",
+  "sec": [
+   {
+    "t": "Starting Items",
+    "items": [
+     {
+      "id": "Basic_Life"
+     },
+     {
+      "id": "Consumable_Potion_HealingPotion"
+     },
+     {
+      "id": "Consumable_Potion_HealingPotion"
+     },
+     {
+      "id": "Consumable_Potion_HealingPotion"
+     }
+    ]
+   },
+   {
+    "t": "1st Buyback",
+    "items": [
+     {
+      "id": "Advanced_Aggression"
+     }
+    ]
+   },
+   {
+    "t": "Core Items",
+    "items": [
+     {
+      "id": "Legendary_Destruction"
+     },
+     {
+      "id": "Legendary_Potency"
+     }
+    ]
+   },
+   {
+    "t": "Haste Item Options",
+    "items": [
+     {
+      "id": "Legendary_Potency"
+     },
+     {
+      "id": "Legendary_Chaos"
+     },
+     {
+      "id": "Legendary_Grace"
+     },
+     {
+      "id": "Legendary_Influence"
+     },
+     {
+      "id": "Legendary_Fluidity"
+     },
+     {
+      "id": "Legendary_Pursuit"
+     }
+    ]
+   },
+   {
+    "t": "Penetration",
+    "items": [
+     {
+      "id": "Legendary_Destruction"
+     },
+     {
+      "id": "Legendary_Rage"
+     },
+     {
+      "id": "Legendary_Judgement"
+     }
+    ]
+   },
+   {
+    "t": "Utility Items",
+    "items": [
+     {
+      "id": "Legendary_Pestilence"
+     },
+     {
+      "id": "Legendary_Devotion"
+     },
+     {
+      "id": "Legendary_Harmony"
+     },
+     {
+      "id": "Legendary_Influence"
+     },
+     {
+      "id": "Legendary_Hostility"
+     }
+    ]
+   },
+   {
+    "t": "Power Items",
+    "items": [
+     {
+      "id": "Legendary_Supremacy"
+     },
+     {
+      "id": "Legendary_Wisdom"
+     },
+     {
+      "id": "Legendary_Justice"
+     },
+     {
+      "id": "Legendary_Pursuit"
+     }
+    ]
+   },
+   {
+    "t": "Mastery Items",
+    "items": [
+     {
+      "id": "Legendary_Hostility"
+     },
+     {
+      "id": "Legendary_Pain"
+     },
+     {
+      "id": "Legendary_Divinity"
+     },
+     {
+      "id": "Legendary_Justice"
+     },
+     {
+      "id": "Legendary_Chaos"
+     },
+     {
+      "id": "Legendary_Potency"
+     }
+    ]
+   },
+   {
+    "t": "Defensive HP",
+    "items": [
+     {
+      "id": "Legendary_Defiance"
+     },
+     {
+      "id": "Legendary_Oppression"
+     }
+    ]
+   },
+   {
+    "t": "Defensive Armor",
+    "items": [
+     {
+      "id": "Legendary_Preservation"
+     },
+     {
+      "id": "Legendary_Order"
+     }
+    ]
+   },
+   {
+    "t": "Defensive Magic Resist",
+    "items": [
+     {
+      "id": "Legendary_Faith"
+     },
+     {
+      "id": "Legendary_Oppression"
+     },
+     {
+      "id": "Legendary_Valor"
+     }
+    ]
+   },
+   {
+    "t": "Situational",
+    "items": [
+     {
+      "id": "Legendary_Hope"
+     },
+     {
+      "id": "Legendary_Momentum"
+     },
+     {
+      "id": "Legendary_Equilibrium"
+     },
+     {
+      "id": "Legendary_Subjugation"
+     },
+     {
+      "id": "Legendary_Corruption"
+     },
+     {
+      "id": "Legendary_Pain"
+     },
+     {
+      "id": "Legendary_Pursuit"
+     },
+     {
+      "id": "Legendary_Inevitability"
+     }
+    ]
+   }
+  ],
+  "desc": "Put a point in Q at level 1, but max E first and W last.",
+  "skill": [
+   "E",
+   "Q",
+   "W"
+  ],
+  "spells": [
+   "Bastion",
+   "Blink",
+   "Blitz",
+   "Drain",
+   "Tailwind",
+   "Dispel"
+  ],
+  "loadout": "ezoE8xRohaQ5vwxtXPOHBTCudUbw"
+ },
+ {
+  "shaper": "Penitent",
+  "role": "Hunter",
+  "title": "Sustain bruiser",
+  "vis": "public",
+  "sec": [
+   {
+    "t": "Starting Items",
+    "items": [
+     {
+      "id": "Basic_Resilience"
+     },
+     {
+      "id": "Consumable_Potion_HealingPotion"
+     },
+     {
+      "id": "Consumable_Potion_HealingPotion"
+     },
+     {
+      "id": "Consumable_Potion_HealingPotion"
+     }
+    ]
+   },
+   {
+    "t": "1st Buyback",
+    "items": [
+     {
+      "id": "Advanced_Desire"
+     },
+     {
+      "id": "Advanced_Desire"
+     }
+    ]
+   },
+   {
+    "t": "Core Items",
+    "items": [
+     {
+      "id": "Legendary_Ambition"
+     },
+     {
+      "id": "Legendary_Vengeance"
+     }
+    ]
+   },
+   {
+    "t": "Armor",
+    "items": [
+     {
+      "id": "Legendary_Adamance"
+     },
+     {
+      "id": "Legendary_Order"
+     },
+     {
+      "id": "Legendary_Preservation"
+     }
+    ]
+   },
+   {
+    "t": "Mixed Defensive",
+    "items": [
+     {
+      "id": "Legendary_Hope"
+     },
+     {
+      "id": "Advanced_Resolve"
+     }
+    ],
+    "tip": "Early Resolve can be a great way to get tanky stats, then build to other items"
+   },
+   {
+    "t": "Burst Mages",
+    "items": [
+     {
+      "id": "Legendary_Faith"
+     }
+    ]
+   },
+   {
+    "t": "Sustain and CC Reduction",
+    "items": [
+     {
+      "id": "Legendary_Stability"
+     },
+     {
+      "id": "Legendary_Rebirth"
+     }
+    ],
+    "tip": "Rebirth is great for a second life in long fights"
+   },
+   {
+    "t": "Heal Debuff",
+    "items": [
+     {
+      "id": "Legendary_Corruption"
+     }
+    ],
+    "tip": "Salous and Kahgen are some of the few junglers able to apply heal debuffs well"
+   }
+  ],
+  "skill": [
+   "W",
+   "Q",
+   "E"
+  ],
+  "loadout": "8Y3Zq4zn27J1uDfQsdvOMNy"
+ },
+ {
+  "shaper": "SkyCaptain",
+  "role": "Tactician",
+  "title": "On-hit support carry",
+  "vis": "public",
+  "sec": [
+   {
+    "t": "Starting Items",
+    "items": [
+     {
+      "id": "Basic_Life"
+     },
+     {
+      "id": "Consumable_Potion_HealingPotion"
+     },
+     {
+      "id": "Consumable_Potion_HealingPotion"
+     },
+     {
+      "id": "Consumable_Potion_HealingPotion"
+     }
+    ]
+   },
+   {
+    "t": "Core Items",
+    "items": [
+     {
+      "id": "Legendary_Betrayal"
+     },
+     {
+      "id": "Legendary_Vengeance"
+     }
+    ]
+   },
+   {
+    "t": "Sustain On Hit",
+    "items": [
+     {
+      "id": "Legendary_Ambition"
+     }
+    ]
+   },
+   {
+    "t": "Mandatory On-Hit Late",
+    "items": [
+     {
+      "id": "Legendary_Fate"
+     }
+    ]
+   },
+   {
+    "t": "Shred",
+    "items": [
+     {
+      "id": "Legendary_Judgement"
+     }
+    ]
+   },
+   {
+    "t": "CC Reduction",
+    "items": [
+     {
+      "id": "Legendary_Momentum"
+     }
+    ]
+   },
+   {
+    "t": "Heal Debuff",
+    "items": [
+     {
+      "id": "Legendary_Corruption"
+     }
+    ],
+    "tip": "Debuff (unique, one per team; Fate application works here): Subjugation…"
+   }
+  ],
+  "skill": [
+   "E",
+   "W",
+   "Q"
+  ],
+  "spells": [
+   "Drain",
+   "Blink",
+   "Blitz",
+   "Tailwind",
+   "Wither",
+   "Dispel"
+  ],
+  "loadout": "8Y3Zq4zn27J1uDfQsdvOMNy"
+ },
+ {
+  "shaper": "Gunman",
+  "role": "Gladiator",
+  "title": "Haste/crit carry",
+  "vis": "public",
+  "sec": [
+   {
+    "t": "Starting Items",
+    "items": [
+     {
+      "id": "Basic_Hunger"
+     },
+     {
+      "id": "Consumable_Potion_HealingPotion"
+     }
+    ]
+   },
+   {
+    "t": "Core Items",
+    "items": [
+     {
+      "id": "Legendary_Pursuit"
+     },
+     {
+      "id": "Legendary_Pain"
+     },
+     {
+      "id": "Legendary_Resonance"
+     },
+     {
+      "id": "Legendary_Rage"
+     }
+    ]
+   },
+   {
+    "t": "Late Game Additional",
+    "items": [
+     {
+      "id": "Legendary_Justice"
+     }
+    ]
+   },
+   {
+    "t": "6th item over Justice",
+    "items": [
+     {
+      "id": "Legendary_Insight"
+     },
+     {
+      "id": "Legendary_Momentum"
+     }
+    ],
+    "tip": "Ravager page, if you're ahead: stay at Desire and Force, and rush Pain and…"
+   }
+  ],
+  "skill": [
+   "Q",
+   "E",
+   "W"
+  ],
+  "spells": [
+   "Dispel",
+   "Blink",
+   "Blitz"
+  ],
+  "loadout": "8Y3Zq4zn27J1uDfQsdvOMNy"
+ },
+ {
+  "shaper": "Creature",
+  "role": "Gladiator",
+  "title": "Hyper-scaling on-hit",
+  "vis": "public",
+  "sec": [
+   {
+    "t": "Starting Items",
+    "items": [
+     {
+      "id": "Basic_Hunger"
+     },
+     {
+      "id": "Consumable_Potion_HealingPotion"
+     }
+    ]
+   },
+   {
+    "t": "1st Shop",
+    "items": [
+     {
+      "id": "Advanced_Desire"
+     },
+     {
+      "id": "Advanced_Abolition"
+     }
+    ]
+   },
+   {
+    "t": "Core Items",
+    "items": [
+     {
+      "id": "Legendary_Ambition"
+     },
+     {
+      "id": "Legendary_Ruin"
+     },
+     {
+      "id": "Legendary_Fate"
+     }
+    ]
+   },
+   {
+    "t": "Additional On-Hit",
+    "items": [
+     {
+      "id": "Legendary_Finesse"
+     },
+     {
+      "id": "Legendary_Betrayal"
+     },
+     {
+      "id": "Legendary_Vengeance"
+     }
+    ]
+   },
+   {
+    "t": "W Uptime CDR Item",
+    "items": [
+     {
+      "id": "Legendary_Zeal"
+     }
+    ]
+   },
+   {
+    "t": "Penetration",
+    "items": [
+     {
+      "id": "Legendary_Judgement"
+     },
+     {
+      "id": "Legendary_Rage"
+     }
+    ]
+   },
+   {
+    "t": "CC Immunity",
+    "items": [
+     {
+      "id": "Legendary_Momentum"
+     }
+    ]
+   },
+   {
+    "t": "Heal Debuff",
+    "items": [
+     {
+      "id": "Legendary_Corruption"
+     }
+    ],
+    "tip": "Debuff (unique, one per team): Subjugation, Equilibrium"
+   }
+  ],
+  "desc": "Take 1 point in Q early in lane for tough last hits, then put 3 points into E and max W for the early laning phase. Save the rest of your Q points until W & E are maxed.",
+  "skill": [
+   "E",
+   "W",
+   "Q"
+  ],
+  "spells": [
+   "Dispel",
+   "Blink",
+   "Blitz"
+  ],
+  "loadout": "8Y3Zq4zn27J1uDfQsdvOMNy"
+ },
+ {
+  "shaper": "DeepOne",
+  "role": "Hunter",
+  "title": "High skill melee assassin",
+  "vis": "public",
+  "sec": [
+   {
+    "t": "Starting Items",
+    "items": [
+     {
+      "id": "Basic_Resilience"
+     },
+     {
+      "id": "Consumable_Potion_HealingPotion"
+     },
+     {
+      "id": "Consumable_Potion_HealingPotion"
+     },
+     {
+      "id": "Consumable_Potion_HealingPotion"
+     }
+    ]
+   },
+   {
+    "t": "1st Buyback",
+    "items": [
+     {
+      "id": "Advanced_Abolition"
+     },
+     {
+      "id": "Advanced_Force"
+     }
+    ]
+   },
+   {
+    "t": "Core Items",
+    "items": [
+     {
+      "id": "Legendary_Conquest"
+     },
+     {
+      "id": "Legendary_Dominance"
+     }
+    ]
+   },
+   {
+    "t": "Core Endgame Items",
+    "items": [
+     {
+      "id": "Legendary_Potency"
+     },
+     {
+      "id": "Legendary_Pain"
+     },
+     {
+      "id": "Legendary_Justice"
+     },
+     {
+      "id": "Legendary_Wisdom"
+     }
+    ]
+   },
+   {
+    "t": "Optional Mastery",
+    "items": [
+     {
+      "id": "Legendary_Hostility"
+     }
+    ],
+    "tip": "Mastery is huge on Viridian: Q-buffed W crits can hit for over 1,000 damage.…"
+   }
+  ],
+  "desc": "Max W first, then E, then Q. Rank R whenever you can.",
+  "skill": [
+   "W",
+   "E",
+   "Q"
+  ],
+  "spells": [
+   "Vanquish",
+   "Blink",
+   "Blitz",
+   "Dispel",
+   "Stasis",
+   "Drain"
+  ],
+  "loadout": "2MtSxdI6MIa9CpIDmz02NYpYuf"
+ },
+ {
+  "shaper": "BloodMage",
+  "role": "Tactician",
+  "title": "Lane bully, pick support",
+  "vis": "public",
+  "sec": [
+   {
+    "t": "Starting Items",
+    "items": [
+     {
+      "id": "Basic_Life"
+     },
+     {
+      "id": "Consumable_Potion_HealingPotion"
+     },
+     {
+      "id": "Consumable_Potion_HealingPotion"
+     },
+     {
+      "id": "Consumable_Potion_HealingPotion"
+     }
+    ]
+   },
+   {
+    "t": "1st Shop",
+    "items": [
+     {
+      "id": "Legendary_Prosperity"
+     }
+    ]
+   },
+   {
+    "t": "Core Items",
+    "items": [
+     {
+      "id": "Legendary_Harmony"
+     }
+    ]
+   },
+   {
+    "t": "Carry Enabler Support",
+    "items": [
+     {
+      "id": "Legendary_Pestilence"
+     },
+     {
+      "id": "Legendary_Devotion"
+     }
+    ]
+   },
+   {
+    "t": "Defensive HP and Healing",
+    "items": [
+     {
+      "id": "Legendary_Creation"
+     },
+     {
+      "id": "Legendary_Rebirth"
+     },
+     {
+      "id": "Legendary_Vibrance"
+     }
+    ],
+    "tip": "Niche Defensive (resets your support cooldowns, helps if bursted): Defiance"
+   },
+   {
+    "t": "Mixed Defensive",
+    "items": [
+     {
+      "id": "Legendary_Hope"
+     }
+    ]
+   },
+   {
+    "t": "Armor",
+    "items": [
+     {
+      "id": "Legendary_Order"
+     }
+    ]
+   },
+   {
+    "t": "Magic Resist",
+    "items": [
+     {
+      "id": "Legendary_Faith"
+     }
+    ]
+   },
+   {
+    "t": "Crowd Control Reduction",
+    "items": [
+     {
+      "id": "Legendary_Stability"
+     },
+     {
+      "id": "Legendary_Momentum"
+     }
+    ]
+   },
+   {
+    "t": "Movement Speed and Chase",
+    "items": [
+     {
+      "id": "Legendary_Fluidity"
+     }
+    ]
+   },
+   {
+    "t": "Debuff Item",
+    "items": [
+     {
+      "id": "Legendary_Inevitability"
+     }
+    ]
+   }
+  ],
+  "skill": [
+   "E",
+   "Q",
+   "W"
+  ],
+  "spells": [
+   "Blink",
+   "Blitz",
+   "Tailwind",
+   "Wither",
+   "Dispel"
+  ],
+  "loadout": "ezoE8xRohaQ5vwxtXPOHBTCudUbw"
+ },
+ {
+  "shaper": "WarlockKnight",
+  "role": "Hunter",
+  "title": "Sustain bruiser",
+  "vis": "public",
+  "sec": [
+   {
+    "t": "Starting Items",
+    "items": [
+     {
+      "id": "Basic_Resilience"
+     },
+     {
+      "id": "Consumable_Potion_HealingPotion"
+     },
+     {
+      "id": "Consumable_Potion_HealingPotion"
+     },
+     {
+      "id": "Consumable_Potion_HealingPotion"
+     }
+    ]
+   },
+   {
+    "t": "1st Buyback",
+    "items": [
+     {
+      "id": "Advanced_Desire"
+     },
+     {
+      "id": "Advanced_Might"
+     }
+    ]
+   },
+   {
+    "t": "Core Items",
+    "items": [
+     {
+      "id": "Legendary_Ambition"
+     },
+     {
+      "id": "Legendary_Decay"
+     },
+     {
+      "id": "Legendary_Adamance"
+     },
+     {
+      "id": "Legendary_Oppression"
+     }
+    ],
+    "tip": "Oppression or Adamance depends on enemy damage"
+   },
+   {
+    "t": "On-Hit Options",
+    "items": [
+     {
+      "id": "Legendary_Vengeance"
+     },
+     {
+      "id": "Legendary_Betrayal"
+     },
+     {
+      "id": "Legendary_Conquest"
+     },
+     {
+      "id": "Legendary_Ruin"
+     }
+    ],
+    "tip": "Conquest only if power stacking"
+   },
+   {
+    "t": "Power/Mastery Options",
+    "items": [
+     {
+      "id": "Legendary_Pain"
+     },
+     {
+      "id": "Legendary_Hostility"
+     },
+     {
+      "id": "Legendary_Divinity"
+     },
+     {
+      "id": "Legendary_Justice"
+     },
+     {
+      "id": "Legendary_Strife"
+     }
+    ],
+    "tip": "Strife you must buy first, before anything else"
+   },
+   {
+    "t": "Haste Options",
+    "items": [
+     {
+      "id": "Legendary_Fluidity"
+     },
+     {
+      "id": "Legendary_Influence"
+     },
+     {
+      "id": "Legendary_Justice"
+     }
+    ]
+   },
+   {
+    "t": "Penetration",
+    "items": [
+     {
+      "id": "Legendary_Rage"
+     },
+     {
+      "id": "Legendary_Judgement"
+     }
+    ],
+    "tip": "Judgement is great on Voluc due to split damage"
+   },
+   {
+    "t": "Defense Armor",
+    "items": [
+     {
+      "id": "Legendary_Preservation"
+     },
+     {
+      "id": "Legendary_Adamance"
+     },
+     {
+      "id": "Legendary_Order"
+     },
+     {
+      "id": "Legendary_Passion"
+     }
+    ]
+   },
+   {
+    "t": "Defense Magic Resist",
+    "items": [
+     {
+      "id": "Legendary_Oppression"
+     },
+     {
+      "id": "Legendary_Valor"
+     },
+     {
+      "id": "Legendary_Faith"
+     },
+     {
+      "id": "Legendary_Retribution"
+     }
+    ]
+   },
+   {
+    "t": "Defense Health",
+    "items": [
+     {
+      "id": "Legendary_Rebirth"
+     },
+     {
+      "id": "Legendary_Rampancy"
+     },
+     {
+      "id": "Legendary_Defiance"
+     },
+     {
+      "id": "Legendary_Creation"
+     }
+    ]
+   },
+   {
+    "t": "Slow Debuff",
+    "items": [
+     {
+      "id": "Legendary_Inevitability"
+     },
+     {
+      "id": "Legendary_Pursuit"
+     }
+    ]
+   },
+   {
+    "t": "Situational",
+    "items": [
+     {
+      "id": "Legendary_Stability"
+     },
+     {
+      "id": "Legendary_Momentum"
+     },
+     {
+      "id": "Legendary_Hope"
+     },
+     {
+      "id": "Legendary_Corruption"
+     },
+     {
+      "id": "Legendary_Equilibrium"
+     },
+     {
+      "id": "Legendary_Subjugation"
+     }
+    ]
+   }
+  ],
+  "desc": "3 points in E, then max W first",
+  "skill": [
+   "E",
+   "W",
+   "Q"
+  ],
+  "spells": [
+   "Vanquish",
+   "Blitz",
+   "Blink",
+   "Wither",
+   "Dispel",
+   "Bastion"
+  ],
+  "loadout": "8Y3Zq4zn27J1uDfQsdvOMNy"
+ },
+ {
+  "shaper": "LoreMaster",
+  "role": "Tactician",
+  "title": "Auto-attack poke and picks",
+  "vis": "public",
+  "sec": [
+   {
+    "t": "Starting Items",
+    "items": [
+     {
+      "id": "Basic_Life"
+     },
+     {
+      "id": "Consumable_Potion_HealingPotion"
+     },
+     {
+      "id": "Consumable_Potion_HealingPotion"
+     },
+     {
+      "id": "Consumable_Potion_HealingPotion"
+     }
+    ]
+   },
+   {
+    "t": "1st Buyback",
+    "items": [
+     {
+      "id": "Advanced_Aggression"
+     }
+    ]
+   },
+   {
+    "t": "Core Items",
+    "items": [
+     {
+      "id": "Legendary_Destruction"
+     },
+     {
+      "id": "Legendary_Chaos"
+     }
+    ]
+   },
+   {
+    "t": "Utility Items",
+    "items": [
+     {
+      "id": "Legendary_Harmony"
+     },
+     {
+      "id": "Legendary_Pestilence"
+     }
+    ],
+    "tip": "Utility picks for when your team needs more support from you than raw damage."
+   },
+   {
+    "t": "Power",
+    "items": [
+     {
+      "id": "Legendary_Wisdom"
+     },
+     {
+      "id": "Legendary_Justice"
+     }
+    ],
+    "tip": "Go Power when you're ahead and want your chain + E combo to burst squishy…"
+   },
+   {
+    "t": "Mastery",
+    "items": [
+     {
+      "id": "Legendary_Divinity"
+     },
+     {
+      "id": "Legendary_Chaos"
+     },
+     {
+      "id": "Legendary_Justice"
+     },
+     {
+      "id": "Legendary_Hostility"
+     }
+    ],
+    "tip": "Mastery adds crits to your autos, which fits his auto-and-passive chip damage.…"
+   },
+   {
+    "t": "Defensive Armor",
+    "items": [
+     {
+      "id": "Legendary_Preservation"
+     }
+    ],
+    "tip": "Against divers and auto-attack carries. Zalgus has low mobility, so armor buys…"
+   },
+   {
+    "t": "Debuff",
+    "items": [
+     {
+      "id": "Legendary_Subjugation"
+     }
+    ],
+    "tip": "These don't stack, so only one player per team should buy each one. Check with…"
+   }
+  ],
+  "desc": "Take W first, then max Q, then E.",
+  "skill": [
+   "W",
+   "Q",
+   "E"
+  ],
+  "spells": [
+   "Blink",
+   "Dispel",
+   "Stasis",
+   "Blitz",
+   "Tailwind",
+   "Wither"
+  ],
+  "loadout": "szBiZieWF7Vw7OY9vM0iWQBN7mrH39DuqqIt"
+ }
+]

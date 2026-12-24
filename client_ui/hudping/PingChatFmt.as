@@ -662,6 +662,16 @@ package {
                 return fc(COL_TEXT, "Current Vim: ") + fc(COL_VIM, e1);
             }
 
+            if (kind == "ST") {
+                // Shaper stat from bottom-left stats panel: a1 = stat name, a2 = value
+                return fc(COL_TEXT, e1 + ": ") + fc(COL_ITEM, e2);
+            }
+
+            if (kind == "RC") {
+                // Recall button ping: a1 = "Recall" | "Currently recalling", a2 = "" | "ACTIVE"
+                return fc(a2 == "ACTIVE" ? COL_READY : COL_ITEM, e1);
+            }
+
             if (kind == "MS") {
                 // a1 = ping ms
                 var ms:int = parseInt(a1, 10);

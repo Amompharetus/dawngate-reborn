@@ -78,7 +78,9 @@ Usage (python -I: the game's files are untrusted input):
     python -I re/scripts/patch_login_movie.py --spec collection --content <server/data/content.json> <game/Data/code.snap>
                                               <out zz_CollectionItems.snap> [--debug]   # --debug: the class's log lines
     python -I re/scripts/patch_login_movie.py --spec options <game/Data/Options.snap> <out zz_Options.snap>
-    python -I re/scripts/patch_login_movie.py [--spec matchoptions|chatrooms|aftaction|matchtype|pvplobby|itemshop|collection|options] --movie <in .gfx> <out .gfx> [--tags <file>]
+    python -I re/scripts/patch_login_movie.py --spec hudbar <game/Data/art.snap> <out zz_HudBar.snap>   # and hudshaper;
+                       hudscore from HUD.snap: the HUD rework, one archive per movie (zz_Hud*.snap)
+    python -I re/scripts/patch_login_movie.py [--spec matchoptions|chatrooms|aftaction|matchtype|pvplobby|itemshop|collection|options|hudbar|hudshaper|hudscore] --movie <in .gfx> <out .gfx> [--tags <file>]
 """
 import json
 import math
@@ -96,10 +98,12 @@ MOVIEPATCH = os.path.join(REPO, "server", "internal", "setup", "moviepatch")
 
 
 class Part:
-    """One more class in a spec's movie: its name, character id, root depth and committed tags (build_picker.py)."""
+    """One more class in a spec's movie: its name, character id, depth and committed tags (build_picker.py). into: the
+    movie's symbols (SymbolClass names) its sprite is placed in, instead of the root timeline."""
 
-    def __init__(self, class_name, char_id, depth, tags):
+    def __init__(self, class_name, char_id, depth, tags, into=()):
         self.class_name, self.char_id, self.depth, self.tags = class_name, char_id, depth, tags
+        self.into = tuple(into)
 
 
 class Spec:
@@ -107,7 +111,7 @@ class Spec:
     classes of the same movie in `more` (Parts, their tags after the spec's own, each with its own id and depth)."""
 
     def __init__(self, what, source, rel, movie_path, tags, class_name, char_id=2000, depth=2000, map_list=False,
-                 web_root=False, extra=(), items=False, more=(), channel=False):
+                 web_root=False, extra=(), items=False, more=(), channel=False, into=()):
         self.what, self.source, self.rel, self.movie_path = what, source, rel, movie_path
         self.tags, self.class_name, self.char_id, self.depth = tags, class_name, char_id, depth
         self.map_list = map_list  # the archive also holds the create dialog's map list (MAP_LIST_PATH)
@@ -116,10 +120,11 @@ class Spec:
         self.items = items  # the archive also holds the Collection's item list (ITEMS_PATH, from a content.json)
         self.channel = channel  # the archive also holds where the UI channel is (CHANNEL_PATH)
         self.more = tuple(more)
+        self.into = tuple(into)  # the symbols the class's sprite is placed in (Part)
 
     def parts(self):
         """Every class of the movie: the spec's own, then `more`, in the order their tags go in."""
-        return [Part(self.class_name, self.char_id, self.depth, self.tags)] + list(self.more)
+        return [Part(self.class_name, self.char_id, self.depth, self.tags, self.into)] + list(self.more)
 
 
 SPECS = {
@@ -142,7 +147,11 @@ SPECS = {
                      os.path.join(MOVIEPATCH, "pvplobby_tags.hex"), "PartyRegion", channel=True),
     "itemshop": Spec("the shop's inline refund", "game/Data/HUD.snap", "game/Data/zz_ItemShop.snap",
                      "UI/Scaleform/HUD/ItemShopUI.gfx", os.path.join(MOVIEPATCH, "itemshop_tags.hex"), "ShopRefund",
-                     extra=(("UI/Scaleform/HUD/dgrefund.json", b"dawngate-refund\t1\nend\n"),)),
+                     extra=(("UI/Scaleform/HUD/dgrefund.json", b"dawngate-refund\t1\nend\n"),), channel=True,
+                     # the shop rework's Guides tab (client_ui/itemshop/ShopGuides.as), the next free id and depth
+                     more=(Part("ShopGuides", 2051, 2051, os.path.join(MOVIEPATCH, "shopguides_tags.hex")),
+                           # its item tree row, item info fit and gold vim plate (client_ui/itemshop/ShopBrowse.as)
+                           Part("ShopBrowse", 2052, 2052, os.path.join(MOVIEPATCH, "shopbrowse_tags.hex")))),
     "collection": Spec("the Collection's items", "game/Data/code.snap", "game/Data/zz_CollectionItems.snap",
                        "UI/Scaleform/CDN/swf/code/UIRuntime.gfx", os.path.join(MOVIEPATCH, "collection_tags.hex"),
                        "CollectionItems", items=True, channel=True,
@@ -150,11 +159,37 @@ SPECS = {
                        # id and depth; moviepatch.Collection's More, in the same order)
                        more=(Part("LobbyReady", 2001, 2001, os.path.join(MOVIEPATCH, "lobby_tags.hex")),
                              Part("LeaderboardRating", 2002, 2002, os.path.join(MOVIEPATCH, "leaderboard_tags.hex")),
-                             Part("ProfileModes", 2003, 2003, os.path.join(MOVIEPATCH, "profile_tags.hex")))),
+                             Part("ProfileModes", 2003, 2003, os.path.join(MOVIEPATCH, "profile_tags.hex")),
+                             # the shop rework's Collection > Guides editor
+                             Part("CollectionGuides", 2054, 2054, os.path.join(MOVIEPATCH, "collguides_tags.hex")),
+                             # the Profile page (client_ui/profile/ProfilePage.as)
+                             Part("ProfilePage", 2055, 2055, os.path.join(MOVIEPATCH, "profilepage_tags.hex")))),
     "options": Spec("the Options menu's drag scroll check box", "game/Data/Options.snap", "game/Data/zz_Options.snap",
                     "UI/Scaleform/Options/Options_GameSettings.gfx", os.path.join(MOVIEPATCH, "options_tags.hex"),
                     "DragGrabOption"),
+    # the HUD rework (client_ui/hud, HUD-REWORK-SPEC.md). The game builds the HUD's panels from the symbols of two art
+    # movies, so each class goes into its panel's symbol (into); hudscore is the same crest class for the older
+    # ScorePanel.gfx, which the game's code still names. The bar's archive also carries the settings file
+    # (HUD_SETTINGS), which every class reads (moviepatch hud.go)
+    "hudbar": Spec("the HUD rework's bar, portraits and minimap", "game/Data/art.snap", "game/Data/zz_HudBar.snap",
+                   "UI/Scaleform/CDN/swf/art/HUD_002_Source.gfx", os.path.join(MOVIEPATCH, "hudbar_tags.hex"), "HudBar",
+                   into=("AbilityPanel",), extra=(("UI/Scaleform/HUD/dghud.json", b"dawngate-hud\t1\nend\n"),),
+                   more=(Part("HudTeam", 2001, 2001, os.path.join(MOVIEPATCH, "hudteam_tags.hex"),
+                              into=("TeamPanel", "EnemyTeamPanel")),
+                         Part("HudMap", 2002, 2002, os.path.join(MOVIEPATCH, "hudmap_tags.hex"), into=("Minimap",)))),
+    "hudshaper": Spec("the HUD rework's portrait, items and crest", "game/Data/art.snap", "game/Data/zz_HudShaper.snap",
+                      "UI/Scaleform/CDN/swf/art/HUD_001_Source.gfx", os.path.join(MOVIEPATCH, "hudshaper_tags.hex"),
+                      "HudShaper", into=("ShaperPanel",),
+                      more=(Part("HudScore", 2001, 2001, os.path.join(MOVIEPATCH, "hudscore_tags.hex"),
+                                 into=("TeamScorePanel",)),)),
+    "hudscore": Spec("the HUD rework's crest (ScorePanel.gfx)", "game/Data/HUD.snap", "game/Data/zz_HudScore.snap",
+                     "UI/Scaleform/HUD/ScorePanel.gfx", os.path.join(MOVIEPATCH, "hudscore_tags.hex"), "HudScore",
+                     char_id=2001, depth=2001),
 }
+# The HUD rework's settings file (client_ui/common/opendawngate/HudKit.as reads it as HUD/dghud.json): the default, no
+# settings (moviepatch.HudSettings): every feature on, scale 1, portraits on top. To try other settings, edit the
+# file inside zz_HudBar.snap or rebuild with a changed HUD_SETTINGS.
+HUD_SETTINGS_PATH, HUD_SETTINGS = SPECS["hudbar"].extra[0]
 # The shop refund's settings file (client_ui/itemshop/ShopRefund.as reads it as HUD/dgrefund.json): the setup writes
 # the default (no settings), since the class always asks for it and a missing file costs a FileDepot.cpp 138 assert
 # ("load failed") at every match start; a test writes its own. moviepatch.RefundSettings.
@@ -469,8 +504,62 @@ def zlib_stored(data):
     return bytes(out + struct.pack(">I", zlib.adler32(data) & 0xFFFFFFFF))
 
 
+def _tag(code, data):
+    if len(data) < 0x3F:
+        return struct.pack("<H", (code << 6) | len(data)) + data
+    return struct.pack("<HI", (code << 6) | 0x3F, len(data)) + data
+
+
+def into_symbols(body, tags, parts):
+    """body and tags with every part that has `into` moved: its DefineSprite goes before the first of the movie's
+    symbols it is placed in, its PlaceObject3 into each of them, before the symbol's first ShowFrame. The rest of the
+    tags (its DoABC and SymbolClass) stay for the root timeline."""
+    parts = {p.char_id: p for p in parts if p.into}
+    if not parts:
+        return body, tags
+    root = tags_of(body, (5 + 4 * (body[0] >> 3) + 7) // 8 + 4, len(body))
+    symbols = {}
+    for code, _, s, e in root:
+        if code == 76:
+            symbols.update((name, cid) for cid, name in _pairs(body, s, e))
+    rest, sprites, places = b"", {}, {}
+    for code, at, s, e in tags_of(tags, 0, len(tags)):
+        cid = struct.unpack_from("<H", tags, s + (0 if code == 39 else 4))[0] if code in (39, 70) else None
+        if cid not in parts:
+            rest += tags[at:e]
+        elif code == 39:
+            sprites[cid] = tags[at:e]
+        else:
+            for name in parts[cid].into:
+                if name not in symbols:
+                    raise MovieError(f"the movie has no symbol {name}")
+                places.setdefault(symbols[name], []).append((cid, tags[at:e]))
+    out, last = b"", 0
+    for code, at, s, e in root:
+        target = struct.unpack_from("<H", body, s)[0] if code == 39 else None
+        if target not in places:
+            continue
+        inner = tags_of(body, s + 4, e)
+        show = next((t[1] for t in inner if t[0] == 1), None)
+        if show is None:
+            raise MovieError(f"symbol {target} has no ShowFrame")
+        used = {struct.unpack_from("<H", body, t[2] + (1 if t[0] == 26 else 2))[0] for t in inner if t[0] in (26, 70)}
+        out += body[last:at]
+        for cid, place in places[target]:
+            if parts[cid].depth in used:
+                raise MovieError(f"symbol {target} uses depth {parts[cid].depth}")
+            out += sprites.pop(cid, b"")
+        out += _tag(39, body[s:show] + b"".join(place for _, place in places[target]) + body[show:e])
+        last = e
+        del places[target]
+    if places:
+        raise MovieError(f"no sprite for the symbols {sorted(places)}")
+    return out + body[last:], rest
+
+
 def patch_movie(raw, tags, spec=PICKER):
-    """The movie's bytes with our tags before the root timeline's first ShowFrame."""
+    """The movie's bytes with our tags before the root timeline's first ShowFrame (a part with `into`: its sprite in
+    the movie's symbols, into_symbols)."""
     if len(raw) < 8 or raw[:3] not in (b"CFX", b"CWS"):
         raise MovieError("not a compressed Scaleform movie (CFX)")
     (length,) = struct.unpack_from("<I", raw, 4)
@@ -491,8 +580,11 @@ def patch_movie(raw, tags, spec=PICKER):
             raise MovieError(f"the movie uses depth {p.depth} on its root timeline")
     if show is None:
         raise MovieError("no ShowFrame on the root timeline")
+    size = len(body)
+    body, tags = into_symbols(body, tags, spec.parts())
+    show = scan(body)[3]
     new = body[:show] + tags + body[show:]
-    head = raw[:4] + struct.pack("<I", (length + len(tags)) & 0xFFFFFFFF)
+    head = raw[:4] + struct.pack("<I", (length + len(new) - size) & 0xFFFFFFFF)
     return head + zlib_stored(new)
 
 

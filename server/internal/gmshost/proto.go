@@ -333,8 +333,19 @@ type GMSUpdate struct {
 	ElapsedMs int64   `json:"elapsedMs"`
 	Players   []int64 `json:"players"` // users connected to the GMS
 
+	// Shapers (SHOPGUIDES): each human's locked-in Shaper, as shaper select revealed it or createGame's roster named
+	// it: the default skin Noun's asset id (content.ClassOfNoun gives its PlayerClass). Omitted when empty (an older
+	// host sends none); the in-match shop's guides read it (blaze Server.MatchShaper).
+	Shapers []ShaperLocked `json:"shapers,omitempty"`
+
 	// Started: the host has taken startGame (a host with FeatureStartAck; omitted when false).
 	Started bool `json:"started,omitempty"`
+}
+
+// ShaperLocked is one human's locked-in Shaper in a reportGMSUpdate (SHOPGUIDES).
+type ShaperLocked struct {
+	User int64 `json:"user"`
+	Noun int64 `json:"noun"`
 }
 
 // PlayerFinish is one player's result. Stats keys: docs/HOST_CONTROL.md (won, team, kills, deaths,

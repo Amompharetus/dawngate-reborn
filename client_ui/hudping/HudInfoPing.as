@@ -23,6 +23,7 @@ package {
     import flash.external.ExternalInterface;
     import flash.filters.DropShadowFilter;
     import flash.filters.GlowFilter;
+    import flash.geom.ColorTransform;
     import flash.geom.Point;
     import flash.geom.Rectangle;
     import flash.text.TextField;
@@ -154,6 +155,7 @@ package {
         private var lastMouseDownEvt:MouseEvent = null;
         private var buffHitProxy:Sprite = null;
         private var modKeysHeld:Boolean = false;
+        private var lastProxySync:int = -10000;
         private var hud2Root:DisplayObjectContainer = null;
         private var hud3Root:DisplayObjectContainer = null;
         private var hud4Root:DisplayObjectContainer = null;
@@ -214,9 +216,12 @@ package {
         private var prevS2:int = -99;
         private var prevSyncAt:int = 0;
 
-        // Cached name lookups (asset ID -> display name)
+        // Cached name lookups (asset ID -> display name) & last-known HP/Res caps for pinging while dead
         private var abilityNameCache:Object = {};
         private var itemNameCache:Object = {};
+        private var cachedMaxHp:int = 0;
+        private var cachedMaxRes:int = 0;
+        private var cachedHasRes:Boolean = false;
 
         // Tab-triggered minimap jungle camp respawn timers
         private var campLayer:Sprite = null;
@@ -364,8 +369,29 @@ package {
             bus["hudActive"] = activePlayerHud;
             bus["hudOwnsShop"] = (activePlayerHud && itemShop != null && itemShop.stage != null);
 
+            // Publish live player Vim onto __dgPingBus so /vim cap checks in GameChatWindow always have exact gold
+            if (activePlayerHud) {
+                var liveVim:int = -1;
+                if (shaperPanel != null) {
+                    liveVim = parseDigits(stripHtml(textOf(getProp(shaperPanel, "mcCoins"))));
+                }
+                if (liveVim < 0 && itemShop != null) {
+                    liveVim = parseDigits(stripHtml(textOf(getProp(itemShop, "mcAvailGold"))));
+                }
+                if (liveVim >= 0) {
+                    bus["curVim"] = liveVim;
+                }
+            } else {
+                bus["curVim"] = -1;
+            }
+
             if (bus["lightningMode"] === true && stageRef != null) {
                 patchMotivationHudTips(stageRef, 0);
+            }
+
+            if (activePlayerHud && modKeysHeld && (now - lastProxySync >= 100)) {
+                lastProxySync = now;
+                syncBuffHitProxy(true);
             }
 
             // Minimap jungle camp timers: Tab-toggled for both players and spectators; spectators update live on vision mode changes
@@ -413,15 +439,15 @@ package {
             // Broadcast own Spell/R cooldown changes silently to teammates via ~DS
             checkOwnCooldownSync(now, bus);
 
+            // Cache max HP/Resource while alive so Ctrl/Alt-clicking Health or Resource still works while dead
+            cacheOwnHpResCaps();
+
             // Keep newly appearing buff icons clickable while keeping empty buff slots pass-through
             if (buffsPanel != null && buffsPanel.stage != null) {
                 enableBuffsPanelHits(buffsPanel);
             }
             if (targetBuffsPanel != null && targetBuffsPanel.stage != null) {
                 enableBuffsPanelHits(targetBuffsPanel);
-            }
-            if (modKeysHeld && ((buffsPanel != null && buffsPanel.stage != null) || (targetBuffsPanel != null && targetBuffsPanel.stage != null))) {
-                syncBuffHitProxy(true);
             }
 
             // Update live ally Spell cooldown overlays on Tab Scoreboard while visible
@@ -470,6 +496,9 @@ package {
             isSpectating = false;
             lastSpecCheck = -10000;
             lastFowDropIdx = -1;
+            cachedMaxHp = 0;
+            cachedMaxRes = 0;
+            cachedHasRes = false;
             clearJungleCampTimers();
             clearPauseBanner();
             clearBuffHitProxy();
@@ -597,17 +626,39 @@ package {
             return drew;
         }
 
+        private function drawProxyObj(g:Object, obj:Object, pad:Number, preferIcon:Boolean):int {
+            if (!(obj is DisplayObject) || !isOnScreen(DisplayObject(obj))) return 0;
+            var target:DisplayObject = DisplayObject(obj);
+            if (preferIcon) {
+                var ic:DisplayObject = getProp(obj, "mcIcon") as DisplayObject;
+                if (ic != null && ic.stage != null && ic.visible && ic.alpha > 0.01) {
+                    var ir:Rectangle = ic.getBounds(stageRef);
+                    if (ir != null && ir.width > 4 && ir.height > 4) {
+                        target = ic;
+                    }
+                }
+            }
+            var r:Rectangle = target.getBounds(stageRef);
+            if (r == null || r.width <= 2 || r.height <= 2) return 0;
+            var tl:Point = hudRoot.globalToLocal(new Point(r.x - pad, r.y - pad));
+            var br:Point = hudRoot.globalToLocal(new Point(r.x + r.width + pad, r.y + r.height + pad));
+            g.beginFill(0x000000, 0.004);
+            g.drawRect(tl.x, tl.y, br.x - tl.x, br.y - tl.y);
+            g.endFill();
+            return 1;
+        }
+
         /**
          * Dawngate's C++ engine only blocks 3D world clicks (and Alt+Click retreat pings) for objects inside
-         * the `hud` layer (`hudRoot`), ignoring the `gameplay` layer where both `Buffs.gfx` and `TargetBuffs.gfx` live.
-         * While Alt or Ctrl is held, we mirror each visible buff/debuff icon's exact bounds from BOTH bars onto an
-         * invisible hit-catcher Sprite inside `hudRoot` so Alt+Click and Ctrl+Click are cleanly intercepted by HUD
-         * instead of triggering a world retreat ping or clicking through to the 3D world.
+         * the `hud` layer (`hudRoot`) whose Scaleform hit-test is enabled. While Alt or Ctrl is held, we mirror
+         * the exact screen bounds of visible buffs, abilities/passive/spells/consumables/ward/HP, open stats,
+         * shaper slots, and the Recall button onto a transparent hit-catcher Sprite inside `hudRoot` so
+         * Alt+Click and Ctrl+Click always reach HudInfoPing cleanly without triggering world pings or blocking
+         * normal left-clicks/hovers when Alt/Ctrl are released.
          */
         private function syncBuffHitProxy(show:Boolean):void {
-            var hasOwn:Boolean = isOnScreen(buffsPanel);
-            var hasTgt:Boolean = isOnScreen(targetBuffsPanel);
-            if (!show || isSpectating || hudRoot == null || hudRoot.stage == null || (!hasOwn && !hasTgt) || isChatInputFocused()) {
+            if (!show || isSpectating || hudRoot == null || hudRoot.stage == null ||
+                isChatInputFocused() || isOnScreen(itemShop) || isOnScreen(scoreboard)) {
                 if (buffHitProxy != null) {
                     buffHitProxy.visible = false;
                     buffHitProxy.mouseEnabled = false;
@@ -627,15 +678,70 @@ package {
                 buffHitProxy.buttonMode = true;
                 buffHitProxy.addEventListener(MouseEvent.MOUSE_DOWN, onBuffBtnMouseDown, false, 999999, false);
                 hudRoot.addChild(buffHitProxy);
+            } else if (hudRoot.getChildIndex(buffHitProxy) != hudRoot.numChildren - 1) {
+                hudRoot.setChildIndex(buffHitProxy, hudRoot.numChildren - 1);
             }
             var g:Object = buffHitProxy.graphics;
             g.clear();
             var drew:int = 0;
-            if (hasOwn) {
+            if (isOnScreen(buffsPanel)) {
                 drew += drawBuffProxyPanel(g, buffsPanel);
             }
-            if (hasTgt) {
+            if (isOnScreen(targetBuffsPanel)) {
                 drew += drawBuffProxyPanel(g, targetBuffsPanel);
+            }
+            if (isOnScreen(abilityPanel)) {
+                var i:int;
+                drew += drawProxyObj(g, unwrapHudBtn(abilityPanel, "mcPassive"), 2, true);
+                for (i = 0; i < 4; i++) {
+                    drew += drawProxyObj(g, unwrapHudBtn(abilityPanel, "mcAbility" + i), 2, true);
+                }
+                for (i = 0; i < 3; i++) {
+                    drew += drawProxyObj(g, unwrapHudBtn(abilityPanel, "mcSpell" + i), 2, true);
+                }
+                drew += drawProxyObj(g, unwrapHudBtn(abilityPanel, "mcWard"), 3, true);
+                for (i = 0; i < 2; i++) {
+                    drew += drawProxyObj(g, unwrapHudBtn(abilityPanel, "mcCons" + i), 3, true);
+                }
+                var hpObj:Object = getProp(abilityPanel, "xmcHpResource");
+                if (hpObj == null) hpObj = unwrapHudBtn(abilityPanel, "mcHpResource");
+                drew += drawProxyObj(g, hpObj, 2, false);
+                if (hpObj != null) {
+                    drew += drawProxyObj(g, getProp(hpObj, "mcEmptyBar"), 2, false);
+                    drew += drawProxyObj(g, getProp(hpObj, "mcResEmpty"), 2, false);
+                }
+            }
+            if (isOnScreen(shaperPanel)) {
+                var j:int;
+                for (j = 0; j < 6; j++) {
+                    drew += drawProxyObj(g, unwrapHudBtn(shaperPanel, "mcItem" + j), 2, true);
+                }
+                drew += drawProxyObj(g, unwrapHudBtn(shaperPanel, "mcIcon"), 2, true);
+                drew += drawProxyObj(g, getProp(shaperPanel, "mcLevel"), 3, false);
+                drew += drawProxyObj(g, unwrapHudBtn(shaperPanel, "mcRole"), 3, false);
+                drew += drawProxyObj(g, unwrapHudBtn(shaperPanel, "mcPerk"), 3, false);
+                drew += drawProxyObj(g, getProp(shaperPanel, "mcXpEmpty"), 3, false);
+                drew += drawProxyObj(g, unwrapHudBtn(shaperPanel, "mcShopBtn"), 2, false);
+                var hudBus:Object = stageRef != null ? stageRef.getChildByName("__dgHudBus") : null;
+                var cells:Array = (hudBus != null && hudBus.hasOwnProperty("statCells")) ? (hudBus["statCells"] as Array) : null;
+                if (cells != null && cells.length > 0) {
+                    for (j = 0; j < cells.length; j++) {
+                        var sc:Object = cells[j];
+                        if (sc == null) continue;
+                        var addedStat:int = drawProxyObj(g, sc.tipObj, 2, false);
+                        if (addedStat == 0) addedStat = drawProxyObj(g, sc.valueObj, 4, false);
+                        drew += addedStat;
+                    }
+                } else {
+                    for (j = 0; j < 6; j++) {
+                        var stAdded:int = drawProxyObj(g, unwrapHudBtn(shaperPanel, "mcStatTip" + j), 2, false);
+                        if (stAdded == 0) stAdded = drawProxyObj(g, getProp(shaperPanel, "mcStat" + j), 4, false);
+                        drew += stAdded;
+                    }
+                }
+            }
+            if (isOnScreen(minimapPanel)) {
+                drew += drawProxyObj(g, unwrapHudBtn(minimapPanel, "mcReturnToBase"), 4, false);
             }
             buffHitProxy.visible = (drew > 0);
             buffHitProxy.mouseEnabled = (drew > 0);
@@ -688,6 +794,10 @@ package {
             var sx:Number = e.stageX;
             var sy:Number = e.stageY;
             var modHeld:Boolean = e.ctrlKey || e.altKey;
+            if (!modHeld && modKeysHeld) {
+                modKeysHeld = false;
+                syncBuffHitProxy(false);
+            }
             var handled:Boolean = false;
 
             // Lazy instant lookup for Scoreboard (hud3) & ItemShopUI (hud2) in case just opened before next 500ms tick
@@ -724,11 +834,14 @@ package {
             if (isOnScreen(itemShop) && hitRect(itemShop, sx, sy)) {
                 handled = handleItemShopClick(e.target as DisplayObject, sx, sy);
             }
-            if (!handled && isOnScreen(abilityPanel) && hitRect(abilityPanel, sx, sy)) {
+            if (!handled && isOnScreen(abilityPanel)) {
                 handled = handleAbilityPanelClick(sx, sy);
             }
-            if (!handled && isOnScreen(shaperPanel) && hitRect(shaperPanel, sx, sy)) {
+            if (!handled && isOnScreen(shaperPanel)) {
                 handled = handleShaperPanelClick(sx, sy);
+            }
+            if (!handled && isOnScreen(minimapPanel)) {
+                handled = handleMinimapRecallClick(sx, sy);
             }
             if (!handled && isOnScreen(targetBuffsPanel)) {
                 handled = handleBuffsClick(targetBuffsPanel, true, e.target as DisplayObject, sx, sy);
@@ -763,6 +876,52 @@ package {
             e.preventDefault();
         }
 
+        // Unwrap a HudKit group holder Sprite back to the underlying game clip if needed
+        private static function unwrapHudBtn(panel:Object, name:String):Object {
+            var obj:Object = getProp(panel, name);
+            if (obj == null) return null;
+            if (obj is DisplayObjectContainer && !obj.hasOwnProperty("mRollOverId") && !obj.hasOwnProperty("mcIcon")) {
+                var inner:DisplayObject = DisplayObjectContainer(obj).getChildByName(name);
+                if (inner != null) return inner;
+            }
+            return obj;
+        }
+
+        // Hit-test a HUD icon button using its exact mcIcon bounds first (so HudBar's tight layout never overlaps neighbors)
+        private function hitHudBtn(btn:Object, sx:Number, sy:Number, pad:Number = 2):Boolean {
+            if (!(btn is DisplayObject) || !isOnScreen(DisplayObject(btn))) return false;
+            var ic:DisplayObject = getProp(btn, "mcIcon") as DisplayObject;
+            if (ic != null && ic.stage != null && ic.visible && ic.alpha > 0.01) {
+                var ir:Rectangle = ic.getBounds(stageRef);
+                if (ir != null && ir.width > 4 && ir.height > 4) {
+                    return sx >= ir.x - pad && sx <= ir.x + ir.width + pad &&
+                        sy >= ir.y - pad && sy <= ir.y + ir.height + pad;
+                }
+            }
+            return hitRectPad(DisplayObject(btn), sx, sy, pad);
+        }
+
+        private static function itemAssetFromIcon(btn:Object):String {
+            if (btn == null) return "";
+            var ic:Object = getProp(btn, "mcIcon");
+            var res:String = "";
+            if (ic != null) {
+                res = strProp(ic, "Resource");
+                if (res == "") res = strProp(ic, "url");
+            }
+            if (res == "") {
+                res = strProp(btn, "Resource");
+                if (res == "") res = strProp(btn, "url");
+            }
+            if (res == "" || res == "null") return "";
+            var sl:int = Math.max(res.lastIndexOf("/"), res.lastIndexOf("\\"));
+            var base:String = sl >= 0 ? res.substr(sl + 1) : res;
+            var dot:int = base.indexOf(".");
+            if (dot > 0) base = base.substr(0, dot);
+            if (base == "") return "";
+            return base + ".Item";
+        }
+
         // =========================================================================
         // 1. Own AbilityPanel (Q, W, E, R, Passive, Spells 0-2, Ward, Cons, HP/Res)
         // =========================================================================
@@ -772,8 +931,8 @@ package {
 
             // Q / W / E / R
             for (i = 0; i < 4; i++) {
-                btn = getProp(abilityPanel, "mcAbility" + i);
-                if (btn is DisplayObject && hitRect(DisplayObject(btn), sx, sy)) {
+                btn = unwrapHudBtn(abilityPanel, "mcAbility" + i);
+                if (btn is DisplayObject && hitHudBtn(btn, sx, sy, 2)) {
                     var abId:String = strProp(btn, "mRollOverId");
                     var abName:String = getAbilityName(abId);
                     var label:String = ABILITY_KEYS[i] + (abName != "" ? " (" + abName + ")" : "");
@@ -796,8 +955,8 @@ package {
             }
 
             // Passive
-            btn = getProp(abilityPanel, "mcPassive");
-            if (btn is DisplayObject && hitRect(DisplayObject(btn), sx, sy)) {
+            btn = unwrapHudBtn(abilityPanel, "mcPassive");
+            if (btn is DisplayObject && hitHudBtn(btn, sx, sy, 2)) {
                 var pId:String = strProp(btn, "mRollOverId");
                 var pName:String = getAbilityName(pId);
                 var pLabel:String = "Passive" + (pName != "" ? " (" + pName + ")" : "");
@@ -810,8 +969,8 @@ package {
 
             // Own Battle Spells (Spell0..2: Vanquish, Blink, Stasis, etc.)
             for (i = 0; i < 3; i++) {
-                btn = getProp(abilityPanel, "mcSpell" + i);
-                if (btn is DisplayObject && hitRect(DisplayObject(btn), sx, sy)) {
+                btn = unwrapHudBtn(abilityPanel, "mcSpell" + i);
+                if (btn is DisplayObject && hitHudBtn(btn, sx, sy, 2)) {
                     var spId:String = strProp(btn, "mRollOverId");
                     var roType:int = intProp(btn, "mRollOverType");
                     if (spId == "" || roType == 8) {
@@ -827,8 +986,8 @@ package {
             }
 
             // Ward
-            btn = getProp(abilityPanel, "mcWard");
-            if (btn is DisplayObject && hitRect(DisplayObject(btn), sx, sy)) {
+            btn = unwrapHudBtn(abilityPanel, "mcWard");
+            if (btn is DisplayObject && hitHudBtn(btn, sx, sy, 3)) {
                 var wName:String = "Ward";
                 var wCd:int = readButtonCooldown(btn);
                 if (wCd > 0) {
@@ -843,9 +1002,12 @@ package {
 
             // Consumables (Cons0..1)
             for (i = 0; i < 2; i++) {
-                btn = getProp(abilityPanel, "mcCons" + i);
-                if (btn is DisplayObject && hitRect(DisplayObject(btn), sx, sy)) {
+                btn = unwrapHudBtn(abilityPanel, "mcCons" + i);
+                if (btn is DisplayObject && hitHudBtn(btn, sx, sy, 3)) {
                     var cId:String = strProp(btn, "mRollOverId");
+                    if (cId == "") {
+                        cId = itemAssetFromIcon(btn);
+                    }
                     if (cId == "") {
                         return false;
                     }
@@ -862,24 +1024,43 @@ package {
                 }
             }
 
-            // Health & Resource bars (AbilityPanel.gfx names the timeline instance "xmcHpResource")
-            var hpRes:DisplayObject = (getProp(abilityPanel, "xmcHpResource") || getProp(abilityPanel, "mcHpResource")) as DisplayObject;
-            if (hpRes != null && hitRect(hpRes, sx, sy)) {
-                var r:Rectangle = hpRes.getBounds(stageRef);
-                var cover:DisplayObject = getProp(abilityPanel, "mcResourceCover") as DisplayObject;
-                var hasRes:Boolean = (cover == null || !cover.visible);
-                var maxRes:int = parseDigits(textOf(getProp(hpRes, "mcMaxRes")));
-                var curRes:int = parseDigits(textOf(getProp(hpRes, "mcCurRes")));
-                // Lower 42% of mcHpResource is the Resource bar (when Shaper uses one)
-                if (hasRes && maxRes > 0 && sy >= r.y + r.height * 0.56) {
-                    var rPct:int = Math.max(0, Math.min(100, Math.round(curRes * 100 / maxRes)));
-                    return sendPing("RS", String(rPct), curRes + " / " + maxRes, "Resource");
-                }
-                var maxHp:int = parseDigits(textOf(getProp(hpRes, "mcMaxHp")));
-                var curHp:int = parseDigits(textOf(getProp(hpRes, "mcCurHp")));
-                if (maxHp > 0) {
-                    var hPct:int = Math.max(0, Math.min(100, Math.round(curHp * 100 / maxHp)));
-                    return sendPing("HP", String(hPct), curHp + " / " + maxHp, "");
+            // Health & Resource bars (works both alive and dead, even when native text fields clear on death)
+            var hpRes:DisplayObject = (getProp(abilityPanel, "xmcHpResource") || unwrapHudBtn(abilityPanel, "mcHpResource")) as DisplayObject;
+            if (hpRes != null) {
+                var emptyHp:DisplayObject = getProp(hpRes, "mcEmptyBar") as DisplayObject;
+                var emptyRes:DisplayObject = getProp(hpRes, "mcResEmpty") as DisplayObject;
+                var hitResBar:Boolean = (emptyRes != null && emptyRes.stage != null && hitRectPad(emptyRes, sx, sy, 3));
+                var hitHpBar:Boolean = (emptyHp != null && emptyHp.stage != null && hitRectPad(emptyHp, sx, sy, 3));
+                var hitWhole:Boolean = (!hitResBar && !hitHpBar && hitRectPad(hpRes, sx, sy, 3));
+                if (hitResBar || hitHpBar || hitWhole) {
+                    var r:Rectangle = hpRes.getBounds(stageRef);
+                    var cover:DisplayObject = getProp(abilityPanel, "mcResourceCover") as DisplayObject;
+                    if (cover == null && hpRes.parent != null) {
+                        cover = hpRes.parent.getChildByName("mcResourceCover");
+                    }
+                    var hasRes:Boolean = (cover == null || !cover.visible);
+                    var maxRes:int = parseDigits(textOf(getProp(hpRes, "mcMaxRes")));
+                    var curRes:int = parseDigits(textOf(getProp(hpRes, "mcCurRes")));
+                    if (maxRes <= 0 && cachedMaxRes > 0 && (hasRes || cachedHasRes)) {
+                        maxRes = cachedMaxRes;
+                        hasRes = true;
+                    }
+                    if (curRes < 0) curRes = 0;
+                    var wantRes:Boolean = hitResBar || (!hitHpBar && r != null && r.height > 4 && sy >= r.y + r.height * 0.56);
+                    if (hasRes && maxRes > 0 && wantRes) {
+                        var rPct:int = Math.max(0, Math.min(100, Math.round(curRes * 100 / maxRes)));
+                        return sendPing("RS", String(rPct), curRes + " / " + maxRes, "Resource");
+                    }
+                    var maxHp:int = parseDigits(textOf(getProp(hpRes, "mcMaxHp")));
+                    var curHp:int = parseDigits(textOf(getProp(hpRes, "mcCurHp")));
+                    if (maxHp <= 0 && cachedMaxHp > 0) {
+                        maxHp = cachedMaxHp;
+                    }
+                    if (curHp < 0) curHp = 0;
+                    if (maxHp > 0) {
+                        var hPct:int = Math.max(0, Math.min(100, Math.round(curHp * 100 / maxHp)));
+                        return sendPing("HP", String(hPct), curHp + " / " + maxHp, "");
+                    }
                 }
             }
 
@@ -887,13 +1068,65 @@ package {
         }
 
         // =========================================================================
-        // 2. Own ShaperPanel (Items 0-5, Vim, Level/XP, Own Portrait)
+        // 2. Own ShaperPanel (Open Stats, Items 0-5, Vim, Level/XP, Own Portrait)
         // =========================================================================
+        private function handleStatsPanelClick(sx:Number, sy:Number):Boolean {
+            var hudBus:Object = stageRef != null ? stageRef.getChildByName("__dgHudBus") : null;
+            var cells:Array = (hudBus != null && hudBus.hasOwnProperty("statCells")) ? (hudBus["statCells"] as Array) : null;
+            var i:int;
+            if (cells != null && cells.length > 0) {
+                for (i = 0; i < cells.length; i++) {
+                    var sc:Object = cells[i];
+                    if (sc == null) continue;
+                    var tipD:DisplayObject = sc.tipObj as DisplayObject;
+                    var valD:DisplayObject = sc.valueObj as DisplayObject;
+                    var hitCell:Boolean = (tipD != null && isOnScreen(tipD) && hitRectPad(tipD, sx, sy, 3)) ||
+                        (valD != null && isOnScreen(valD) && hitRectPad(valD, sx, sy, 5));
+                    if (hitCell) {
+                        var sVal:String = trim(stripHtml(textOf(valD)));
+                        var sLbl:String = sc.label != null ? String(sc.label) : "Stat";
+                        if (sVal != "") {
+                            return sendPing("ST", sLbl, sVal, "");
+                        }
+                    }
+                }
+            }
+            // Fallback for classic HUD (no HudShaper statCells)
+            var fallbackNames:Array = ["Attack Damage", "Armor", "Magic Resistance", "Power", "Haste", "Movement Speed"];
+            var roIds:Array = getProp(shaperPanel, "mStatsRolloverIds") as Array;
+            for (i = 0; i < 6; i++) {
+                var stTip:DisplayObject = unwrapHudBtn(shaperPanel, "mcStatTip" + i) as DisplayObject;
+                var stValObj:DisplayObject = getProp(shaperPanel, "mcStat" + i) as DisplayObject;
+                if ((stTip != null && isOnScreen(stTip) && hitRectPad(stTip, sx, sy, 3)) ||
+                    (stValObj != null && isOnScreen(stValObj) && hitRectPad(stValObj, sx, sy, 5))) {
+                    var fv:String = trim(stripHtml(textOf(stValObj)));
+                    if (fv == "") continue;
+                    var fl:String = fallbackNames[i];
+                    if (roIds != null && i < roIds.length && roIds[i] != null) {
+                        try {
+                            var td:Object = ExternalInterface.call("Global.GetShaperStatTooltipData", roIds[i]);
+                            if (td != null && td.title != null && String(td.title) != "") {
+                                fl = trim(stripHtml(String(td.title)));
+                            }
+                        } catch (se:Error) {
+                        }
+                    }
+                    return sendPing("ST", fl, fv, "");
+                }
+            }
+            return false;
+        }
+
         private function handleShaperPanelClick(sx:Number, sy:Number):Boolean {
+            // Open bottom-left Stats panel
+            if (handleStatsPanelClick(sx, sy)) {
+                return true;
+            }
+
             // Inventory Items 0..5
             for (var i:int = 0; i < 6; i++) {
-                var btn:Object = getProp(shaperPanel, "mcItem" + i);
-                if (btn is DisplayObject && hitRect(DisplayObject(btn), sx, sy)) {
+                var btn:Object = unwrapHudBtn(shaperPanel, "mcItem" + i);
+                if (btn is DisplayObject && hitHudBtn(btn, sx, sy, 2)) {
                     var itId:String = strProp(btn, "mRollOverId");
                     if (itId == "") {
                         return false;
@@ -910,11 +1143,15 @@ package {
                 }
             }
 
-            // Current Vim
+            // Current Vim (classic mcCoins or HudShaper's mcShopBtn laid over the new vimBox)
             var coinsObj:DisplayObject = getProp(shaperPanel, "mcCoins") as DisplayObject;
-            if (coinsObj != null && hitRectPad(coinsObj, sx, sy, 6)) {
+            var shopBtnObj:DisplayObject = unwrapHudBtn(shaperPanel, "mcShopBtn") as DisplayObject;
+            if ((coinsObj != null && hitRectPad(coinsObj, sx, sy, 6)) ||
+                (shopBtnObj != null && hitRectPad(shopBtnObj, sx, sy, 2))) {
                 var vimVal:int = parseDigits(textOf(coinsObj));
-                return sendPing("VM", fmtNum(vimVal), "", "");
+                if (vimVal >= 0) {
+                    return sendPing("VM", fmtNum(vimVal), "", "");
+                }
             }
 
             // XP bar (Level + % to next level)
@@ -941,7 +1178,7 @@ package {
             }
 
             // Own Role icon on ShaperPanel (Gladiator, Tactician, Hunter, Predator)
-            var myRoleBtn:Object = getProp(shaperPanel, "mcRole");
+            var myRoleBtn:Object = unwrapHudBtn(shaperPanel, "mcRole");
             if (myRoleBtn is DisplayObject && hitRectPad(DisplayObject(myRoleBtn), sx, sy, 4)) {
                 var myRoleName:String = resolveRoleName(myRoleBtn);
                 if (myRoleName != "") {
@@ -950,22 +1187,16 @@ package {
             }
 
             // Own Loadout / Spiritstone passive icon (mcPerk) - checked before mcIcon!
-            var myPerkBtn:Object = getProp(shaperPanel, "mcPerk");
+            var myPerkBtn:Object = unwrapHudBtn(shaperPanel, "mcPerk");
             if (myPerkBtn is DisplayObject && hitRectPad(DisplayObject(myPerkBtn), sx, sy, 4)) {
                 return sendPing("LD", getLocalShaperName(), readSpiritstonePassives(myPerkBtn), "S");
             }
 
-            // Own Portrait (top half = Level, bottom half = Alive / Respawning in Xs) / Name
-            var iconObj:DisplayObject = getProp(shaperPanel, "mcIcon") as DisplayObject;
+            // Own Portrait (always Alive or Respawning in Xs; Level is pinged strictly from the level number box)
+            var iconObj:DisplayObject = unwrapHudBtn(shaperPanel, "mcIcon") as DisplayObject;
             var nameObj:DisplayObject = getProp(shaperPanel, "mcName") as DisplayObject;
-            if (iconObj != null && hitRect(iconObj, sx, sy)) {
+            if (iconObj != null && hitHudBtn(iconObj, sx, sy, 2)) {
                 var myShaper:String = getLocalShaperName();
-                var ir:Rectangle = iconObj.getBounds(stageRef);
-                if (ir != null && ir.height > 4 && sy < ir.y + ir.height * 0.5) {
-                    var myLvl:int = parseDigits(textOf(lvlObj));
-                    if (myLvl <= 0) myLvl = 1;
-                    return sendPing("RP", myShaper, String(myLvl), "A_LVL");
-                }
                 var myResp:int = readButtonCooldown(iconObj);
                 if (myResp > 0) {
                     return sendPing("RP", myShaper, "Respawning in " + myResp + "s", "A_DEAD");
@@ -1220,8 +1451,17 @@ package {
                 // Generic basename cleanup (e.g. "foo_bar_portrait.dds" -> "Foo Bar")
                 var sl:int = low.lastIndexOf("/");
                 var base:String = sl >= 0 ? res.substring(sl + 1) : res;
-                base = base.replace(/\.[a-z0-9]+$/i, "").replace(/_portrait$/i, "").replace(/_icon$/i, "").replace(/_/g, " ");
-                base = trim(base);
+                var dotPos:int = base.lastIndexOf(".");
+                if (dotPos > 0) base = base.substring(0, dotPos);
+                var bLow:String = base.toLowerCase();
+                if (bLow.length > 9 && bLow.substr(bLow.length - 9) == "_portrait") {
+                    base = base.substring(0, base.length - 9);
+                    bLow = base.toLowerCase();
+                }
+                if (bLow.length > 5 && bLow.substr(bLow.length - 5) == "_icon") {
+                    base = base.substring(0, base.length - 5);
+                }
+                base = trim(base.split("_").join(" "));
                 if (base != "") {
                     return base.charAt(0).toUpperCase() + base.substring(1);
                 }
@@ -1449,6 +1689,17 @@ package {
                     return sendPing("AR", shaperName, ultReady ? "Ready" : "On cooldown", ultReady ? "OK" : "CD");
                 }
 
+                // Ally Level badge (mcLevel / mcLevelBg on updated TeamPanel portraits)
+                var mateLvlObj:DisplayObject = getProp(mate, "mcLevel") as DisplayObject;
+                var mateLvlBg:DisplayObject = getProp(mate, "mcLevelBg") as DisplayObject;
+                if ((mateLvlObj != null && mateLvlObj.visible && hitRectPad(mateLvlObj, sx, sy, 4)) ||
+                    (mateLvlBg != null && mateLvlBg.visible && hitRectPad(mateLvlBg, sx, sy, 4))) {
+                    var mateLvl:int = parseDigits(textOf(mateLvlObj));
+                    if (mateLvl > 0) {
+                        return sendPing("RP", shaperName, String(mateLvl), "A_LVL");
+                    }
+                }
+
                 // Portrait -> Alive / Respawning in Xs
                 var resp:int = readButtonCooldown(iconBtn);
                 if (resp > 0) {
@@ -1486,9 +1737,44 @@ package {
         private function handleScorePanelClick(sx:Number, sy:Number):Boolean {
             var pingTf:DisplayObject = getProp(scorePanel, "Ping") as DisplayObject;
             var pingLbl:DisplayObject = getProp(scorePanel, "PingLabel") as DisplayObject;
-            if ((pingTf != null && hitRectPad(pingTf, sx, sy, 6)) ||
-                (pingLbl != null && hitRectPad(pingLbl, sx, sy, 6))) {
+            var rs:DisplayObjectContainer = getProp(scorePanel, "mcRightSide") as DisplayObjectContainer;
+            var hitPing:Boolean = (pingTf != null && hitRectPad(pingTf, sx, sy, 6)) ||
+                (pingLbl != null && hitRectPad(pingLbl, sx, sy, 6));
+            var netMs:int = -1;
+            if (!hitPing && rs != null && rs.stage != null && rs.visible) {
+                // HudScore hides mcPing/mcPingLabel and draws "48ms 144fps" in the right box of mcRightSide.mcBg2
+                var bg2:DisplayObject = getProp(rs, "mcBg2") as DisplayObject;
+                if (bg2 != null && bg2.stage != null) {
+                    var br:Rectangle = bg2.getBounds(stageRef);
+                    if (br.width > 20 && br.height > 8 &&
+                        sx >= br.x + br.width * 0.72 && sx <= br.x + br.width + 6 &&
+                        sy >= br.y - 4 && sy <= br.y + br.height + 4) {
+                        hitPing = true;
+                    }
+                }
+                for (var ri:int = 0; ri < rs.numChildren; ri++) {
+                    var rch:DisplayObject = rs.getChildAt(ri);
+                    if (rch is TextField && rch.visible) {
+                        var rt:String = TextField(rch).text;
+                        if (rt != null && rt.indexOf("ms") >= 0) {
+                            if (hitRectPad(rch, sx, sy, 6)) {
+                                hitPing = true;
+                            }
+                            if (netMs < 0) {
+                                netMs = parseDigits(rt);
+                            }
+                        }
+                    }
+                }
+            }
+            if (hitPing) {
                 var ms:int = parseDigits(textOf(pingTf));
+                if (ms < 0 && rs != null) {
+                    ms = parseDigits(textOf(getProp(rs, "mcPing")));
+                }
+                if (ms < 0) {
+                    ms = netMs;
+                }
                 if (ms >= 0) {
                     return sendPing("MS", String(ms), "", "");
                 }
@@ -1679,6 +1965,96 @@ package {
         }
 
         // =========================================================================
+        // 7a. Recall Button (bottom-right of HUD bar / minimap)
+        // =========================================================================
+        private function handleMinimapRecallClick(sx:Number, sy:Number):Boolean {
+            if (minimapPanel == null) return false;
+            var btn:Object = unwrapHudBtn(minimapPanel, "mcReturnToBase");
+            if (btn is DisplayObject && isOnScreen(DisplayObject(btn)) && hitRectPad(DisplayObject(btn), sx, sy, 4)) {
+                if (isCurrentlyRecalling()) {
+                    return sendPing("RC", "Recalling", "", "ACTIVE");
+                }
+                return sendPing("RC", "Recall", "", "");
+            }
+            return false;
+        }
+
+        private static function collectTextRecursive(obj:DisplayObject, depth:int):String {
+            if (obj == null || depth > 4) return "";
+            if (obj is TextField) {
+                var t:String = TextField(obj).text;
+                return t != null ? t : "";
+            }
+            if (obj is DisplayObjectContainer) {
+                var c:DisplayObjectContainer = DisplayObjectContainer(obj);
+                var out:String = "";
+                for (var i:int = 0; i < c.numChildren; i++) {
+                    var sub:String = collectTextRecursive(c.getChildAt(i), depth + 1);
+                    if (sub != "") out += " " + sub;
+                }
+                return out;
+            }
+            return "";
+        }
+
+        private function isCurrentlyRecalling():Boolean {
+            // 1. Check active ChannelBar (channelBarMC1..5)
+            if ((channelBarPanel == null || channelBarPanel.stage == null) && stageRef != null) {
+                channelBarPanel = findByChildren(stageRef, "channelBarMC1", "channelBarMC2", 8);
+            }
+            if (channelBarPanel != null && channelBarPanel.stage != null) {
+                for (var ci:int = 1; ci <= 5; ci++) {
+                    var barMc:DisplayObject = getProp(channelBarPanel, "channelBarMC" + ci) as DisplayObject;
+                    if (barMc != null && isOnScreen(barMc)) {
+                        var rawTxt:String = stripHtml(collectTextRecursive(barMc, 0)).toLowerCase();
+                        if (rawTxt.indexOf("recall") >= 0 || rawTxt.indexOf("return") >= 0 || rawTxt.indexOf("locus") >= 0) {
+                            return true;
+                        }
+                        try {
+                            var infoObj:Object = ExternalInterface.call("ChannelBar.GetChannelBarInfo", ci - 1);
+                            if (infoObj != null) {
+                                var infoStr:String = (String(infoObj.title || "") + " " + String(infoObj.name || "") + " " + String(infoObj.text || "")).toLowerCase();
+                                if (infoStr.indexOf("recall") >= 0 || infoStr.indexOf("return") >= 0 || infoStr.indexOf("locus") >= 0) {
+                                    return true;
+                                }
+                            }
+                        } catch (ce:Error) {
+                        }
+                    }
+                }
+            }
+            // 2. Check own Buffs panel for modifier_returntobase / Recall buff
+            if (buffsPanel != null && buffsPanel.stage != null && isOnScreen(buffsPanel)) {
+                var arr:Array = getProp(buffsPanel, "BuffButtons") as Array;
+                var count:int = (arr != null && arr.length > 0) ? arr.length : 12;
+                if (count > 12) count = 12;
+                for (var bi:int = 0; bi < count; bi++) {
+                    var b:Object = (arr != null && bi < arr.length && arr[bi] != null) ? arr[bi] : getProp(buffsPanel, "mcB" + bi);
+                    if (!(b is DisplayObject) || !DisplayObject(b).visible || DisplayObject(b).alpha <= 0.01) continue;
+                    var bRes:String = (strProp(b, "mRollOverId") + " " + itemAssetFromIcon(b)).toLowerCase();
+                    if (bRes.indexOf("returntobase") >= 0 || bRes.indexOf("recall") >= 0) {
+                        return true;
+                    }
+                    var slotIdx:int = bi;
+                    var rawId:* = getProp(b, "mRollOverId");
+                    if (rawId is int && int(rawId) >= 0) slotIdx = int(rawId);
+                    else if (rawId != null && String(rawId) != "" && !isNaN(Number(rawId))) slotIdx = int(Number(rawId));
+                    try {
+                        var bInfo:Object = ExternalInterface.call("Buffs.GetInfo", int(slotIdx));
+                        if (bInfo != null) {
+                            var bn:String = stripHtml(String(bInfo.name || "") + " " + String(bInfo.description || "")).toLowerCase();
+                            if (bn.indexOf("recall") >= 0 || bn.indexOf("return to base") >= 0 || bn.indexOf("returning to") >= 0) {
+                                return true;
+                            }
+                        }
+                    } catch (be:Error) {
+                    }
+                }
+            }
+            return false;
+        }
+
+        // =========================================================================
         // 7. Minimap Parasite Timer (Alt/Ctrl + Click over center Parasite pit)
         // =========================================================================
         private function handleMinimapParasiteClick(sx:Number, sy:Number):Boolean {
@@ -1686,11 +2062,18 @@ package {
             if (mcMap == null) {
                 return false;
             }
-            var r:Rectangle = mcMap.getBounds(stageRef);
-            // Center of mcMinimap (Parasite pit) with generous clickable radius
+            var p0:Point = mcMap.localToGlobal(new Point(0, 0));
+            var p1:Point = mcMap.localToGlobal(new Point(260, 260));
+            var r:Rectangle = new Rectangle(p0.x, p0.y, p1.x - p0.x, p1.y - p0.y);
+            if (r.width < 20 || r.height < 20) {
+                r = mcMap.getBounds(stageRef);
+            }
+            // Center of mcMinimap (Parasite pit), scaled proportionally to the live minimap size (HUD Scale + HudMap +/-)
             var cx:Number = r.x + r.width * 0.5;
             var cy:Number = r.y + r.height * 0.5;
-            if (Math.abs(sx - cx) > 38 || Math.abs(sy - cy) > 22) {
+            var rx:Number = Math.max(24, r.width * 0.15);
+            var ry:Number = Math.max(16, r.height * 0.09);
+            if (Math.abs(sx - cx) > rx || Math.abs(sy - cy) > ry) {
                 return false;
             }
             var secs:int = readParasiteSeconds();
@@ -1818,10 +2201,21 @@ package {
                 }
             }
 
-            // 5. Current Vim inside shop
+            // 5. Current Vim inside shop (classic mcAvailGold OR ShopGuides' new gold Vim plate at 808,582 150x24)
             var avail:DisplayObject = getProp(itemShop, "mcAvailGold") as DisplayObject;
-            if (avail != null && hitRectPad(avail, sx, sy, 6)) {
-                return sendPing("VM", fmtNum(parseDigits(textOf(avail))), "", "");
+            var hitShopVim:Boolean = (avail != null && hitRectPad(avail, sx, sy, 6));
+            if (!hitShopVim && itemShop != null && itemShop.stage != null) {
+                var vimContainer:DisplayObject = (avail != null && avail.parent != null) ? avail.parent : itemShop;
+                var lp:Point = vimContainer.globalToLocal(new Point(sx, sy));
+                if (lp.x >= 802 && lp.x <= 964 && lp.y >= 576 && lp.y <= 612) {
+                    hitShopVim = true;
+                }
+            }
+            if (hitShopVim) {
+                var sv:int = parseDigits(textOf(avail));
+                if (sv >= 0) {
+                    return sendPing("VM", fmtNum(sv), "", "");
+                }
             }
 
             // 6. Purchase target preview strip
@@ -1834,17 +2228,71 @@ package {
                     return sendShopVimPing(getItemName(ptId), cTxt);
                 }
             }
+
+            // 7. Fallback bounding-box walk across ShopGuides / ShopBrowse custom item cards, chips & bottom bar
+            var customHit:Object = findHitRenderer(itemShop, sx, sy, 8);
+            if (customHit != null) {
+                var caId:String = strProp(customHit, "mAssetId");
+                if (caId != "") {
+                    var cCost:int = parseDigits(textOf(getProp(customHit, "mcCost")));
+                    if (cCost <= 0) cCost = getItemPrice(caId);
+                    return sendShopVimPing(getItemName(caId), cCost);
+                }
+                var crId:String = strProp(customHit, "mRollOverId");
+                if (crId != "") {
+                    var crn:String = customHit.name != null ? String(customHit.name) : "";
+                    if (crn.indexOf("mcInv") == 0 || crn.indexOf("mcCons") == 0) {
+                        return sendPing("IT", getItemName(crId), "", "NONE");
+                    }
+                    return sendShopVimPing(getItemName(crId), getItemPrice(crId));
+                }
+            }
+
+            // 8. Right-side Current Selection panel (mcSelIcon + mcSelToolTip below "Current selection")
+            var selIcon:DisplayObject = getProp(itemShop, "mcSelIcon") as DisplayObject;
+            var selTip:DisplayObject = getProp(itemShop, "mcSelToolTip") as DisplayObject;
+            var selShown:Boolean = (selIcon != null && selIcon.visible && selIcon.x < 3000) ||
+                (selTip != null && selTip.visible && selTip.x < 3000);
+            if (selShown) {
+                var hitSel:Boolean = (selIcon != null && selIcon.visible && selIcon.x < 3000 && hitRectPad(selIcon, sx, sy, 4)) ||
+                    (selTip != null && selTip.visible && selTip.x < 3000 && hitRectPad(selTip, sx, sy, 4));
+                if (!hitSel && itemShop != null && itemShop.stage != null) {
+                    var slp:Point = itemShop.globalToLocal(new Point(sx, sy));
+                    if (slp.x >= 756 && slp.x <= 1010 && slp.y >= 146 && slp.y <= 574) {
+                        hitSel = true;
+                    }
+                }
+                if (hitSel) {
+                    var shopBus:Object = itemShop.getChildByName("__dgShopBus");
+                    var selAid:String = (shopBus != null && shopBus.hasOwnProperty("selAsset") && shopBus["selAsset"] != null) ? String(shopBus["selAsset"]) : "";
+                    if (selAid == "" && pt != null) {
+                        selAid = strProp(pt, "mRollOverId");
+                    }
+                    if (selAid == "" && selIcon != null) {
+                        selAid = itemAssetFromIcon(selIcon);
+                    }
+                    if (selAid != "") {
+                        if (shopBus != null && shopBus.hasOwnProperty("inSell") && shopBus["inSell"] === true) {
+                            return sendPing("IT", getItemName(selAid), "", "NONE");
+                        }
+                        return sendShopVimPing(getItemName(selAid), getItemPrice(selAid));
+                    }
+                }
+            }
             return false;
         }
 
         private function findHitRenderer(root:DisplayObjectContainer, sx:Number, sy:Number, maxDepth:int):Object {
             if (root == null || maxDepth < 0) return null;
             var n:int = root.numChildren;
-            for (var i:int = 0; i < n; i++) {
+            for (var i:int = n - 1; i >= 0; i--) {
                 var ch:DisplayObject = root.getChildAt(i);
-                if (ch == null || !ch.visible) continue;
+                if (ch == null || !ch.visible || ch.x > 3000) continue;
                 if (ch.hasOwnProperty("mAssetId") && hitRect(ch, sx, sy)) {
                     if (strProp(ch, "mAssetId") != "") return ch;
+                }
+                if (ch.hasOwnProperty("mRollOverId") && hitRect(ch, sx, sy)) {
+                    if (strProp(ch, "mRollOverId") != "") return ch;
                 }
                 if (ch is DisplayObjectContainer && maxDepth > 0) {
                     var found:Object = findHitRenderer(DisplayObjectContainer(ch), sx, sy, maxDepth - 1);
@@ -1923,6 +2371,25 @@ package {
                     ExternalInterface.call("MaxisChat.EXSendMessageToTeam", wire);
                 } catch (e:Error) {
                 }
+            }
+        }
+
+        private function cacheOwnHpResCaps():void {
+            if (abilityPanel == null || abilityPanel.stage == null) return;
+            var hpRes:Object = getProp(abilityPanel, "xmcHpResource");
+            if (hpRes == null) hpRes = unwrapHudBtn(abilityPanel, "mcHpResource");
+            if (hpRes == null) return;
+            var mHp:int = parseDigits(textOf(getProp(hpRes, "mcMaxHp")));
+            if (mHp > 0) cachedMaxHp = mHp;
+            var cover:DisplayObject = getProp(abilityPanel, "mcResourceCover") as DisplayObject;
+            if (cover == null && hpRes is DisplayObject && DisplayObject(hpRes).parent != null) {
+                cover = DisplayObject(hpRes).parent.getChildByName("mcResourceCover");
+            }
+            var hasR:Boolean = (cover == null || !cover.visible);
+            var mRes:int = parseDigits(textOf(getProp(hpRes, "mcMaxRes")));
+            if (hasR && mRes > 0) {
+                cachedMaxRes = mRes;
+                cachedHasRes = true;
             }
         }
 
@@ -2201,6 +2668,9 @@ package {
             if (targetBuffsPanel != null && targetBuffsPanel.stage != null) {
                 enableBuffsPanelHits(targetBuffsPanel);
             }
+            if (minimapPanel != null && minimapPanel.stage != null) {
+                enableMinimapRecallHit();
+            }
         }
 
         private function ensureScoreboardFound():void {
@@ -2231,6 +2701,9 @@ package {
             }
             if (targetBuffsPanel != null && targetBuffsPanel.stage != null) {
                 enableBuffsPanelHits(targetBuffsPanel);
+            }
+            if (minimapPanel != null && minimapPanel.stage != null) {
+                enableMinimapRecallHit();
             }
         }
 
@@ -2317,12 +2790,18 @@ package {
             if (targetBuffsPanel != null && targetBuffsPanel.stage != null) {
                 enableBuffsPanelHits(targetBuffsPanel);
             }
+            if (minimapPanel != null && minimapPanel.stage != null) {
+                enableMinimapRecallHit();
+            }
         }
 
         private function onBuffBtnMouseDown(e:MouseEvent):void {
             if (e == null) return;
             if (e.ctrlKey || e.altKey) {
                 onStageMouseDown(e);
+            } else if (modKeysHeld) {
+                modKeysHeld = false;
+                syncBuffHitProxy(false);
             }
         }
 
@@ -2437,9 +2916,37 @@ package {
             if (shaperPanel == null) return;
             try {
                 var ioex:Object = getDefinitionByName("scaleform.gfx.InteractiveObjectEx");
-                var kids:Array = ["mcIcon", "mcLevel", "mcRole", "mcPerk", "mcXp", "mcXpEmpty", "mcXpFull"];
+                var kids:Array = [
+                    "mcIcon", "mcLevel", "mcRole", "mcPerk", "mcXp", "mcXpEmpty", "mcXpFull",
+                    "mcStatTip0", "mcStatTip1", "mcStatTip2", "mcStatTip3", "mcStatTip4", "mcStatTip5"
+                ];
                 for (var i:int = 0; i < kids.length; i++) {
-                    enableHitObj(ioex, getProp(shaperPanel, kids[i]));
+                    var kObj:Object = unwrapHudBtn(shaperPanel, kids[i]);
+                    enableHitObj(ioex, kObj);
+                    if (kObj is DisplayObject && DisplayObject(kObj).parent != null && DisplayObject(kObj).parent !== shaperPanel) {
+                        var par:DisplayObjectContainer = DisplayObject(kObj).parent;
+                        par.mouseChildren = true;
+                        if (ioex != null) ioex["setHitTestDisable"](par, false);
+                    }
+                }
+            } catch (e:Error) {
+            }
+        }
+
+        private function enableMinimapRecallHit():void {
+            if (minimapPanel == null) return;
+            try {
+                var ioex:Object = getDefinitionByName("scaleform.gfx.InteractiveObjectEx");
+                minimapPanel.mouseChildren = true;
+                if (ioex != null) ioex["setHitTestDisable"](minimapPanel, false);
+                var btn:Object = unwrapHudBtn(minimapPanel, "mcReturnToBase");
+                if (btn is DisplayObject) {
+                    var d:DisplayObject = DisplayObject(btn);
+                    if (d.parent != null && d.parent !== minimapPanel) {
+                        d.parent.mouseChildren = true;
+                        if (ioex != null) ioex["setHitTestDisable"](d.parent, false);
+                    }
+                    enableHitObj(ioex, btn);
                 }
             } catch (e:Error) {
             }
@@ -2657,7 +3164,14 @@ package {
             if (lvlMc == null) return true;
             var pip1:DisplayObject = getProp(lvlMc, "mcLevel1") as DisplayObject;
             if (pip1 != null) {
-                return pip1.visible && pip1.alpha > 0.05;
+                if (!pip1.visible || pip1.alpha <= 0.05) return false;
+                var ct:ColorTransform = pip1.transform.colorTransform;
+                if (ct != null) {
+                    var sum:Number = ct.redMultiplier + ct.greenMultiplier + ct.blueMultiplier +
+                        (ct.redOffset + ct.greenOffset + ct.blueOffset) / 255;
+                    if (sum < 1.5) return false;
+                }
+                return true;
             }
             return true;
         }
@@ -2863,7 +3377,8 @@ package {
         }
 
         private function mapShaperFolder(key:String):String {
-            var k:String = key.toLowerCase().replace(/^pc_/, "");
+            var k:String = key.toLowerCase();
+            if (k.indexOf("pc_") == 0) k = k.substr(3);
             if (SHAPER_MAP.hasOwnProperty(k)) {
                 return String(SHAPER_MAP[k]);
             }
@@ -2892,8 +3407,12 @@ package {
             if (id == "") return "";
             if (itemNameCache.hasOwnProperty(id)) return itemNameCache[id];
             var out:String = "";
+            var lookupId:String = (id.indexOf(".Item") >= 0) ? id : (id + ".Item");
             try {
-                var nc:Object = ExternalInterface.call("Global.GetItemNameColor", id);
+                var nc:Object = ExternalInterface.call("Global.GetItemNameColor", lookupId);
+                if ((nc == null || nc.name == null) && lookupId != id) {
+                    nc = ExternalInterface.call("Global.GetItemNameColor", id);
+                }
                 if (nc != null && nc.name != null) {
                     var s:String = String(nc.name);
                     if (s != "" && s.indexOf("*UNKNOWN") < 0 && s.charAt(0) != "^") {
@@ -2906,7 +3425,13 @@ package {
                 out = getAbilityName(id);
             }
             if (out == "") {
-                out = id.replace(/\.Item$/, "").replace(/^[A-Za-z]+_/, "").replace(/_/g, " ");
+                var s2:String = id;
+                if (s2.length > 5 && s2.substr(s2.length - 5) == ".Item") {
+                    s2 = s2.substr(0, s2.length - 5);
+                }
+                var us:int = s2.indexOf("_");
+                if (us >= 0) s2 = s2.substr(us + 1);
+                out = s2.split("_").join(" ");
             }
             itemNameCache[id] = out;
             return out;
@@ -2925,10 +3450,12 @@ package {
         }
 
         private function getItemPrice(id:String):int {
+            if (id == null || id == "") return 0;
+            var key:String = (id.indexOf(".Item") >= 0) ? id : (id + ".Item");
             try {
-                var p:* = ExternalInterface.call("Global.GetItemPurchasePrice", id);
+                var p:* = ExternalInterface.call("Global.GetItemPurchasePrice", key);
                 if (p != null) {
-                    var n:int = parseDigits(String(p));
+                    var n:int = parseDigits(stripHtml(String(p)));
                     if (n > 0) return n;
                 }
             } catch (e:Error) {
@@ -2952,6 +3479,13 @@ package {
             var s:String = trim(textOf(getProp(scorePanel, "Time")));
             if (s.indexOf(":") > 0) {
                 return s;
+            }
+            var rs:Object = getProp(scorePanel, "mcRightSide");
+            if (rs != null) {
+                var s2:String = trim(textOf(getProp(rs, "mcTime")));
+                if (s2.indexOf(":") > 0) {
+                    return s2;
+                }
             }
             return "";
         }
@@ -3037,18 +3571,39 @@ package {
         }
 
         private static function trim(s:String):String {
-            if (s == null) return "";
-            return s.replace(/^\s+|\s+$/g, "");
+            if (s == null || s == "") return "";
+            var a:int = 0, b:int = s.length;
+            while (a < b && s.charCodeAt(a) <= 32) a++;
+            while (b > a && s.charCodeAt(b - 1) <= 32) b--;
+            return s.substring(a, b);
         }
 
         private static function stripHtml(s:String):String {
-            if (s == null) return "";
-            return trim(s.replace(/<[^>]*>/g, ""));
+            if (s == null || s == "") return "";
+            var out:String = "";
+            var at:int = 0;
+            while (true) {
+                var a:int = s.indexOf("<", at);
+                var b:int = a < 0 ? -1 : s.indexOf(">", a);
+                if (b < 0) {
+                    out += s.substr(at);
+                    break;
+                }
+                out += s.substring(at, a);
+                at = b + 1;
+            }
+            return trim(out);
         }
 
         private static function sanitizeField(s:String):String {
-            if (s == null) return "";
-            return s.replace(/[|<>\r\n]/g, " ");
+            if (s == null || s == "") return "";
+            var out:String = "";
+            for (var i:int = 0; i < s.length; i++) {
+                var ch:String = s.charAt(i);
+                if (ch == "|" || ch == "<" || ch == ">" || ch == "\r" || ch == "\n") out += " ";
+                else out += ch;
+            }
+            return out;
         }
 
         private static function fmtMinSec(secs:int):String {
@@ -3161,7 +3716,7 @@ package {
                 }
                 if (hudOptWasOpen && !optOpen) {
                     readHudScaleOption(now);
-                } else if (!optOpen && now - lastHudOptRead >= HUD_OPT_FALLBACK_MS) {
+                } else if (optOpen || now - lastHudOptRead >= HUD_OPT_FALLBACK_MS) {
                     readHudScaleOption(now);
                 }
                 hudOptWasOpen = optOpen;
@@ -3184,6 +3739,25 @@ package {
                 return;
             }
 
+            var hudBusScale:Object = stageRef.getChildByName("__dgHudBus");
+            if (hudBusScale != null) {
+                hudBusScale["hudScale"] = hudScale;
+                if (Math.abs(hudScale - 1.0) < 0.001) {
+                    hudBusScale["scoreScale"] = 1.0;
+                }
+            }
+            var hudMapOwns:Boolean = (!isSpectating && hudBusScale != null && hudBusScale.hasOwnProperty("hudMapActive") && hudBusScale["hudMapActive"] === true);
+            var hudTeamOwns:Boolean = (!isSpectating && hudBusScale != null && hudBusScale.hasOwnProperty("hudTeamActive") && hudBusScale["hudTeamActive"] === true);
+
+            // If HudMap or HudTeam owns its panel for players, unwrap any stale wrapper so it scales cleanly with zero flicker
+            if (hudMapOwns) {
+                unwrapHudEntry("minimapPanel");
+            }
+            if (hudTeamOwns) {
+                unwrapHudEntry("teamPanel");
+                unwrapHudEntry("enemyTeamPanel");
+            }
+
             // At 100% scale, keep all panels completely untouched (or restored once)
             if (Math.abs(hudScale - 1.0) < 0.001) {
                 return;
@@ -3194,15 +3768,36 @@ package {
             scaleHudPanel("buffsPanel", buffsPanel, 0.5, 1.0, false, false, false, sw, sh, s);
             scaleHudPanel("channelBarPanel", channelBarPanel, 0.5, 1.0, false, false, false, sw, sh, s);
             scaleHudPanel("shaperPanel", shaperPanel, 0.0, 1.0, false, true, false, sw, sh, s);
-            scaleHudPanel("minimapPanel", minimapPanel, 1.0, 1.0, false, true, false, sw, sh, s);
-            syncMinimapRect(now, false);
+            if (!hudMapOwns) {
+                scaleHudPanel("minimapPanel", minimapPanel, 1.0, 1.0, false, true, false, sw, sh, s);
+                syncMinimapRect(now, false);
+            }
             scaleHudPanel("scorePanel", scorePanel, 0.5, 0.0, false, false, true, sw, sh, s);
             scaleHudPanel("targetPanel", targetPanel, 0.0, 0.0, false, false, false, sw, sh, s);
             scaleHudPanel("targetBuffsPanel", targetBuffsPanel, 0.0, 0.0, false, false, false, sw, sh, s);
-            scaleHudPanel("teamPanel", teamPanel, 0.0, 0.0, false, false, false, sw, sh, s);
-            scaleHudPanel("enemyTeamPanel", enemyTeamPanel, 1.0, 0.0, false, false, false, sw, sh, s);
+            if (!hudTeamOwns) {
+                scaleHudPanel("teamPanel", teamPanel, 0.0, 0.0, false, false, false, sw, sh, s);
+                scaleHudPanel("enemyTeamPanel", enemyTeamPanel, 1.0, 0.0, false, false, false, sw, sh, s);
+            }
             scaleHudPanel("hudMessagesPanel", hudMessagesPanel, 0.5, 0.0, true, false, false, sw, sh, s);
             scaleHudPanel("chatWinRef", chatWinRef, 0.0, 1.0, false, false, false, sw, sh, s);
+        }
+
+        private function unwrapHudEntry(key:String):void {
+            var old:Object = hudEntries[key];
+            if (old == null) return;
+            try {
+                var wp:DisplayObjectContainer = DisplayObjectContainer(old.wrap).parent;
+                if (wp != null) {
+                    var wi:int = wp.getChildIndex(DisplayObject(old.wrap));
+                    if (DisplayObject(old.obj).parent == old.wrap) {
+                        wp.addChildAt(DisplayObject(old.obj), wi);
+                    }
+                    wp.removeChild(DisplayObject(old.wrap));
+                }
+            } catch (eu:Error) {
+            }
+            delete hudEntries[key];
         }
 
         // Keeps C++ MinimapUI / MinimapRenderer in sync with the scaled mcMinimap screen rect so clicks,
@@ -3221,10 +3816,10 @@ package {
                 }
                 var p0:Point = mcMap.localToGlobal(new Point(0, 0));
                 var p1:Point = mcMap.localToGlobal(new Point(260, 260));
-                var mx:Number = p0.x;
-                var my:Number = p0.y;
-                var mw:Number = p1.x - p0.x;
-                var mh:Number = p1.y - p0.y;
+                var mx:Number = Math.round(p0.x);
+                var my:Number = Math.round(p0.y);
+                var mw:Number = Math.round(p1.x - p0.x);
+                var mh:Number = Math.round(p1.y - p0.y);
                 if (mw < 20 || mh < 20) {
                     return;
                 }
@@ -3342,6 +3937,10 @@ package {
             }
             if (isScorePanel && e.rg != null) {
                 s = updateScoreRightGroup(e, s, sw);
+                var sBus:Object = stageRef != null ? stageRef.getChildByName("__dgHudBus") : null;
+                if (sBus != null) {
+                    sBus["scoreScale"] = s;
+                }
             }
             var ap:Point = e.parent.globalToLocal(new Point(sw * Number(e.ax), sh * ayFrac));
             var wr:Sprite = Sprite(e.wrap);
@@ -3490,10 +4089,10 @@ package {
                     if (ch.hasOwnProperty("data") && ch.hasOwnProperty("applyData")) {
                         var td:Object = ch["data"];
                         if (td != null && td.leftLines is Array && td.leftLines.length > 1) {
-                            var title:String = String(td.leftLines[0]).replace(/<[^>]*>/g, "").replace(/^\s+|\s+$/g, "").toLowerCase();
+                            var title:String = stripHtml(String(td.leftLines[0])).toLowerCase();
                             if (title == "motivation") {
                                 var l1:String = td.leftLines[1] != null ? String(td.leftLines[1]) : "";
-                                var l1Low:String = l1.replace(/<[^>]*>/g, "").toLowerCase();
+                                var l1Low:String = stripHtml(l1).toLowerCase();
                                 if (l1 != "" && (l1Low.indexOf("sell") >= 0 || l1Low.indexOf("refund") >= 0)) {
                                     td.leftLines[1] = '<font color="#DD0000">Cannot be sold</font>';
                                     ch["applyData"](td);
@@ -3768,20 +4367,40 @@ package {
                 campLastH = -1;
             }
 
-            var mw:Number = (mcMap.width > 10) ? mcMap.width : 260;
-            var mh:Number = (mcMap.height > 10) ? mcMap.height : 260;
-            campLayer.x = mcMap.x;
-            campLayer.y = mcMap.y;
-            if (mw != campLastW || mh != campLastH) {
+            var gp0:Point = mcMap.localToGlobal(new Point(0, 0));
+            var gp1:Point = mcMap.localToGlobal(new Point(260, 260));
+            var lp0:Point = minimapPanel.globalToLocal(gp0);
+            var lp1:Point = minimapPanel.globalToLocal(gp1);
+            var mw:Number = Math.abs(lp1.x - lp0.x);
+            var mh:Number = Math.abs(lp1.y - lp0.y);
+            if (mw < 20 || mh < 20) {
+                mw = (mcMap.width > 10) ? mcMap.width : 260;
+                mh = (mcMap.height > 10) ? mcMap.height : 260;
+                campLayer.x = mcMap.x;
+                campLayer.y = mcMap.y;
+            } else {
+                campLayer.x = lp0.x;
+                campLayer.y = lp0.y;
+            }
+            if (Math.abs(mw - campLastW) > 0.5 || Math.abs(mh - campLastH) > 0.5) {
                 campLastW = mw;
                 campLastH = mh;
+                var cFontSz:int = Math.max(8, Math.min(14, Math.round(9 * mw / 260.0)));
+                var cFmt:TextFormat = new TextFormat("$Body", cFontSz, 0xFFFFFF, true);
+                cFmt.align = TextFormatAlign.CENTER;
+                var cW:Number = Math.max(36, Math.round(36 * mw / 260.0));
+                var cH:Number = Math.max(14, cFontSz + 5);
                 for (var j:int = 0; j < CAMP_COORDS.length; j++) {
                     var cc:Array = CAMP_COORDS[j];
                     var px:Number = (0.5 + Number(cc[0]) / LEVEL_W) * mw + Number(cc[2]) * (mw / 260.0);
                     var py:Number = (0.5 - Number(cc[1]) / LEVEL_H) * mh + Number(cc[3]) * (mh / 260.0);
                     var lbl:TextField = TextField(campLabels[j]);
-                    lbl.x = Math.round(px - 18);
-                    lbl.y = Math.round(py - 7);
+                    lbl.defaultTextFormat = cFmt;
+                    lbl.setTextFormat(cFmt);
+                    lbl.width = cW;
+                    lbl.height = cH;
+                    lbl.x = Math.round(px - cW * 0.5);
+                    lbl.y = Math.round(py - cH * 0.5);
                 }
             }
 

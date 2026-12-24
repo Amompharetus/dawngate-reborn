@@ -232,6 +232,12 @@ void PlayerGone(std::int64_t user, const char* reason) {
   g_ctl->PlayerGone(user, reason);
 }
 
+void ShaperLocked(std::int64_t user, std::uint32_t noun) {
+  if (!g_ctl) return;
+  Locked lock;
+  g_ctl->SetShaper(user, static_cast<std::int64_t>(noun));
+}
+
 void Phase(const char* phase) {
   if (!g_ctl) return;
   Locked lock;

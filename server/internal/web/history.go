@@ -21,12 +21,20 @@ import (
 const (
 	GamesJSONSuffix = "/common/games.json" // the list: ?player=<name>|all&before=<id>&n=<1..50>&me=<name>
 	GameJSONSuffix  = "/common/game.json"  // one match: ?id=<id>&me=<name>
+	// the Profile page's (common/profile.html): a player's career and a page of their matches
+	ProfileJSONSuffix      = "/common/profile.json"      // ?player=<name>&me=<name>&type=&role=&shaper=
+	ProfileGamesJSONSuffix = "/common/profilegames.json" // the same, &result=&before=<id>&n=<1..50>
+	ProfileTipsJSONSuffix  = "/common/profiletips.json"  // the items', spells' and roles' hover texts, asked for once
 )
 
 // History kinds, HTTP.History's first argument.
 const (
 	HistoryGames = "games"
 	HistoryGame  = "game"
+
+	HistoryProfile      = "profile"
+	HistoryProfileGames = "profilegames"
+	HistoryProfileTips  = "profiletips"
 )
 
 // historyKind is the history request a path asks for, "" for none.
@@ -36,6 +44,12 @@ func historyKind(path string) string {
 		return HistoryGames
 	case strings.HasSuffix(path, GameJSONSuffix):
 		return HistoryGame
+	case strings.HasSuffix(path, ProfileJSONSuffix):
+		return HistoryProfile
+	case strings.HasSuffix(path, ProfileGamesJSONSuffix):
+		return HistoryProfileGames
+	case strings.HasSuffix(path, ProfileTipsJSONSuffix):
+		return HistoryProfileTips
 	}
 	return ""
 }

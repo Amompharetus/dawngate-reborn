@@ -94,6 +94,14 @@ func (s *Store) DeleteAccount(userID int64) error {
 		if _, err := tx.Exec(`UPDATE list_members SET name = ? WHERE persona_id = ?`, DeletedName, id); err != nil {
 			return err
 		}
+		// SHOPGUIDES: the persona's guides (their votes, favourites and pins go with them), favourites and pins; its
+		// votes on others' guides stay in their totals, anonymous (a running dgserver drops the guides at its restart)
+		for _, q := range []string{`DELETE FROM guides WHERE owner = ?`, `DELETE FROM guide_favs WHERE persona = ?`,
+			`DELETE FROM guide_pins WHERE persona = ?`} {
+			if _, err := tx.Exec(q, id); err != nil {
+				return fmt.Errorf("guides: %v", err)
+			}
+		}
 	}
 	if err := deleteClaimsOf(tx, userID, time.Now()); err != nil {
 		return fmt.Errorf("issue claims: %v", err)

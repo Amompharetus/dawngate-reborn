@@ -319,7 +319,8 @@ func TestSchema(t *testing.T) {
 		tables = append(tables, name)
 		return err
 	}, `SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY name`)
-	if want := []string{"accounts", "api_tokens", "audit", "counters", "history_day_roles", "history_day_shapers",
+	if want := []string{"accounts", "api_tokens", "audit", "counters", "guide_favs", "guide_pins", "guide_votes", "guides",
+		"history_day_roles", "history_day_shapers",
 		"history_days", "history_shapers", "invites", "issue_claims", "issue_videos", "issues", "items", "list_members",
 		"match_seats", "matches", "mode_rating_days", "mode_ratings", "perk_pages", "personas", "schema_version",
 		"server_settings", "settings", "signups", "stats"}; !slices.Equal(tables, want) {

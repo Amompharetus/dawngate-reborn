@@ -12,6 +12,7 @@ var (
 	kernel32                  = syscall.NewLazyDLL("kernel32.dll")
 	procGetConsoleProcessList = kernel32.NewProc("GetConsoleProcessList")
 	procGetConsoleWindow      = kernel32.NewProc("GetConsoleWindow")
+	procSetConsoleMode        = kernel32.NewProc("SetConsoleMode")
 	comdlg32                  = syscall.NewLazyDLL("comdlg32.dll")
 	procGetOpenFileNameW      = comdlg32.NewProc("GetOpenFileNameW")
 	ole32                     = syscall.NewLazyDLL("ole32.dll")
@@ -31,6 +32,21 @@ func OwnConsole() bool {
 func IsConsole(f *os.File) bool {
 	var mode uint32
 	return syscall.GetConsoleMode(syscall.Handle(f.Fd()), &mode) == nil
+}
+
+// hideTyping stops the console from showing what is typed on standard input; show turns it back on. ok is false when
+// standard input is no console.
+var hideTyping = func() (show func(), ok bool) {
+	const enableEchoInput = 0x4
+	h := syscall.Handle(os.Stdin.Fd())
+	var mode uint32
+	if syscall.GetConsoleMode(h, &mode) != nil {
+		return nil, false
+	}
+	if r, _, _ := procSetConsoleMode.Call(uintptr(h), uintptr(mode&^enableEchoInput)); r == 0 {
+		return nil, false
+	}
+	return func() { procSetConsoleMode.Call(uintptr(h), uintptr(mode)) }, true
 }
 
 // openFileName is OPENFILENAMEW.

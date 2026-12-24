@@ -347,6 +347,42 @@ ALTER TABLE match_seats ADD COLUMN purchases TEXT NOT NULL DEFAULT '';
 	{13, "an API token's scope (APISCOPE)", `
 ALTER TABLE api_tokens ADD COLUMN scope TEXT NOT NULL DEFAULT 'issues,accounts';
 `},
+	// community item guides (SHOPGUIDES, internal/guides): a guide's validated JSON in body (under 2 KB) with the
+	// columns its lists filter on; votes is the sum of guide_votes (kept with it); hidden is a moderator's (the guide
+	// stays its author's, out of every list of anyone else's). Owners, voters and the rest are persona ids, the UI
+	// channel's users; no foreign key to personas, so a guide outlives a renamed or moved persona.
+	{14, "community item guides, votes, favourites and pins (SHOPGUIDES)", `
+CREATE TABLE guides (
+	id      TEXT    PRIMARY KEY,
+	owner   INTEGER NOT NULL,
+	shaper  TEXT    NOT NULL,
+	role    TEXT    NOT NULL,
+	vis     TEXT    NOT NULL CHECK (vis IN ('private', 'friends', 'public')),
+	body    TEXT    NOT NULL,
+	votes   INTEGER NOT NULL DEFAULT 0,
+	updated INTEGER NOT NULL,
+	hidden  INTEGER NOT NULL DEFAULT 0
+) WITHOUT ROWID;
+CREATE INDEX guides_list ON guides(shaper, vis, votes DESC);
+CREATE INDEX guides_owner ON guides(owner);
+CREATE TABLE guide_votes (
+	guide TEXT    NOT NULL REFERENCES guides(id) ON DELETE CASCADE,
+	voter INTEGER NOT NULL,
+	dir   INTEGER NOT NULL CHECK (dir IN (-1, 1)),
+	PRIMARY KEY (guide, voter)
+) WITHOUT ROWID;
+CREATE TABLE guide_favs (
+	persona INTEGER NOT NULL,
+	guide   TEXT    NOT NULL REFERENCES guides(id) ON DELETE CASCADE,
+	PRIMARY KEY (persona, guide)
+) WITHOUT ROWID;
+CREATE TABLE guide_pins (
+	persona INTEGER NOT NULL,
+	shaper  TEXT    NOT NULL,
+	guide   TEXT    NOT NULL REFERENCES guides(id) ON DELETE CASCADE,
+	PRIMARY KEY (persona, shaper)
+) WITHOUT ROWID;
+`},
 }
 
 // SchemaVersion is the schema version this build writes (the last migration's).

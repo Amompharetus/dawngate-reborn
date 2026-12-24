@@ -170,7 +170,13 @@ func TestGameWebContentIsStartClients(t *testing.T) {
 			t.Errorf("%s: %d, %d bytes", path, code, len(b))
 		}
 	}
-	for _, path := range []string{root + "/common/evil.js", root + "/common/font.ttf", "/anything"} {
+	for _, path := range []string{"/common/home-art/Kel.jpg", "/common/home-art/small/Kel.jpg", "/common/home-ui/red.png"} {
+		if code, b := get(root + path); code != http.StatusOK || len(b) < 1000 {
+			t.Errorf("%s: %d, %d bytes, want the front's own picture", path, code, len(b))
+		}
+	}
+	for _, path := range []string{root + "/common/news/evil.html", root + "/common/news/img/a.png", root + "/common/news/img/..%2fa.jpg",
+		root + "/common/news/evil/patches.json", "/news/patches.json", root + "/common/evil.js", root + "/common/font.ttf", "/anything"} {
 		if code, _ := get(path); code != http.StatusNotFound {
 			t.Errorf("%s: %d, want the front's 404", path, code)
 		}
@@ -180,6 +186,10 @@ func TestGameWebContentIsStartClients(t *testing.T) {
 	}
 	get(root + "/common/home.json")
 	waitLog(t, logA, "home.json", 0)
+	for _, path := range []string{"news/patches.json", "news/community.json", "news/img/a1-b_2.jpg", "news/covers/img/c3.jpg"} {
+		get(root + "/common/" + path)
+		waitLog(t, logA, path, 0)
+	}
 }
 
 // A Join from Discord names a key, and anyone can publish one: it pins nothing, and it stays away from the player's own network.
@@ -215,5 +225,18 @@ func TestDiscordJoinConfirmsItsKey(t *testing.T) {
 	}
 	if !publicIP(net.ParseIP(addr)) {
 		t.Error("a public address doesn't count as public")
+	}
+}
+
+// Which of the game's requests go to the server: the pages' JSON and pictures, never a page or a script.
+func TestIsServerData(t *testing.T) {
+	for p, want := range map[string]bool{"/a/1/common/home.json": true, "/a/1/common/games.json": true,
+		"/a/1/common/game.json": true, "/a/1/common/profile.json": true, "/a/1/common/profilegames.json": true, "/a/1/common/profiletips.json": true,
+		"/a/1/common/itemicons/Basic_Life.png": true, "/a/1/common/profileart/role_1.png": true,
+		"/a/1/common/profile.html": false, "/a/1/common/history.html": false, "/a/1/common/profileart/x.html": false,
+		"/a/1/common/profileart/../profile.html": false, "/a/1/common/x.js": false, "/x.png": false} {
+		if got := isServerData(p); got != want {
+			t.Errorf("%s: %v, want %v", p, got, want)
+		}
 	}
 }

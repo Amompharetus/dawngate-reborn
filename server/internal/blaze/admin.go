@@ -29,7 +29,10 @@ type HostedMatch struct {
 	InGameAt time.Time // when the clients went IN_GAME (zero while loading and in shaper select)
 	// Bots are the bots on each team by the host's fill rule (botSeats, as the result post counts them) [assumed: the
 	// host reports no bots; a host whose [host] bots is set differs].
-	Bots [2]int
+	Bots        [2]int
+	Region      string // "eu", "na", or ""
+	Private     bool   // password-protected custom lobby
+	BotsEnabled bool   // custom lobby has "Fill open seats with bots" enabled
 }
 
 // HostedMatchPlayer is one human player of a hosted game (bots aren't on the Blaze side).
@@ -37,9 +40,10 @@ type HostedMatchPlayer struct {
 	PersonaID int64
 	UserID    int64 // the account
 	Name      string
-	Team      int64 // Blaze TIDX
-	Joined    bool  // the host reported its GMS connection (addPlayer)
-	Left      bool  // left on the Blaze side
+	Team      int64  // Blaze TIDX
+	Joined    bool   // the host reported its GMS connection (addPlayer)
+	Left      bool   // left on the Blaze side
+	Shaper    string // the PlayerClass short name once the host reported it (noteShapers), else ""
 }
 
 func stateName(s int64) string {
@@ -70,15 +74,23 @@ func (s *Server) HostedMatches() []HostedMatch {
 			continue
 		}
 		m := HostedMatch{GameID: hg.game.ID, Name: hg.game.Name, Mode: hg.mode, Started: hg.started, State: stateName(hg.state),
-			Level: hg.s.gameLevel(hg.game), Lobby: hg.custom != nil && !hg.custom.started, InGameAt: hg.inGameAt}
+			Level: hg.s.gameLevel(hg.game), Lobby: hg.custom != nil && !hg.custom.started, InGameAt: hg.inGameAt,
+			Private: attrValue(hg.game.Attrs, AttrPrivateMatch) == "1"}
 		m.Kind, _ = resultKind(hg.mode, hg.game.descriptors())
+		if hg.custom != nil {
+			m.Region = hg.custom.region
+			m.BotsEnabled = hg.custom.bots
+		}
 		if hg.match != nil {
 			m.Host, m.Pid = hg.match.ID, hg.match.Pid()
+			if r, _, _ := hg.match.RegionPlacement(); r != "" {
+				m.Region = r
+			}
 		}
 		var humans [2]int // counted as resultLocked counts them for the bots
 		for _, hp := range hg.players {
 			m.Players = append(m.Players, HostedMatchPlayer{PersonaID: hp.p.ID, UserID: hp.userID, Name: hp.p.Name,
-				Team: hp.p.Team, Joined: hp.joined, Left: hp.removed})
+				Team: hp.p.Team, Joined: hp.joined, Left: hp.removed, Shaper: hp.shaper})
 			if hp.p.Team >= 0 && hp.p.Team <= 1 && (hg.custom == nil || hp.joined) {
 				humans[hp.p.Team]++
 			}

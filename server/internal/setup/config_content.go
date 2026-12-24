@@ -93,14 +93,20 @@ func (s *Setup) stepContent(game, what string) bool {
 	if err != nil {
 		return s.report(Failed, step, err.Error())
 	}
+	pics, err := gamecontent.WriteProfileArt(game, file, c, true) // the Profile page's pictures
+	if err != nil {
+		return s.report(Failed, step, err.Error())
+	}
 	cur, err := os.ReadFile(file)
 	why := "missing"
 	switch {
-	case err == nil && bytes.Equal(cur, want) && art.Why() == "":
+	case err == nil && bytes.Equal(cur, want) && art.Why() == "" && pics.Written == 0:
 		return s.report(OK, step, fmt.Sprintf("%s (%s, %d items, %d shapers, %d match items; %s)", s.show(file), c.Format,
 			len(c.Items), len(c.Shapers), len(c.MatchItems), art.Summary()))
 	case err == nil && bytes.Equal(cur, want):
-		why = art.Why()
+		if why = art.Why(); why == "" {
+			why = fmt.Sprintf("%d of the Profile page's %d pictures missing or out of date", pics.Written, pics.Files)
+		}
 	case err == nil:
 		why = "not what the game data gives now"
 		if old, err := content.Load(file); err == nil && old.Format != content.Format {
@@ -122,6 +128,9 @@ func (s *Setup) stepContent(game, what string) bool {
 		}
 	}
 	if art, err = gamecontent.WriteArt(game, file, c); err != nil {
+		return s.report(Failed, step, err.Error())
+	}
+	if _, err = gamecontent.WriteProfileArt(game, file, c, false); err != nil {
 		return s.report(Failed, step, err.Error())
 	}
 	return s.report(Done, step, fmt.Sprintf("%s built from the game data (%s, %d items, %d shapers, %d match items; %s, %d written; %.1f s; was: %s)",
