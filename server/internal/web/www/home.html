@@ -365,9 +365,9 @@
     });
   }
 
-  // ---- The topics: patch notes, the next event, how to play ----
+  // ---- The topics: next event, welcome, how to play, then patch notes ----
   var notes = [], topics = [], newsKey = null, shown = "", reading = "";
-  var FEW = 5;   // patch notes in the list; the rest are under All patch notes
+  var MAX_TOPICS = 7;   // total items in the left rail; older patch notes stay under All patch notes
 
   // The picture of a patch note: its own, or the first Shaper its title or text names.
   function shaperOf(n, i) {
@@ -417,13 +417,13 @@
   function buildTopics(events) {
     var i, d, was = topics.length ? topics[0].id : "";
     topics = [];
-    for (i = 0; i < notes.length && i < FEW; i++) { topics.push(noteTopic(notes[i], i)); }
-    if (!topics.length) { topics.push(WELCOME); }
     for (i = 0; i < events.length; i++) {
       d = when(events[i].start);
-      if (d && (events[i].live || d.getTime() > now() - 3600000)) { topics.splice(1, 0, eventTopic(events[i], d)); break; }
+      if (d && (events[i].live || d.getTime() > now() - 3600000)) { topics.push(eventTopic(events[i], d)); break; }
     }
+    topics.push(WELCOME);
     topics.push(LEARN);
+    for (i = 0; i < notes.length && topics.length < MAX_TOPICS; i++) { topics.push(noteTopic(notes[i], i)); }
     for (i = 0; i < topics.length && topics[i].id != shown; i++) {}
     if (i == topics.length || shown == was) { shown = topics[0].id; }   // stay on the player's pick
     drawTopics();
@@ -517,6 +517,17 @@
     return false;
   }
   function openAll() { return openNotes("all"); }
+  function goHome() {
+    if (reading) {
+      reading = "";
+      if (topics.length) { shown = topics[0].id; }
+      drawTopics();
+    } else if (topics.length && shown != topics[0].id) {
+      shown = topics[0].id;
+      drawTopics();
+    }
+    return false;
+  }
 
   function drawReader() {
     var box = clear(el("reader")), n = null, i, b, a;
