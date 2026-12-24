@@ -186,8 +186,17 @@ GMSUpdate HostControl::Update(int64_t nowMs) const {
   u.elapsedMs = nowMs - startMs_;
   u.players = players_;
   for (const auto& kv : shapers_) u.shapers.push_back(ShaperLocked{kv.first, kv.second});  // SHOPGUIDES
+  u.wells = wells_;                                                                          // HUDWELLS
   u.started = started_ && AcksStart();  // CTLLINE
   return u;
+}
+
+void HostControl::SetWells(const std::vector<WellLock>& wells, int64_t nowMs) {
+  bool started = wells.size() != wells_.size() && !wells.empty();
+  for (size_t i = 0; i < wells.size() && i < wells_.size() && !started; ++i)
+    started = wells[i].unlockSec > wells_[i].unlockSec + 1 || wells[i].team != wells_[i].team;
+  wells_ = wells;
+  if (started && client_.Connected() && hasGame_) Heartbeat(nowMs);
 }
 
 void HostControl::Heartbeat(int64_t nowMs) {

@@ -410,6 +410,10 @@ class Wells {
   int Owner(int i) const { return Valid(i) ? wells_[static_cast<size_t>(i)].owner : 0; }
   // Locked (can't be captured): SpiritWell_IsLocked's mLockedTimer > 0.
   bool IsLocked(int i) const { return Valid(i) && now_ < wells_[static_cast<size_t>(i)].lockedUntil; }
+  // HUDWELLS: the seconds until well i opens (0 = open), for the HUD's well timer (hud.wells)
+  double LockLeft(int i) const {
+    return Valid(i) ? std::max(0.0, wells_[static_cast<size_t>(i)].lockedUntil - now_) : 0.0;
+  }
   int Workers(int i) const { return Valid(i) ? wells_[static_cast<size_t>(i)].count : 0; }
   double Score(int i) const { return Valid(i) ? wells_[static_cast<size_t>(i)].score : 0.0; }
   // Seconds until a capture that moved in the last tick completes at its current speed; -1 while none moves (paused,

@@ -70,6 +70,8 @@ void Phase(const char* phase);
 // SHOPGUIDES: a human's locked-in Shaper (its default skin Noun's asset id), carried by every reportGMSUpdate from now
 // on (dgserver's guides.match knows the player's Shaper from the inGame update on).
 void ShaperLocked(std::int64_t user, std::uint32_t noun);
+// HUDWELLS: every Spirit Well's lock (engine/wells.cpp, once a second), for the HUD's well timer (dgserver hud.wells).
+void WellLocks(const std::vector<dggms::control::WellLock>& wells);
 void PlayerFinish(const dggms::control::PlayerFinish& m);
 // M18 (MSTATS1): the match's statistics before the playerFinish lines (engine/matchstats.cpp, [host] match_stats).
 void SeatStats(const dggms::control::SeatStats& m);

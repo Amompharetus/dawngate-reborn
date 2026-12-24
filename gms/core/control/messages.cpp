@@ -151,6 +151,15 @@ struct Encoder {
       }
       o.Set("shapers", std::move(list));
     }
+    if (!m.wells.empty()) {  // HUDWELLS (Go: omitempty)
+      Json list = Json::Array();
+      for (const WellLock& w : m.wells) {
+        Json e = Json::Object();
+        e.Set("team", Json::Int(w.team)).Set("unlockSec", Json::Int(w.unlockSec));
+        list.Push(std::move(e));
+      }
+      o.Set("wells", std::move(list));
+    }
     if (m.started) o.Set("started", Json::Bool(true));  // CTLLINE (Go: omitempty)
   }
   void operator()(const PlayerFinish& m) {
@@ -714,6 +723,28 @@ bool Decode(std::string_view line, Message& out, std::string* err) {
             break;
           }
           m.shapers.push_back(k);
+        }
+      }
+    }
+    const Json* wells = f.err.empty() ? o.Find("wells") : nullptr;  // HUDWELLS: absent or null = none
+    if (wells && !wells->IsNull()) {
+      if (!wells->IsArray()) {
+        f.Bad("wells", "an array");
+      } else {
+        for (const Json& w : wells->Items()) {
+          if (!w.IsObject()) {
+            f.Bad("wells", "an array of objects");
+            break;
+          }
+          Fields we{w, {}};
+          WellLock k;
+          we.Int("team", k.team);
+          we.Int("unlockSec", k.unlockSec);
+          if (!we.err.empty()) {
+            f.err = "wells: " + we.err;
+            break;
+          }
+          m.wells.push_back(k);
         }
       }
     }

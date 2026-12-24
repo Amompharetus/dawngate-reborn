@@ -189,12 +189,22 @@ struct ShaperLocked {
   int64_t noun = 0;
 };
 
+// HUDWELLS: one Spirit Well's lock in a reportGMSUpdate: its owner (1 blue, 2 red) and the whole seconds until it opens
+// (0 = open). Go: gmshost.WellLock.
+struct WellLock {
+  int64_t team = 0;
+  int64_t unlockSec = 0;
+};
+
 struct GMSUpdate {
   std::string phase;
   int64_t elapsedMs = 0;
   std::vector<int64_t> players;
   // SHOPGUIDES: the players' locked-in Shapers, by user (omitted when empty: an older server ignores it)
   std::vector<ShaperLocked> shapers;
+  // HUDWELLS: every Spirit Well's lock, in the map's well order, once the wells run (omitted when empty: an older server
+  // ignores it). The lock rings are on every client's minimap already, so nothing here is hidden by fog.
+  std::vector<WellLock> wells;
   // CTLLINE (kFeatureStartAck): the host has taken startGame; written last, only when true (Go: omitempty).
   bool started = false;
 };

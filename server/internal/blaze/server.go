@@ -38,6 +38,10 @@ import (
 type Server struct {
 	Log     *logging.Log
 	ChatLog func(ChatLogEntry) // optional 30-day chat logger (wired by dgserver when dataDir is set)
+	// HudWells (HUDWELLS, optional): a hosted game's Spirit Well locks for its human players (the UI channel's user
+	// ids), sent on a change; dgserver wires it to hudstate.Hub.Publish (hud.wells).
+	HudWells func(users []int64, wells []gmshost.WellLock)
+
 	Host    string             // the address we hand out (dgserver --public-host, A5): ping site, telemetry, GMS; see ClientAddr
 	QosPort int    // the QoS ping site's port
 	// TelemetryPort is our telemetry sink's port, announced in the postAuth reply (TELE).
