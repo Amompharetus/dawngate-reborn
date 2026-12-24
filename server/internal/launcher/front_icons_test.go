@@ -105,7 +105,7 @@ func TestItemIconsThroughFront(t *testing.T) {
 	if px := color.NRGBAModel.Convert(img.At(10, 5)).(color.NRGBA); px != (color.NRGBA{R: 40, G: 20, B: 90, A: 255}) {
 		t.Errorf("a pixel changed: %v", px)
 	}
-	waitLog(t, logA, "Basic_Time.png -> 200 OK", 0) // the request reached the server's web.ItemIcons
+	waitLog(t, logA, "the picture pack -> 200 OK", 0) // the server's web.ItemIcons, in one answer
 	etag := r.Header.Get("ETag")
 	if r2, b2 := frontGet(t, http.MethodGet, icon, map[string]string{"If-None-Match": etag}); etag == "" || r2.StatusCode != http.StatusNotModified || len(b2) != 0 {
 		t.Errorf("If-None-Match %q: %d, %d bytes", etag, r2.StatusCode, len(b2))

@@ -15,20 +15,21 @@ package dgserver
 import (
 	"net/http"
 	"net/url"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
 	"time"
 
+	"dawngate/server/internal/blaze"
 	"dawngate/server/internal/content"
 	"dawngate/server/internal/store"
 )
 
 const (
-	profileRecent   = 20 // the results in profile.json's recent
-	profileItems    = 12 // the items in its items
-	profileMates    = 10 // the players in its mates, with at least profileMateMin games together
-	profileMateMin  = 2
+	profileRecent   = 20              // the results in profile.json's recent
+	profileItems    = 12              // the items in its items
+	profileMates    = 10              // the players in its mates
 	profileCacheMax = 16              // players kept in memory
 	profileCacheAge = 2 * time.Minute // and for how long, without a new match
 )
@@ -209,6 +210,8 @@ type profile struct {
 
 	mu    sync.Mutex
 	cache map[int64]*profileGamesOf
+
+	nouns sync.Map // noun's answers: ShaperOf looks through the whole content
 }
 
 // profileGamesOf are a player's games as read: oldest first, each with the player's seat only.
@@ -241,6 +244,7 @@ func (p *profile) games(persona int64) (*profileGamesOf, error) {
 	if g.games, err = p.st.PlayedMatches(persona, func(m store.Match) bool { return !m.Unrated }); err != nil {
 		return nil, err
 	}
+	g.games = slices.DeleteFunc(g.games, profileBare)
 	if g.items, err = p.st.Inventories(persona); err != nil {
 		return nil, err
 	}
@@ -354,10 +358,21 @@ func (p *profile) keeps(a profileAsk, m store.Match) bool {
 // noun is one id for a shaper whatever skin was played: its catalog id, or the noun itself when the content doesn't
 // know it.
 func (p *profile) noun(n uint32) uint32 {
-	if id, ok := p.h.c.ShaperOf(n); ok {
-		return id
+	if v, ok := p.nouns.Load(n); ok {
+		return v.(uint32)
 	}
-	return n
+	id, ok := p.h.c.ShaperOf(n)
+	if !ok {
+		id = n
+	}
+	p.nouns.Store(n, id)
+	return id
+}
+
+// profileBare: a match with nothing to show but its length, without a winner, the player's shaper or a statistic. The
+// server stores such a one when its last player leaves it (blaze's countLeftGame: the match host reports nothing then).
+func profileBare(m store.Match) bool {
+	return m.Winner == 0 && len(m.Seats) == 1 && m.Seats[0].Noun == 0 && len(m.Seats[0].Stats) == 0
 }
 
 func newLine() profileLine { return profileLine{Stats: map[string]*profileStat{}} }
@@ -421,10 +436,11 @@ func (p *profile) pics() (map[uint32]string, map[uint32]string) {
 		return pic, name
 	}
 	for _, s := range p.h.c.Shapers {
-		if s.CatalogID == 0 || s.Title == "" {
+		title := blaze.ShaperTitle(s.CatalogID, p.h.c) // also for a shaper without a title of its own (Rezen)
+		if s.CatalogID == 0 || title == "" {
 			continue
 		}
-		name[s.CatalogID] = strings.TrimSpace(s.Title)
+		name[s.CatalogID] = title
 		if s.Portrait != "" && iconName.MatchString(s.Name) {
 			pic[s.CatalogID] = s.Name
 		}
@@ -472,17 +488,22 @@ func (p *profile) data(q url.Values) (any, int, string, string) {
 			by[1-won]++
 			deaths[s.Deaths] = by
 		}
-		sh := shapers[noun]
-		if sh == nil {
-			sh = &profileShaper{Noun: noun, Shaper: d.Names2[noun], profileLine: newLine()}
-			shapers[noun] = sh
-		}
-		sh.add(m, s, noun, profileKeys)
 		role := s.Role
 		if role < 0 || role >= len(historyRoles) {
 			role = 0
 		}
-		sh.Roles[role]++
+		if noun != 0 { // a match without a known shaper is in no shaper's line
+			sh := shapers[noun]
+			if sh == nil {
+				sh = &profileShaper{Noun: noun, Shaper: d.Names2[noun], profileLine: newLine()}
+				if sh.Shaper == "" {
+					sh.Shaper = "Unknown Shaper"
+				}
+				shapers[noun] = sh
+			}
+			sh.add(m, s, noun, profileKeys)
+			sh.Roles[role]++
+		}
 		if role > 0 {
 			r := roles[role]
 			if r == nil {
@@ -578,9 +599,7 @@ func (p *profile) data(q url.Values) (any, int, string, string) {
 		return x.ID < y.ID
 	})
 	for _, mt := range mates {
-		if mt.Games >= profileMateMin {
-			d.Mates = append(d.Mates, *mt)
-		}
+		d.Mates = append(d.Mates, *mt)
 	}
 	sort.Slice(d.Mates, func(i, j int) bool {
 		x, y := d.Mates[i], d.Mates[j]
