@@ -553,6 +553,8 @@ type instance struct {
 	caFingerprint string
 	// the account store, closed after the listeners
 	store *store.Store
+	// the 30-day chat log (nil without a data folder)
+	chatLog *chatLogger
 	// stops the log pruning (--log-days; nil without)
 	stopPrune func()
 	// the tunnel's gateway (--tunnel on; nil without)
@@ -738,8 +740,7 @@ func start(cfg config) (*instance, error) {
 		if cl, err := openChatLogger(cfg.dataDir, log); err != nil {
 			log.Logf("chatlog", "open chat_logs.db: %v", err)
 		} else {
-			bz.ChatLog = cl.Enqueue
-			defer cl.Close()
+			bz.ChatLog, in.chatLog = cl.Enqueue, cl // closed in instance.close, not here: start returns while the server runs
 		}
 	}
 	bz.MM = matchmaker.New(cfg.mm)
@@ -1363,6 +1364,9 @@ func (in *instance) close() {
 	}
 	if in.gmsUDP != nil {
 		in.gmsUDP.Close()
+	}
+	if in.chatLog != nil {
+		in.chatLog.Close() // after the listeners; writes the lines still waiting
 	}
 	if in.store != nil {
 		in.store.Close() // a request still running gets an error from the store; nothing half-written (one transaction each)
