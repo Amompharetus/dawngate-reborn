@@ -168,6 +168,8 @@ type Front struct {
 	keyMu sync.Mutex
 	shown map[string]tunnel.Pin // confirm once: a new key a login was refused for, by server address
 
+	pictures pictureCache // the pages' pictures this run got (front_data.go)
+
 	pageMu    sync.Mutex
 	pageToken string         // the confirm form's token (front_pages.go): random per run
 	slots     map[string]int // the servers' link slots by tag (slotOf), kept for the run
@@ -225,6 +227,8 @@ type frontSession struct {
 	iconMu    sync.Mutex
 	icons     map[string]*iconEntry
 	iconLines int
+
+	pack packState // the pages' small pictures from this server (front_pack.go)
 }
 
 func (s *frontSession) ports() (blaze, qos int) {
@@ -578,8 +582,11 @@ func (f *Front) serveHTTP(c net.Conn) {
 		f.httpLocal.ServeConn(&replayConn{Conn: c, r: rest})
 		return
 	}
-	c.SetReadDeadline(time.Time{})
-	f.servePiped(f.Ports.HTTP, &replayConn{Conn: c, r: rest}, f.httpLocal.ServeConn)
+	if s := f.current(); s != nil {
+		f.serveData(s, c, bufio.NewReader(rest))
+		return
+	}
+	f.httpLocal.ServeConn(&replayConn{Conn: c, r: rest})
 }
 
 // isCrashReportPath: the request line's target is under the config packages' crash-report URL (/crash/).

@@ -106,6 +106,7 @@ type HTTP struct {
 
 	// ProfileArt are the Profile page's pictures, served at every path with ProfileArtPart (nil: none, 404).
 	ProfileArt *ItemIcons
+	pack       picturePack // the small ones of both in one answer (picturepack.go)
 
 	// Maps are the map packages the server hands out (map delivery, mapdist.go; nil: none, 404 at its paths).
 	Maps    MapPackages
@@ -270,6 +271,12 @@ func (h *HTTP) ServeConn(c net.Conn) {
 	if h.Home != nil {
 		if f := strings.Fields(req.line); len(f) >= 2 && strings.HasSuffix(urlPath(f[1]), HomeJSONSuffix) {
 			h.serveHome(c, peer, f[0], f[1])
+			return
+		}
+	}
+	if h.ItemIcons != nil || h.ProfileArt != nil {
+		if f := strings.Fields(req.line); len(f) >= 2 && strings.HasSuffix(urlPath(f[1]), PicturePackSuffix) {
+			h.servePack(c, peer, f[0], req.get("if-none-match"))
 			return
 		}
 	}

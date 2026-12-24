@@ -3,6 +3,7 @@ package dgserver
 import (
 	"encoding/json"
 	"fmt"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -38,6 +39,7 @@ type profileJSON struct {
 		Games, Wins, Losses int
 		Noun                uint32
 	}
+	Pics map[string]string
 }
 
 type profileJSONLine struct {
@@ -137,6 +139,63 @@ func TestProfileRules(t *testing.T) {
 	}
 	if _, got := ask(off, web.HistoryProfileGames, "player=Alpha&me=Alpha"); strings.Contains(got, "Bravo") {
 		t.Errorf("names off, the list names another player: %s", got)
+	}
+}
+
+// What a live server's players have: a practice match everybody left (no winner, shaper or statistic) counts nowhere, a
+// shaper without a title of its own (Rezen) has a name and a portrait, and one match together is enough for the mates.
+func TestProfileLiveMatches(t *testing.T) {
+	s := store.New()
+	var who [2]store.Account
+	for i, name := range []string{"Alpha", "Bravo"} {
+		a, _, err := s.Login(name+"@example.com", historyNow.Add(-time.Hour))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if who[i], err = s.Update(a.UserID, func(a *store.Account) { a.Personas[0].Name = name }); err != nil {
+			t.Fatal(err)
+		}
+	}
+	path := filepath.Join(t.TempDir(), "content.json")
+	err := (&content.Content{Format: content.Format, Shapers: []content.Shaper{{Name: "PC_Weaver", CatalogID: 305372871, Portrait: "Heroes/Weaver/Weaver_portrait.dds"}},
+		Items: []content.Item{{CatalogID: 305372871, Name: "Weaver", Type: "shaper", ItemType: content.ItemShaper, Status: content.StatusNone,
+			Asset: "Weaver.Noun", MaxOwnable: 1, Shaper: "PC_Weaver"}}}).Write(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c, err := content.Load(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	seat := func(i int, m store.MatchSeat) store.MatchSeat {
+		m.Seat, m.PersonaID, m.UserID, m.Team = i, who[i].Personas[0].ID, who[i].UserID, 1
+		return m
+	}
+	noun := content.AssetID("Weaver.Noun")
+	for n, m := range []store.Match{
+		{Kind: "practice", Reason: "left", Seats: []store.MatchSeat{seat(0, store.MatchSeat{Left: true})}},
+		{Kind: "pvp", Winner: 1, Reason: "guardian", Seats: []store.MatchSeat{seat(0, store.MatchSeat{Noun: noun, Won: true, Kills: 3}),
+			seat(1, store.MatchSeat{Noun: noun, Won: true})}},
+		{Kind: "practice", Reason: "left", Seats: []store.MatchSeat{seat(0, store.MatchSeat{Left: true})}}} {
+		m.GameID, m.Mode, m.DurationMs, m.Started = int64(n+1), m.Kind, 1500000, historyNow
+		m.Ended = historyNow.Add(time.Duration(n+1) * time.Minute)
+		if _, err := s.InsertMatch(m); err != nil {
+			t.Fatal(err)
+		}
+	}
+	h := newHistory(s, c, true, func() time.Time { return historyNow }, func(string, string, ...any) {})
+	_, d := askProfile(t, h, "player=Alpha&me=Alpha")
+	if d.Total.Games != 1 || d.Total.Wins != 1 || d.Total.Losses != 0 || len(d.Recent) != 1 {
+		t.Errorf("the matches left count: %+v", d)
+	}
+	if len(d.Shapers) != 1 || d.Shapers[0].Shaper != "Rezen" || d.Pics[fmt.Sprint(d.Shapers[0].Noun)] != "PC_Weaver" {
+		t.Errorf("shapers %+v, pics %v", d.Shapers, d.Pics)
+	}
+	if len(d.Mates) != 1 || d.Mates[0].Name != "Bravo" || d.Mates[0].Games != 1 {
+		t.Errorf("mates %+v", d.Mates)
+	}
+	if _, got := ask(h, web.HistoryProfileGames, "player=Alpha"); !strings.Contains(got, `"count":1,`) || !strings.Contains(got, `"shaper":"Rezen"`) {
+		t.Errorf("the list: %s", got)
 	}
 }
 

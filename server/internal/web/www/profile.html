@@ -350,13 +350,22 @@
   function mean(line, key) { var s = line && line.stats && line.stats[key]; return s && s.n ? s.sum / s.n : null; }
   function sum(line, key) { var s = line && line.stats && line.stats[key]; return s ? s.sum : 0; }
 
+  // A picture that doesn't come is asked for again a few times, then left out.
+  function load(i, src) {
+    var n = 0;
+    i.onerror = function () {
+      i.style.visibility = "hidden";
+      if (n < 3) { setTimeout(function () { i.src = src + "?t=" + n; }, 1500 * ++n); }
+    };
+    i.onload = function () { i.style.visibility = ""; };
+    i.src = src;
+    return i;
+  }
   function picture(cls, src, size) {
     var b = make("div", cls), i;
     if (size) { b.style.width = size + "px"; b.style.height = size + "px"; }
     if (src) {
-      i = make("img", "");
-      i.onerror = function () { i.style.visibility = "hidden"; };
-      i.src = src;
+      i = load(make("img", ""), src);
       b.appendChild(i);
     }
     return b;
@@ -371,7 +380,7 @@
     if (level) { add(b, "div", "lv", level); }
     return b;
   }
-  function icon(name, size) { var i = make("img", "in"); i.src = art(name); i.style.width = i.style.height = size + "px"; return i; }
+  function icon(name, size) { var i = load(make("img", "in"), art(name)); i.style.width = i.style.height = size + "px"; return i; }
   function roleIcon(role, size, vim) {
     if (!ROLES[role]) { return make("span", ""); }
     return tipFor(icon("role_" + role, size), "r:" + role + (vim ? ":" + Math.round(vim) : ""), ROLES[role]);
@@ -379,9 +388,7 @@
   function slot(it, cls) {
     var s = make("span", "slot" + (cls ? " " + cls : ""));
     if (it && NAME.test(it.icon || "")) {
-      var i = add(s, "img", "");
-      i.src = "itemicons/" + it.icon + ".png";
-      i.onerror = function () { i.style.visibility = "hidden"; };
+      load(add(s, "img", ""), "itemicons/" + it.icon + ".png");
     }
     if (it && it.name) { tipFor(s, "i:" + it.icon, it.name); }
     return s;
@@ -445,10 +452,9 @@
     if (!src) { return b; }
     i = add(b, "img", "abs"); i.style.cssText = "left:0;top:0;width:" + w + "px;height:" + h + "px";
     i.onerror = function () {
-      i.onerror = function () { i.style.visibility = "hidden"; };
       if (kind == "wide") { i.style.cssText = "width:" + h + "px;height:" + h + "px;right:0;top:0;-webkit-mask-image:-webkit-linear-gradient(left, rgba(0, 0, 0, 0), #000000 45%)"; }
       else { i.style.cssText = "width:" + m + "px;height:" + m + "px;left:" + Math.round((w - m) / 2) + "px;top:0"; }
-      i.src = src.replace(".png", "_l.png");
+      load(i, src.replace(".png", "_l.png"));
     };
     i.src = src.replace("shaper_", kind + "_");
     return b;
@@ -488,9 +494,14 @@
   }
   // ---- the server ---------------------------------------------------------------------------------------------------
   // GET a JSON file beside the page: done(data, null) with a version 1 answer, else done(null, {code, message}).
-  function getJSON(url, done) {
+  function getJSON(url, done, tries) {
     var x, over = false;
-    function end(d, e) { if (!over) { over = true; done(d, e); } }
+    function end(d, e) {
+      if (over) { return; }
+      over = true; tries = tries || 0;
+      if (e && e.code == "network" && tries < 3) { setTimeout(function () { getJSON(url, done, tries + 1); }, 1000 << tries); } // a busy moment
+      else { done(d, e); }
+    }
     try {
       x = new XMLHttpRequest();
       x.open("GET", url + "&r=" + (++seq), true);

@@ -146,6 +146,9 @@ func (f *Front) iconLog(s *frontSession, format string, a ...any) {
 // fetchItemIcon asks the session's server for an icon over the tunnel and returns the front's own encoding of it (nil:
 // none) and whether that answer is final (false: the stream or the read failed; asked again next time).
 func (f *Front) fetchItemIcon(s *frontSession, name string) ([]byte, bool) {
+	if b := f.packed(s, web.PackName(web.ItemIconsPart+name)); b != nil {
+		return b, true
+	}
 	raw, status, err := f.tunnelGet(s, "common/itemicons/"+name, iconMaxBytes, iconFetchTime)
 	switch {
 	case errors.Is(err, errIconTooLarge):

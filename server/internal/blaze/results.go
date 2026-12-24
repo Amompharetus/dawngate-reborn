@@ -293,8 +293,14 @@ func shaperTitle(noun uint32, c *content.Content) string {
 	if name := strings.TrimSpace(it.Title); name != "" {
 		return name
 	}
+	if name := untitledShapers[strings.TrimPrefix(it.Shaper, "PC_")]; name != "" {
+		return name
+	}
 	return strings.TrimSpace(it.Name)
 }
+
+// untitledShapers are the names of the shapers build 854 has no title for (no string of theirs is in its Locale).
+var untitledShapers = map[string]string{"Weaver": "Rezen", "WeaponMaster": "Weapon Master"}
 
 // clock is a match length as m:ss (h:mm:ss from an hour on).
 func clock(d time.Duration) string {
