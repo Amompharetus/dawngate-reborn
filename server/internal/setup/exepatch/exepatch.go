@@ -1196,14 +1196,14 @@ func Patch(orig, modulus []byte, o Options) ([]byte, string, error) {
 		if img.dllChars&0x40 != 0 || img.characteristics&0x1 == 0 {
 			return nil, "", errorf("exe is relocatable (ASLR or relocations); absolute addresses in the cave would break")
 		}
-		scVA, err := dgxPlace(data, "surroundclamp", surroundClampCode())
+		scVA, err := dgxPlace(data, "surroundclamp2", surroundClampCode())
 		if err != nil {
 			return nil, "", err
 		}
 		for _, s := range scSites {
 			write(s.va, s.new)
 		}
-		summary += fmt.Sprintf("; clamp super-ultrawide / NVIDIA Surround lobby windows to 16:9 centered (cave at 0x%08x)", scVA)
+		summary += fmt.Sprintf("; clamp super-ultrawide & oversized widescreen lobby windows to monitor work area (cave at 0x%08x)", scVA)
 	}
 	// --- allow non-host members of Custom, Practice, and Versus lobbies to invite players
 	miSites := memberInviteSites()

@@ -48,11 +48,12 @@ var dgxLayout = []dgxPiece{
 	{"shopkeep", 0xFA0, 0x060},         // keep item selected across purchase in ItemShopUI_Update until ShopRefund reselects
 	{"keycam", 0x1000, 0x040},          // scale keyboard arrow-key camera pan speed by dt*60 to match mouse edge-scroll
 	{"fowhide", 0x1040, 0x080},         // hide fogged/faded objects past ignoreFrustumCheck and zero velocity on EnterFoW
-	{"surroundclamp", 0x10C0, 0x060},   // clamp super-ultrawide / NVIDIA Surround lobby windows to 16:9 centered
+	{"surroundclamp", 0x10C0, 0x060},   // reserved (old surroundclamp slot; superseded by surroundclamp2)
 	{"clipboard", 0x1120, 0x0C0},       // implement Scaleform AS3 flash.system.System.setClipboard via Win32 clipboard APIs
 	{"gameovermusic", 0x11E0, 0x0C0},   // trigger Dynamic Music Victory/Defeat stingers in GameOverState::OnGameOver
 	{"spectimers2", 0x12A0, 0x180},     // spectator Parasite + vision-aware team jungle camp timers in Global.GetAbilityDescription
 	{"fpspacer", 0x1420, 0x180},        // high-precision QPC sub-millisecond frame pacer for OptionFrameRateLimit
+	{"surroundclamp2", 0x15A0, 0x180},  // clamp super-ultrawide (>2.44:1) & oversized widescreen lobby windows to monitor work area
 }
 
 // dgxPieceAt returns a piece's VA and room.
