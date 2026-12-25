@@ -86,6 +86,19 @@ func TestFetchRebornManifestEd25519Verification(t *testing.T) {
 	if _, err := fetchRebornManifest(srvUnsigned.URL); err == nil {
 		t.Fatalf("expected unsigned manifest to be rejected")
 	}
+
+	// 5. Secondary authorized signing key succeeds
+	pub2, priv2, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	oldExtra := rebornManifestExtraPubKeysHex
+	rebornManifestExtraPubKeysHex = []string{hex.EncodeToString(pub2)}
+	defer func() { rebornManifestExtraPubKeysHex = oldExtra }()
+	sig2 := hex.EncodeToString(ed25519.Sign(priv2, manifestJSON))
+	if err := verifyRebornManifestSig(manifestJSON, sig2); err != nil {
+		t.Fatalf("secondary key verification failed: %v", err)
+	}
 }
 
 func TestCheckManifestRollback(t *testing.T) {

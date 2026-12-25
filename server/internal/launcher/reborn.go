@@ -40,10 +40,13 @@ const (
 	rebornManifestSigHeader = "X-Reborn-Manifest-Sig"
 )
 
-// rebornManifestPubKeyHex is the Ed25519 public key (32 bytes hex) used to verify
-// /api/manifest responses before applying any update. The matching private key stays
-// strictly on the offline release build PC and is never placed on the server.
+// rebornManifestPubKeyHex is the primary Ed25519 public key (32 bytes hex) used to verify
+// /api/manifest responses before applying any update. Additional authorized release signing keys
+// can be listed in rebornManifestExtraPubKeysHex and revoked independently.
 var rebornManifestPubKeyHex = "4e044bff358a5d2619bd67e8641b17231427f4a73e0f082240ef264e62a253e6"
+var rebornManifestExtraPubKeysHex = []string{
+	"7c5ddddc30e2bd4f3d379dc0c2e4628c1c9ed91bfd947f258009b0e163f8fc8d",
+}
 
 var (
 	legacyExeNames     = []string{"DawngateReborn.exe", "Start-Client.exe"}
@@ -229,8 +232,16 @@ func replaceFile(tmp, dst string) error {
 }
 
 func verifyRebornManifestSig(raw []byte, sigHex string) error {
-	pub, err := hex.DecodeString(strings.TrimSpace(rebornManifestPubKeyHex))
-	if err != nil || len(pub) != ed25519.PublicKeySize {
+	keys := make([]ed25519.PublicKey, 0, 1+len(rebornManifestExtraPubKeysHex))
+	if pub, err := hex.DecodeString(strings.TrimSpace(rebornManifestPubKeyHex)); err == nil && len(pub) == ed25519.PublicKeySize {
+		keys = append(keys, ed25519.PublicKey(pub))
+	}
+	for _, khex := range rebornManifestExtraPubKeysHex {
+		if pub, err := hex.DecodeString(strings.TrimSpace(khex)); err == nil && len(pub) == ed25519.PublicKeySize {
+			keys = append(keys, ed25519.PublicKey(pub))
+		}
+	}
+	if len(keys) == 0 {
 		return fmt.Errorf("invalid embedded manifest public key")
 	}
 	sigHex = strings.TrimSpace(sigHex)
@@ -241,10 +252,12 @@ func verifyRebornManifestSig(raw []byte, sigHex string) error {
 	if err != nil || len(sig) != ed25519.SignatureSize {
 		return fmt.Errorf("update manifest has malformed signature")
 	}
-	if !ed25519.Verify(ed25519.PublicKey(pub), raw, sig) {
-		return fmt.Errorf("update manifest signature verification failed")
+	for _, pub := range keys {
+		if ed25519.Verify(pub, raw, sig) {
+			return nil
+		}
 	}
-	return nil
+	return fmt.Errorf("update manifest signature verification failed")
 }
 
 func parseSemverTriplet(s string) ([3]int, bool) {
