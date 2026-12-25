@@ -228,7 +228,8 @@ type frontSession struct {
 	icons     map[string]*iconEntry
 	iconLines int
 
-	pack packState // the pages' small pictures from this server (front_pack.go)
+	pack  packState  // the pages' small pictures from this server (front_pack.go)
+	ahead aheadState // the player's Profile, got before the page asks (front_ahead.go)
 }
 
 func (s *frontSession) ports() (blaze, qos int) {

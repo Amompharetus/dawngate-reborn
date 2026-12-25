@@ -40,10 +40,11 @@
   table { border-collapse: collapse; border-spacing: 0; }
   td, th { padding: 0; font-weight: normal; text-align: left; }
   img { border: 0; display: block; }
-  /* the lists scroll here, under the tabs that stay; everything else fits one screen of a 16:9 window */
+  /* the lists scroll here, under the tabs that stay; everything else always fits the view (fit) */
   #page { width: 1424px; }
   #bar { margin-left: 6px; width: 1412px; }
-  #body { overflow-x: hidden; overflow-y: auto; }
+  #body { overflow: hidden; }
+  #body.long { overflow-y: auto; }
   #in { width: 1412px; padding-left: 6px; position: relative; }
   .m { font-family: MasonSansAlternate, "DG Mason", Cinzel, Georgia, serif; }
   /* never font-weight: bold here: the client installs the regular cut only and takes another font for a bold one */
@@ -182,6 +183,8 @@
   .list .p { padding-left: 16px; }
   .list .q { padding-right: 16px; }
   .two { line-height: 16px; }
+  .low .list .slot { width: 26px; height: 26px; margin-top: -2px; margin-bottom: -2px; } /* a lower view: the ten rows still fit */
+  .low .list .two { line-height: 15px; }
   .list th.t1 { color: #7ea3d1; }
   .list th.t2 { color: #e2442f; }
 
@@ -277,6 +280,7 @@
 <script type="text/javascript">
 (function () {
   var W = 1424, TOP = 0;
+  var TALL = 506, SLACK = 28, CUT = 0;     // a screen's height; what it can give up in a lower view; what it gives up now
   var NAME = /^[A-Za-z0-9_]{1,64}$/;      // a picture's name
   var DASH = "-", DOT = String.fromCharCode(160, 160, 160), X = String.fromCharCode(215);
   var MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
@@ -499,7 +503,7 @@
     function end(d, e) {
       if (over) { return; }
       over = true; tries = tries || 0;
-      if (e && e.code == "network" && tries < 3) { setTimeout(function () { getJSON(url, done, tries + 1); }, 1000 << tries); } // a busy moment
+      if (e && e.code == "network" && tries < 3 && url.indexOf("&kept=1") < 0) { setTimeout(function () { getJSON(url, done, tries + 1); }, 1000 << tries); } // a busy moment
       else { done(d, e); }
     }
     try {
@@ -509,7 +513,7 @@
         if (x.readyState != 4) { return; }
         var d = null;
         try { d = JSON.parse(x.responseText); } catch (e) { d = null; }
-        if (x.status == 200 && d && d.version == 1) { end(d, null); }
+        if (x.status == 200 && d && d.version == 1) { d.text = x.responseText; end(d, null); }
         else if (d && d.error) { end(null, { code: d.error, message: d.message || "" }); }
         else if (x.status == 404) { end(null, { code: "old" }); }
         else if (x.status == 200 && d) { end(null, { code: "version" }); }
@@ -563,19 +567,47 @@
     var n = note(p, "Profile unavailable", errorText(e));
     if (e.code == "network") { n.appendChild(make("br", "")); on(add(n, "a", "btn i", "Retry"), again).style.marginTop = "12px"; }
   }
-  // profile.json for the mode (and a shaper), kept until the page is loaded again; one request for all who ask meanwhile
-  function profile(shaper, done) {
-    var key = S.mode + ":" + (shaper || 0), t = turn, w = ASKED[key];
-    if (P[key]) { done(P[key], null); return; }
+  // An answer of the server, kept in "into" until the page is loaded again; one request for all who ask meanwhile. The
+  // launcher holds what it got before (front_ahead.go, kept=1): that is drawn at once, and drawn anew when the server's
+  // own answer says something else.
+  function ask(into, key, url, done) {
+    var t = turn, id = url.split("?")[0] + key, w = ASKED[id], early = null;
+    if (into[key]) { done(into[key], null); return; }
     if (w) { w.push(done); return; }
-    w = ASKED[key] = [done];
-    getJSON("profile.json?" + who() + "&type=" + S.mode + (shaper ? "&shaper=" + shaper : ""), function (d, e) {
+    w = ASKED[id] = [done];
+    function tell(d, e) {
+      var all = w; w = ASKED[id] = [];
+      if (d) { into[key] = d; learn(d); }
+      for (var i = 0; i < all.length; i++) { all[i](d, e); }
+    }
+    if (EMBED) {
+      getJSON(url + "&kept=1", function (d) { if (d && w && t == turn && !into[key]) { early = same(d.text); tell(d, null); } });
+    }
+    getJSON(url, function (d, e) {
       if (t != turn) { return; } // another player since
-      delete ASKED[key];
-      if (d) { P[key] = d; learn(d); }
-      for (var i = 0; i < w.length; i++) { w[i](d, e); }
+      if (early == null) { tell(d, e); }
+      else if (d && same(d.text) != early) { learn(d); into[key] = d; again(); }
+      w = null; delete ASKED[id];
     });
   }
+  function same(text) { return String(text).replace(/"serverTime":\d+/, ""); }
+  // the screens anew from what is known by now, the open one too (a match stays as it is)
+  function again() {
+    clearTimeout(againAt);
+    againAt = setTimeout(function () {
+      var y = el("body").scrollTop, i;
+      clearTimeout(warmAt);
+      for (i = 0; i < TABS.length; i++) { if (TABS[i][0] != "history") { drop(TABS[i][0]); } }
+      if (M) { return; }
+      if (S.tab != "history") { draw(true); }
+      el("body").scrollTop = y; warm();
+    }, 30);
+  }
+  var againAt = 0;
+  function profile(shaper, done) {
+    ask(P, S.mode + ":" + (shaper || 0), "profile.json?" + who() + "&type=" + S.mode + (shaper ? "&shaper=" + shaper : ""), done);
+  }
+  function lastGames(done) { ask(G, S.mode, "profilegames.json?" + who() + "&type=" + S.mode + "&n=5", done); }
   function openPlayer(name) {
     if (!name || name == PLAYER) { return; }
     if (!EMBED) { start(name); return; }
@@ -624,11 +656,13 @@
     else if (n) { if (n.back) { n.back(); } reveal(KEPT, k); }
     else { screen(k); reveal(KEPT, k); }
     if (!keep) { el("body").scrollTop = 0; }
+    frame();
   }
   function filters() { return H.role + ":" + H.shaper + ":" + H.result; }
   function screen(k) {
     var b = KEPT[k] = pane(el("in"));
     note(b, "", "Loading");
+    if (k == "overview") { lastGames(function () { }); } // together with the numbers, not after them
     profile(0, function (d, e) {
       if (b.gone) { return; }
       clear(b);
@@ -655,7 +689,7 @@
   function none() { return S.mode == "all" ? "No matches yet" : "No " + TYPES[S.mode] + " matches yet"; }
   function empty(b, d) {
     var p = panel(b);
-    p.style.height = "504px"; // as tall as the full page
+    p.style.height = TALL - 2 - CUT + "px"; // as tall as the full page
     note(p, none(), "").style.paddingTop = "220px";
   }
 
@@ -663,12 +697,12 @@
   // Who is this player: the Shaper they play, how it goes, and what they played last.
   function overview(b, d) {
     var p = add(b, "div", ""), t = d.total, s = d.shapers[0], i, n, x, y, k, box, now = lately(d.recent);
-    p.style.cssText = "position:relative;height:506px";
-    x = at(add(p, "div", "card" + (s ? " go" : "")), 0, 0, 426); x.style.height = "504px";
+    p.style.cssText = "position:relative;height:" + (TALL - CUT) + "px";
+    x = at(add(p, "div", "card" + (s ? " go" : "")), 0, 0, 426); x.style.height = 504 - CUT + "px";
     if (s) { on(x, function () { S.tab = "shapers"; SH = s.noun; draw(); }); ground(x, hueOf(s.noun)); figure(x, s.noun, s.shaper, "tall", 0, 0, 426, 504); }
     else { ground(x, "56647e"); s = { shaper: DASH }; } // nobody played yet: the same page, without the pictures and numbers
     add(x, "div", "abs floor");
-    put(x, 20, 418, "lb", "Most played"); put(x, 20, 436, "mb hi", s.shaper).style.cssText += ";font-size:" + (s.shaper.length > 16 ? 29 : 44) + "px;line-height:52px;white-space:nowrap";
+    put(x, 20, 418 - CUT, "lb", "Most played"); put(x, 20, 436 - CUT, "mb hi", s.shaper).style.cssText += ";font-size:" + (s.shaper.length > 16 ? 29 : 44) + "px;line-height:52px;white-space:nowrap";
 
     // four equal columns: the record on top, the roles below it, the matches under both
     p = at(add(p, "div", "abs"), 436, 0, 976);
@@ -697,7 +731,7 @@
         tip(y, o.games + (o.games == 1 ? " match" : " matches") + "\n" + rate(o.wins, o.losses) + " win rate");
       })(roles[i]);
     }
-    x = card(p, 0, 192, 976, 314, "Recent matches", "All matches", function () { S.tab = "history"; draw(); });
+    x = card(p, 0, 192, 976, 314 - CUT, "Recent matches", "All matches", function () { S.tab = "history"; draw(); });
     box = at(add(x, "div", "abs"), 0, 30, 974);
     function latest(g) {
       clear(box);
@@ -705,18 +739,12 @@
       if (g.matches.length) { lastMatch(box, g.matches[0], g.serverTime); }
       for (var j = 1; j < g.matches.length && j < 5; j++) { smallMatch(box, g.matches[j], g.serverTime, j - 1); }
     }
-    if (G[S.mode]) { latest(G[S.mode]); warm(); }
-    else {
-      note(box, "", "Loading");
-      getJSON("profilegames.json?" + who() + "&type=" + S.mode + "&n=5", (function (mode) {
-        return function (g, e) {
-          if (g) { G[mode] = g; learn(g); }
-          if (b.gone) { return; }
-          if (e) { failed(box, e, function () { draw(); }); return; }
-          latest(g); warm();
-        };
-      })(S.mode));
-    }
+    if (!G[S.mode]) { note(box, "", "Loading"); }
+    lastGames(function (g, e) {
+      if (b.gone) { return; }
+      if (e) { failed(box, e, function () { draw(); }); return; }
+      latest(g); warm();
+    });
   }
 
   // ---- matches ------------------------------------------------------------------------------------------------------
@@ -726,24 +754,25 @@
   // the match just played, large
   function lastMatch(p, g, now) {
     var me = g.me, c = at(add(p, "div", "abs mc"), 0, 0, 487), x;
-    c.style.height = "282px"; ground(c, hueOf(me.noun)); figure(c, me.noun, me.shaper, "wide", -25, 0, 512, 282);
+    c.style.height = 282 - CUT + "px"; ground(c, hueOf(me.noun)); figure(c, me.noun, me.shaper, "wide", -25, 0, 512, 282);
     x = add(c, "div", "abs shade"); x = add(c, "div", "abs edge " + (g.won > 0 ? "b1" : g.won < 0 ? "b2" : "bn"));
     put(c, 24, 14, "mb " + tone(g.won), result(g.won)).style.cssText += ";font-size:32px;line-height:38px";
     put(c, 24, 54, "a hi", me.shaper || "Unknown Shaper").style.fontSize = "18px"; put(c, 24, 78, "lb", kind(g));
     put(c, 24, 110, "mb hi", me.kills + "/" + me.deaths + "/" + me.assists).style.cssText += ";font-size:44px;line-height:50px;white-space:nowrap";
     put(c, 24, 164, "lb", num(me.cs) + " CS"); put(c, 24, 186, "lb", num(me.gold) + " vim");
-    x = put(c, 24, 234, ""); x.style.whiteSpace = "nowrap"; items(x, g.items, me.level);
-    x = put(c, 0, 230, "lb r", ago(g.ended, now)); x.style.left = "auto"; x.style.right = "16px"; add(x, "div", "", clock(g.durationSec));
+    x = put(c, 24, 234 - CUT, ""); x.style.whiteSpace = "nowrap"; items(x, g.items, me.level);
+    x = put(c, 0, 230 - CUT, "lb r", ago(g.ended, now)); x.style.left = "auto"; x.style.right = "16px"; add(x, "div", "", clock(g.durationSec));
     on(c, function () { openMatch(g.id); });
   }
   // the ones before it, a line each
   function smallMatch(p, g, now, n) {
-    var me = g.me, r = at(add(p, "div", "game mini" + (g.won > 0 ? " w" : g.won < 0 ? " l" : "")), 488, n * 70.5, 486), x;
+    var me = g.me, h = 70.5 - CUT / 4, r = at(add(p, "div", "game mini" + (g.won > 0 ? " w" : g.won < 0 ? " l" : "")), 488, n * h, 486), x, y = 15 - Math.round(CUT / 8);
+    r.style.height = h - 0.5 + "px";
     add(r, "i", g.won > 0 ? "b1" : g.won < 0 ? "b2" : "bn");
-    r.appendChild(at(portrait(me.noun, me.shaper, 69), 5, 0)).style.position = "absolute";
-    x = at(add(r, "div", "x"), 88, 15, 88); add(x, "div", "a cut", me.shaper || "Unknown Shaper"); add(x, "div", "b " + tone(g.won), result(g.won));
-    x = at(add(r, "div", "x"), 184, 15, 82); add(x, "div", "a", me.kills + " / " + me.deaths + " / " + me.assists); add(x, "div", "b", ago(g.ended, now));
-    x = at(add(r, "div", "x tight"), 268, 24, 212); x.style.whiteSpace = "nowrap"; items(x, g.items, me.level);
+    r.appendChild(at(portrait(me.noun, me.shaper, Math.floor(h - 1.5)), 5, 0)).style.position = "absolute";
+    x = at(add(r, "div", "x"), 88, y, 88); add(x, "div", "a cut", me.shaper || "Unknown Shaper"); add(x, "div", "b " + tone(g.won), result(g.won));
+    x = at(add(r, "div", "x"), 184, y, 82); add(x, "div", "a", me.kills + " / " + me.deaths + " / " + me.assists); add(x, "div", "b", ago(g.ended, now));
+    x = at(add(r, "div", "x tight"), 268, y + 9, 212); x.style.whiteSpace = "nowrap"; items(x, g.items, me.level);
     on(r, function () { openMatch(g.id); });
   }
   function gameRow(p, g, now) {
@@ -852,14 +881,14 @@
   }
   function shapers(b, d) {
     var L = add(b, "div", "panel col"), R = add(b, "div", "rest"), rows = sorted(d.shapers), i, h, box, marks = {}, cur = 0;
-    L.style.cssText = "width:380px;height:504px;margin-right:6px"; R.style.cssText = "position:relative;height:506px";
+    L.style.cssText = "width:380px;height:" + (504 - CUT) + "px;margin-right:6px"; R.style.cssText = "position:relative;height:" + (TALL - CUT) + "px";
     h = add(L, "div", "strip");
     function by(key, text, right) {
       var a = on(add(h, "a", SORT.key == key ? "hi" : "dim", text), function () { SORT = { key: key, down: SORT.key == key ? !SORT.down : key != "name" }; drop("shapers"); draw(true); });
       if (right) { a.style.cssText = "position:absolute;top:0;right:" + right + "px"; }
     }
     by("name", "Shaper"); by("games", "Matches", 98); by("rate", "Win rate", 14);
-    box = add(L, "div", ""); box.style.cssText = "height:474px;overflow-x:hidden;overflow-y:auto"; box.onscroll = noHover;
+    box = add(L, "div", ""); box.style.cssText = "height:" + (474 - CUT) + "px;overflow-x:hidden;overflow-y:auto"; box.onscroll = noHover;
     var top = 1;
     for (i = 0; i < rows.length; i++) { top = Math.max(top, rows[i].games); }
     function choose(s) {
@@ -888,8 +917,8 @@
   function oneShaper(p, all, s) {
     var h, x, i, hue = hueOf(s.noun), Q = 149;
     clear(p); p.noun = s.noun;
-    h = at(add(p, "div", "card"), 0, 0, 1022); h.style.height = "504px";
-    x = at(add(h, "div", "abs"), 598, 0, 424); x.style.height = "504px"; ground(x, hue); figure(x, s.noun, s.shaper, "tall", 0, 0, 424, 504); add(x, "div", "abs side");
+    h = at(add(p, "div", "card"), 0, 0, 1022); h.style.height = 504 - CUT + "px";
+    x = at(add(h, "div", "abs"), 598, 0, 424); x.style.height = 504 - CUT + "px"; ground(x, hue); figure(x, s.noun, s.shaper, "tall", 0, 0, 424, 504); add(x, "div", "abs side");
     put(h, 28, 18, "mb hi", s.shaper).style.cssText += ";font-size:" + (s.shaper.length > 16 ? 34 : 48) + "px;line-height:56px;white-space:nowrap";
     x = on(put(h, 0, 34, "btn", "Matches"), function () { H.shaper = s.noun; H.role = 0; H.result = ""; H.state = ""; S.tab = "history"; draw(); }); x.style.left = "auto"; x.style.right = "440px";
     add(h, "div", "abs rule").style.top = "92px";
@@ -931,7 +960,7 @@
   // The matches worth remembering, the Shapers the player is best on, what it all adds up to and who was there.
   function career(b, d) {
     var p = add(b, "div", ""), t = d.total, i, j, c, x, n, rs, text = [], many = 0;
-    p.style.cssText = "position:relative;height:506px";
+    p.style.cssText = "position:relative;height:" + (TALL - CUT) + "px";
     var top = [["kills", "Most kills"], ["damageToShapers", "Most damage"], ["assists", "Most assists"], ["healingDone", "Most healing"], ["gold", "Most vim"], ["cs", "Most CS"]];
     for (i = 0, n = 0; i < top.length && n < 4; i++) { if (t.stats[top[i][0]] && t.stats[top[i][0]].best) { feat(p, n++ * 354, d, t.stats[top[i][0]], top[i][1]); } }
 
@@ -939,11 +968,11 @@
     for (i = 0; i < 4; i++) { x = sum(t, multi[i][0]); many += x; if (x) { text.push(x + " " + multi[i][1]); } }
     var hueCard = ["97683c", "bd3829", "c98a2e", "6f92bc"], sums = [[t.wins, t.wins == 1 ? "Win" : "Wins", t.streak + " in a row at best", "big_wins"], [sum(t, "kills"), "Kills", (t.stats.bestStreak ? t.stats.bestStreak.best : 0) + " in one life at best", "big_kills"],
       [sum(t, "assists"), "Assists", one(mean(t, "assists")) + " a match", "big_assists"], [many, "Multikills", text.join(", ") || "None yet", "i_level"]];
-    for (i = 0; i < 4; i++) { x = tip(at(add(p, "div", "abs sum"), i * 354, 264, 348), sums[i][2]); x.appendChild(icon(sums[i][3], i < 3 ? 54 : 42)); add(x, "span", "mb hi", num(sums[i][0])); add(x, "span", "lb", sums[i][1]); wash(x, hueCard[i], 0.3, 100); }
+    for (i = 0; i < 4; i++) { x = tip(at(add(p, "div", "abs sum"), i * 354, 264 - CUT, 348), sums[i][2]); x.appendChild(icon(sums[i][3], i < 3 ? 54 : 42)); add(x, "span", "mb hi", num(sums[i][0])); add(x, "span", "lb", sums[i][1]); wash(x, hueCard[i], 0.3, 100); }
 
     chances(p, d);
     rs = list(d.mates);
-    c = card(p, 708, 342, 704, 164, "Played with most"); columns(c);
+    c = card(p, 708, 342 - CUT, 704, 164, "Played with most"); columns(c);
     if (!d.names || !rs.length) { note(c, d.names ? "No matches with other players yet" : "This server doesn't show other players", "").style.paddingTop = "44px"; return; }
     for (i = 0; i < rs.length && i < 4; i++) {
       (function (o) { lineOf(c, portrait(o.noun, "", 25), o.name, o.games, rate(o.wins, o.losses), function () { openPlayer(o.name); }, o.wins, o.losses); })(rs[i]);
@@ -966,7 +995,7 @@
   // the usual match lost. A side without matches shows dashes.
   function chances(p, d) {
     var w = d.inWins, l = d.inLosses, x = d.deaths, c, i, r, a, b;
-    c = card(p, 0, 342, 702, 164, PLAYER == ME ? "Your wins and losses" : "Wins and losses"); x = d.deaths; r = add(c.firstChild, "span", "s"); add(r, "span", "win", "In wins"); add(r, "span", "L", "In losses");
+    c = card(p, 0, 342 - CUT, 702, 164, PLAYER == ME ? "Your wins and losses" : "Wins and losses"); x = d.deaths; r = add(c.firstChild, "span", "s"); add(r, "span", "win", "In wins"); add(r, "span", "L", "In losses");
     ring(c, 24, 40, 84, x.low[0], x.low[1]); ring(c, 184, 40, 84, x.high[0], x.high[1]);
     at(add(c, "div", "abs lb c", x.cut ? x.cut + (x.cut == 1 ? " death or fewer" : " deaths or fewer") : "No deaths"), -14, 130, 160); at(add(c, "div", "abs lb c", (x.cut + 1) + (x.cut ? " deaths or more" : " death or more")), 146, 130, 160);
     function perMin(o, k) { return o.sec ? sum(o, k) / (o.sec / 60) : 0; }
@@ -978,11 +1007,11 @@
   }
   // a record: which Shaper, how the match went, when. An older server names no match details: then the Shaper alone.
   function feat(p, x, d, s, title) {
-    var c = at(add(p, "div", "feat"), x, 0, 348), name = d.nouns[s.noun] || "", y, won = s.won == 1 ? 1 : s.won === 0 ? -1 : 0, hue = hueOf(s.noun);
-    ground(c, hue); figure(c, s.noun, name, "wide", -124, 0, 472, 260); add(c, "div", "abs shade");
+    var c = at(add(p, "div", "feat"), x, 0, 348), up = CUT, name = d.nouns[s.noun] || "", y, won = s.won == 1 ? 1 : s.won === 0 ? -1 : 0, hue = hueOf(s.noun);
+    c.style.height = 260 - up + "px"; ground(c, hue); figure(c, s.noun, name, "wide", -124, 0, 472, 260); add(c, "div", "abs shade");
     put(c, 16, 12, "a hi", title).style.cssText += ";font-size:17px"; put(c, 16, 38, "n mb", num(s.best));
-    put(c, 16, 178, "a hi", name).style.cssText += ";font-size:18px;line-height:24px";
-    if (s.ended) { put(c, 16, 202, "a " + tone(won), result(won) + " " + s.kda.join("/")); put(c, 16, 224, "lb", ago(s.ended, d.serverTime)); }
+    put(c, 16, 178 - up, "a hi", name).style.cssText += ";font-size:18px;line-height:24px";
+    if (s.ended) { put(c, 16, 202 - up, "a " + tone(won), result(won) + " " + s.kda.join("/")); put(c, 16, 224 - up, "lb", ago(s.ended, d.serverTime)); }
     if (s.match) { on(c, function () { openMatch(s.match); }); }
   }
   // ---- a match ------------------------------------------------------------------------------------------------------
@@ -996,6 +1025,7 @@
     var o = M;
     if (!b) {
       b = KEPT.match = pane(el("in")); b.of = o;
+      if (o.data) { matchHead(b, o.data); matchTab(b, o.data); reveal(KEPT, "match"); return; }
       note(b, "", "Loading");
       getJSON("game.json?id=" + o.id + "&me=" + encodeURIComponent(PLAYER), function (d, e) {
         if (b.gone) { return; }
@@ -1063,7 +1093,7 @@
       s = seats(m, t);
       for (k = 0; k < s.length; k++) {
         tr = add(tb, "tr", s[k].you ? "me" : "");
-        td = add(tr, "td", "p"); x = portrait(s[k].noun, s[k].shaper, 32, s[k].level); td.appendChild(x); x.className += " go tobuild";
+        td = add(tr, "td", "p"); x = portrait(s[k].noun, s[k].shaper, CUT ? 28 : 32, s[k].level); td.appendChild(x); x.className += " go tobuild";
         tip(on(x, (function (n) { return function () { M.who = n; M.tab = "over"; draw(true); }; })(s[k].seat)), (s[k].shaper || "Unknown Shaper") + "\nBuild order");
         td = add(tr, "td", "two");
         if (!s[k].bot && s[k].name) { on(add(td, "a", "hi", s[k].name), (function (n) { return function () { openPlayer(n); }; })(s[k].name)); }
@@ -1075,6 +1105,7 @@
         add(tr, "td", "r" + (s[k].cs == most[0] ? " best" : ""), num(s[k].cs));
         add(tr, "td", "r" + (s[k].gold == most[1] ? " best" : ""), num(s[k].gold));
         for (i = 0; i < 2; i++) { x = stat(f[i])(s[k]); add(tr, "td", "r" + (i ? " q" : "") + (x && x == hi[f[i]] ? " best" : ""), num(x)); }
+        for (i = 0; CUT && i < tr.childNodes.length; i++) { tr.childNodes[i].style.height = (CUT > 20 ? 34 : CUT > 12 ? 35 : 36) + "px"; }
       }
     }
   }
@@ -1085,15 +1116,15 @@
     if (!n) { noTimeline(b); build(b, m, m.durationSec, w); return; }
     for (i = 0; i < list(tl.teams).length; i++) { g[tl.teams[i].team] = list(tl.teams[i].gold); }
     // the scale fits what happened: as many steps up and down as the lead needed
-    var lo = 0, hi = 0, q = 500, up, dn, U, H2 = 172, mid, k, gr, x, h, hit, c, top = 0, len = Math.max(m.durationSec, sec[n - 1]);
+    var lo = 0, hi = 0, q = 500, up, dn, U, H2 = 172 - CUT, mid, k, gr, x, h, hit, c, top = 0, len = Math.max(m.durationSec, sec[n - 1]);
     for (i = 0; i < n; i++) { v[i] = (g[M.mine][i] || 0) - (g[3 - M.mine][i] || 0); hi = Math.max(hi, v[i]); lo = Math.max(lo, -v[i]); }
     for (k = 0; Math.ceil(hi / q) + Math.ceil(lo / q) > 5; k++) { q *= k % 3 == 1 ? 2.5 : 2; }
     up = Math.max(1, Math.ceil(hi / q)); dn = Math.max(1, Math.ceil(lo / q)); U = H2 / (up + dn); mid = Math.round(up * U);
-    p = panel(b, "Vim advantage"); p.style.height = "291px"; p.style.marginBottom = "6px";
+    p = panel(b, "Vim advantage"); p.style.height = 291 - CUT + "px"; p.style.marginBottom = "6px";
     k = add(p.firstChild, "div", "more");
     var key = [["Kill", 0], ["Structure", 1], ["Well", 2], ["Guardian", 3]];
     for (j = 0; j < key.length; j++) { c = add(k, "span", "in"); mark(c, key[j][1], "#b9b7b4"); add(k, "span", "in", key[j][0]).style.margin = "0 0 0 6px"; if (j < 3) { k.lastChild.style.marginRight = "20px"; } }
-    gr = add(p, "div", ""); gr.id = "graph";
+    gr = add(p, "div", ""); gr.id = "graph"; gr.style.height = H2 + "px";
     for (i = -dn; i <= up; i++) {
       x = add(gr, "div", "axis" + (i ? "" : " zero")); x.style.top = Math.round(mid - i * U) + "px";
       x = add(gr, "div", "y", i ? short(Math.abs(q * i)) : "0"); x.style.top = (Math.round(mid - i * U) - 7) + "px";
@@ -1169,12 +1200,12 @@
   function metric(s, key) { return key == "gold" || key == "cs" ? s[key] : stat(key)(s); }
   function matchStats(b, m) {
     var L = add(b, "div", "panel col"), Q = add(b, "div", "panel rest bars"), i, r, k = METRICS[M.metric], ord = [], top = 1, any = false, x, f = k[2] ? secs : num;
-    L.style.cssText = "width:240px;height:448px;margin-right:6px"; Q.style.height = "448px";
+    L.style.cssText = "width:240px;height:" + (448 - CUT) + "px;margin-right:6px"; Q.style.height = 448 - CUT + "px";
     x = add(L, "div", ""); x.style.paddingTop = "8px";
     for (i = 0; i < METRICS.length; i++) {
       if (!METRICS[i]) { add(x, "div", "").style.height = "11px"; continue; }
       r = line(x, METRICS[i][1], null, (function (n) { return function () { M.metric = n; draw(true); }; })(i));
-      r.style.height = r.style.lineHeight = "25px"; if (i == M.metric) { r.className += " on"; } else { r.firstChild.className = ""; }
+      r.style.height = r.style.lineHeight = 25 - CUT / 17 + "px"; if (i == M.metric) { r.className += " on"; } else { r.firstChild.className = ""; }
     }
     for (i = 0; i < m.seats.length; i++) { r = metric(m.seats[i], k[0]); if (r != null) { any = true; top = Math.max(top, r); } ord.push([r, m.seats[i]]); }
     ord.sort(function (a, c) { return (c[0] == null ? -1 : c[0]) - (a[0] == null ? -1 : a[0]); });
@@ -1182,7 +1213,7 @@
     x = add(Q, "div", ""); x.style.paddingTop = "8px";
     for (i = 0; i < ord.length; i++) {
       var s = ord[i][1];
-      r = add(x, "div", "line" + (s.you ? " me" : "")); r.style.height = r.style.lineHeight = "43px";
+      r = add(x, "div", "line" + (s.you ? " me" : "")); r.style.height = r.style.lineHeight = 43 - CUT / 10 + "px";
       r.appendChild(portrait(s.noun, s.shaper, 30)); add(r, "span", "hi", s.shaper || "Unknown Shaper"); tip(r, seatName(s) + "\n" + METRICS[M.metric][1] + ": " + f(ord[i][0]));
       k = add(r, "div", "bar " + (s.team == M.mine ? "b1" : "b2")); k.style.top = "9px"; k.style.width = Math.max(2, Math.round(850 * (ord[i][0] || 0) / top)) + "px";
       k = add(r, "span", "hi", f(ord[i][0])); k.style.cssText = "position:absolute;top:0;font-size:15px;left:" + (232 + Math.round(850 * (ord[i][0] || 0) / top)) + "px";
@@ -1232,12 +1263,30 @@
     try { if (window.Client && window.Client.getLocalPlayerName) { return String(window.Client.getLocalPlayerName() || ""); } } catch (e) { }
     return "";
   }
+  // The width gives the page's zoom. The view's height is the screen's and not always 16:9 (a window that isn't, the menu's
+  // own rounding): a screen gives up to SLACK units of its height, and one in a lower view still is drawn smaller. So only
+  // the list of matches ever scrolls.
+  var ROOM = 0;
   function fit() {
     var w = window.innerWidth || document.documentElement.clientWidth || W;
-    var z = Math.max(0.6, Math.min(2.4, w / W));
+    var z = Math.max(0.6, Math.min(2.4, w / W)), cut;
     document.body.style.zoom = z;
     el("page").style.paddingTop = TOP + "px";
-    el("body").style.height = Math.max(100, Math.floor((window.innerHeight || 550) / z - TOP) - 35) + "px";
+    ROOM = Math.max(100, Math.floor((window.innerHeight || 550) / z - TOP) - 35);
+    el("body").style.height = ROOM + "px";
+    cut = Math.max(0, Math.min(SLACK, TALL - ROOM));
+    if (cut != CUT) {
+      CUT = cut;
+      if (KEPT.overview || KEPT[S.tab]) { dropAll(); draw(true); return; }
+    }
+    frame();
+  }
+  function frame() {
+    var long = !M && S.tab == "history", k = long ? 1 : Math.min(1, ROOM / (TALL - CUT)), b = el("body"), n = el("in");
+    b.className = long ? "long" : CUT ? "low" : "";
+    if (!long) { b.scrollTop = 0; }
+    n.style.zoom = k;
+    n.style.marginLeft = k < 1 ? Math.floor((W / k - W) / 2) + "px" : "0";
   }
   // The view reaches up to the lower edge of the screen's search field, so that the drawer hangs on it: where the field
   // is, and how far above the page's own top (which stays empty), in the page's units.

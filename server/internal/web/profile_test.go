@@ -54,7 +54,7 @@ func TestIsPicturePath(t *testing.T) {
 // What the client's web view (EAWebKit, 2014) can run: no newer syntax or layout, no SVG, nothing from another host.
 func TestProfilePage(t *testing.T) {
 	page := string(ProfilePage())
-	for _, s := range []string{"window.dgAsk", "window.dgProfile", "profile.json", "profilegames.json", "game.json", "profiletips.json"} {
+	for _, s := range []string{"window.dgAsk", "window.dgProfile", "profile.json", "profilegames.json", "game.json", "profiletips.json", "kept=1"} {
 		if !strings.Contains(page, s) {
 			t.Errorf("the page lacks %q", s)
 		}

@@ -259,6 +259,7 @@ func (bc *blazeConn) login(fr fire.Frame, raw []byte) {
 	}
 	f.logf("Blaze %s: login as %q (typed %q) to %s (%s)", bc.peer, name, mail, b.Tag, b.Gateway())
 	if up, s := bc.upstreamOf(); up != nil && s == f.current() && s.b.Tag == b.Tag && s.b.Gateway() == b.Gateway() {
+		s.ahead.setPlayer(name)
 		bc.awaitLogin(fr.ID, rememberFlag, name, pass)
 		if err := bc.writeUp(up, out); err != nil {
 			f.logf("Blaze %s: the server's connection failed: %v", bc.peer, err)
@@ -279,6 +280,7 @@ func (bc *blazeConn) login(fr fire.Frame, raw []byte) {
 		bc.errorReply(fr, asFrontError(err))
 		return
 	}
+	s.ahead.setPlayer(name)
 	bc.awaitLogin(fr.ID, rememberFlag, name, pass)
 	if _, err := up.Write(out); err != nil {
 		up.Close()
