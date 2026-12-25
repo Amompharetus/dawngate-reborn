@@ -453,7 +453,8 @@ func (c *Content) ClassOfNoun(id uint32) (string, bool) {
 // string, English) the game has. Build 854's client lists an item only when the string table of its longName
 // exists (Collection_GetAllAssetsOfType 0x0087B730), and shaper select shows no card for a shaper without its art;
 // the shapers without a title are exactly the ones without art: the five testing-only ones and the unreleased
-// Weaver ("Rezen") and WeaponMaster, which aren't testing-only. In content without any title (a hand-made file, or a dump made without the Locale) every item counts as listed.
+// WeaponMaster, which isn't testing-only. Weaver ("Rezen"), whom Reborn released, gets his title when the file is
+// loaded (releasedShapers). In content without any title (a hand-made file, or a dump made without the Locale) every item counts as listed.
 func (c *Content) Listed() func(Item) bool {
 	titled := false
 	if c != nil {
@@ -513,6 +514,7 @@ func Load(path string) (*Content, error) {
 	if c.Format != Format && c.Format != FormatB7c && c.Format != FormatB7a {
 		return nil, fmt.Errorf("content: %s: format %q, want %q (regenerate it with dgserver --make-content)", path, c.Format, Format)
 	}
+	c.applyReleased()
 	if err := c.index(); err != nil {
 		return nil, err
 	}
