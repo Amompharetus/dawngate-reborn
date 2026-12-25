@@ -318,6 +318,68 @@ package {
 
         private static const SPELL_SELECT_GAP:Number = 10;
 
+        // The Tab scoreboard at the HUD's size (Decade, 2026-12-25: "We still need to upscale the current version of
+        // the scoreboard to match with our current HUD changes"). The game draws it in fixed pixels made for a
+        // 1080-line screen, centred, so at 1440p it is small beside our HUD, which grows with the screen
+        // (HudKit.scale). Found on the stage by its rows (the hud3 layer, whichever movie holds it) and scaled about
+        // its own middle where it stands; nothing is moved to another parent (HudInfoPing and HudTeam find it by its
+        // children within a depth, and hit-test its rows through getBounds, which follows the scale). Its
+        // PositionOnScreen sets nothing (HUD_001's class), but whoever places it may set x and y again: a place that
+        // isn't ours becomes the new base. Capped to 92 % of the width and 82 % of the height.
+        private var board:DisplayObjectContainer = null;
+        private var boardKey:String = "";
+        private var boardBaseX:Number = 0, boardBaseY:Number = 0, boardSetX:Number = NaN, boardSetY:Number = NaN;
+
+        private function fitBoard():void {
+            try {
+                if ((board == null || board.stage == null) && frames % 30 == 23 && stage != null) {
+                    board = HudKit.findByChildren(stage, ["mcBlue0", "mcRed0", "mcCloseButton"], 9);
+                    boardSetX = boardSetY = NaN;
+                    boardKey = "";
+                    if (board != null) {
+                        HudKit.log("HUDPROBE scoreboard found " + board.name + " in " + (board.parent != null ? board.parent.name : "?") +
+                            " at " + Math.round(board.x) + "," + Math.round(board.y) + " scale " + board.scaleX);
+                    }
+                }
+                if (board == null || board.stage == null || !board.visible) {
+                    return;
+                }
+                if (frames % 6 != 3 && boardKey != "") {
+                    return; // every 6th frame, at once the first time
+                }
+                // a place we didn't set (first look, or the game placed it again) is the game's own
+                if (isNaN(boardSetX) || Math.abs(board.x - boardSetX) > 1 || Math.abs(board.y - boardSetY) > 1) {
+                    // whoever placed it placed it for scale 1 (it doesn't know ours)
+                    boardBaseX = board.x;
+                    boardBaseY = board.y;
+                    boardKey = "";
+                }
+                var lb:Rectangle = board.getBounds(board); // its own units: the same at every scale
+                if (lb.width < 50 || lb.height < 50) {
+                    return;
+                }
+                var W:Number = stage.stageWidth, H:Number = stage.stageHeight;
+                var k:Number = Math.max(1, HudKit.scale(stage, cfg));
+                k = Math.min(k, W * 0.92 / lb.width, H * 0.82 / lb.height);
+                k = Math.max(1, Math.round(k * 100) / 100);
+                var key:String = k + "|" + Math.round(boardBaseX) + "|" + Math.round(boardBaseY) + "|" + W + "x" + H;
+                if (key == boardKey) {
+                    return;
+                }
+                boardKey = key;
+                var cx:Number = lb.x + lb.width * 0.5, cy:Number = lb.y + lb.height * 0.5;
+                board.scaleX = board.scaleY = k;
+                board.x = Math.round(boardBaseX - cx * (k - 1));
+                board.y = Math.round(boardBaseY - cy * (k - 1));
+                boardSetX = board.x;
+                boardSetY = board.y;
+                HudKit.log("HUDPROBE scoreboard scale " + k + " size " + Math.round(lb.width) + "x" + Math.round(lb.height) +
+                    " base " + Math.round(boardBaseX) + "," + Math.round(boardBaseY) + " at " + Math.round(board.x) + "," + Math.round(board.y));
+            } catch (eB:Error) {
+                HudKit.fail("bar.scoreboard", eB);
+            }
+        }
+
         private function onFrame(e:Event):void {
             frames++;
             if (!hooked && !off && parent != null && !HudKit.spectating(parent)) {
@@ -355,6 +417,7 @@ package {
             }
             if (lastPl != null) {
                 placeSpellSelect();
+                fitBoard();
                 regenFollow();
                 if (hooked) {
                     bigCooldowns(lastS);
