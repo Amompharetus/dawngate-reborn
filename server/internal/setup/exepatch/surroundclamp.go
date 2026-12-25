@@ -7,13 +7,15 @@ import "bytes"
 // 2580x1451 on 3440x1440) so the windowed Dawngate lobby always fits cleanly above the taskbar.
 //
 // In Win32Window::UpdateWindowSizeAndPosition (0x00764170):
-//   - At 0x007641B5, mFullscreen ([esi+0x0c]) is already checked: fullscreen/borderless in-match
-//     returns early before reaching 0x007641E1, so this hook ONLY runs in windowed/lobby mode.
+//   - At 0x007641B5, mFullscreen ([esi+0x0c]) is already checked: a fullscreen match returns early
+//     before reaching 0x007641E1. A borderless match can still get here with the whole monitor as
+//     its rect (a player's 1920x1080 match came out as 1719x967 at 100,32: 15/16 of the area above
+//     a 48 px taskbar), so a rect that is exactly the monitor's is left alone (see 2).
 //   - At 0x007641E1 (9 bytes: 8b 56 40 8b 46 44 8b 4e 3c):
 //       mov edx, dword ptr [esi + 0x40]  ; mTop
 //       mov eax, dword ptr [esi + 0x44]  ; mRight
 //       mov ecx, dword ptr [esi + 0x3c]  ; mLeft
-//   - Hook 0x007641E1 into .dgx's surroundclamp2 cave:
+//   - Hook 0x007641E1 into .dgx's surroundclamp3 cave:
 //       1) Super-ultrawide aspect clamp:
 //          if width*9 > height*22 (aspect > 2.444, strictly wider than 21:9):
 //            newWidth = (height * 16) / 9; center horizontally within [mLeft, mRight].
@@ -21,6 +23,7 @@ import "bytes"
 //          Query MonitorFromWindow(mhWnd, MONITOR_DEFAULTTONEAREST) + GetMonitorInfoA -> rcWork,
 //          and AdjustWindowRectEx(&{0,0,0,0}, mWin32Style, FALSE, mWin32ExStyle) -> exact window chrome.
 //          Compute available client area: availW = workW - chromeW, availH = workH - chromeH.
+//          If the rect is exactly rcMonitor (borderless): leave it.
 //          If width > availW || height > availH:
 //            Scale (width, height) proportionally into 15/16 (93.75%) of (availW, availH) and
 //            center the outer window inside rcWork so the bottom chat/friends bar never hides
@@ -39,7 +42,7 @@ const (
 var surroundClampOrig = mustHex("8b5640" + "8b4644" + "8b4e3c")
 
 func surroundClampCode() []byte {
-	va, room, _ := dgxPieceAt("surroundclamp2")
+	va, room, _ := dgxPieceAt("surroundclamp3")
 	var c []byte
 	labels := map[string]int{}
 	type fixup struct {
@@ -72,7 +75,7 @@ func surroundClampCode() []byte {
 	label := func(name string) { labels[name] = len(c) }
 
 	// Prologue: preserve ebx, edi, ebp and allocate 0x38 bytes on stack (ebp = frame base):
-	//   [ebp+0x00..0x27] = MONITORINFO mi (cbSize=0x28, rcWork at +0x14..+0x20)
+	//   [ebp+0x00..0x27] = MONITORINFO mi (cbSize=0x28, rcMonitor at +0x04..+0x10, rcWork at +0x14..+0x20)
 	//   [ebp+0x28..0x37] = RECT chrome    (left=+0x28, top=+0x2c, right=+0x30, bottom=+0x34)
 	emit("535755")         // push ebx; push edi; push ebp
 	emit("83ec38")         // sub  esp, 0x38
@@ -122,6 +125,17 @@ func surroundClampCode() []byte {
 	emit("85c0")                   // test eax, eax
 	near("0f84", "done")           // jz   done
 
+	// A window whose rect is exactly the monitor's (borderless in a match) stays as it is
+	emit("8b463c3b4504")           // mov  eax, [esi+0x3c]; cmp eax, [ebp+0x04] ; mLeft == rcMonitor.left
+	short("75", "not_monitor")     // jne  not_monitor
+	emit("8b46403b4508")           // mov  eax, [esi+0x40]; cmp eax, [ebp+0x08] ; mTop == rcMonitor.top
+	short("75", "not_monitor")     // jne  not_monitor
+	emit("8b46443b450c")           // mov  eax, [esi+0x44]; cmp eax, [ebp+0x0c] ; mRight == rcMonitor.right
+	short("75", "not_monitor")     // jne  not_monitor
+	emit("8b46483b4510")           // mov  eax, [esi+0x48]; cmp eax, [ebp+0x10] ; mBottom == rcMonitor.bottom
+	near("0f84", "done")           // je   done
+
+	label("not_monitor")
 	// Measure exact outer window chrome via AdjustWindowRectEx(&{0,0,0,0}, mWin32Style, FALSE, mWin32ExStyle)
 	emit("31c0")                   // xor  eax, eax
 	emit("89452889452c894530894534") // chrome = {0,0,0,0}
@@ -209,7 +223,7 @@ func surroundClampCode() []byte {
 }
 
 func surroundClampSites() []dragGrabSite {
-	va, _, _ := dgxPieceAt("surroundclamp2")
+	va, _, _ := dgxPieceAt("surroundclamp3")
 	jmp := append(append([]byte{0xE9}, le32(va-(surroundClampSite+5))...), 0x90, 0x90, 0x90, 0x90)
 	return []dragGrabSite{
 		{surroundClampSite, surroundClampOrig, jmp},
@@ -231,7 +245,7 @@ func describeSurroundClamp(img *peImage, dgx string) string {
 		return "as-shipped"
 	}
 	if patched {
-		va, _, _ := dgxPieceAt("surroundclamp2")
+		va, _, _ := dgxPieceAt("surroundclamp3")
 		want := surroundClampCode()
 		if got, err := img.bytesAt(va, len(want)); err == nil && bytes.Equal(got, want) {
 			return "on"

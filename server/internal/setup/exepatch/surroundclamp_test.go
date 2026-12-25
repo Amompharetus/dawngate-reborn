@@ -1,6 +1,7 @@
 package exepatch
 
 import (
+	"bytes"
 	"encoding/hex"
 	"testing"
 )
@@ -27,5 +28,16 @@ func TestSurroundClamp(t *testing.T) {
 	}
 	if d0["surroundclamp"] != "as-shipped" {
 		t.Fatalf("orig surroundclamp = %q, want as-shipped", d0["surroundclamp"])
+	}
+}
+
+// The rect compare that leaves a borderless match alone comes right after GetMonitorInfoA's result check, before the
+// work-area clamp.
+func TestSurroundClampLeavesTheWholeMonitor(t *testing.T) {
+	code := surroundClampCode()
+	monitor := bytes.Index(code, mustHex("8b463c3b4504"))
+	clamp := bytes.Index(code, mustHex("8b4d1c2b4d14"))
+	if monitor < 0 || clamp < 0 || monitor > clamp {
+		t.Fatalf("whole-monitor check at %d, work-area clamp at %d", monitor, clamp)
 	}
 }
