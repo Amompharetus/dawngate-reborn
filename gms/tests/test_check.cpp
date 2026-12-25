@@ -526,3 +526,37 @@ GMS_TEST(CheckModesTwoAndOff) {
     CHECK_EQ(s.CheckTotals().invalid, uint64_t(mode == 2 ? 5 : 0));
   }
 }
+
+GMS_TEST(CheckPracticeVoiceCommands) {
+  auto sendVoice = [](uint32_t v) {
+    gms::ActionCommand c = Cmd(gms::kCmdVoiceLine);
+    c.value = v;
+    return V(gms::BuildActionCommand(c));
+  };
+  // Practice probe (1000) is always accepted so Custom/PvP clients are never flagged.
+  gms::check::SetPracticeCommandsAllowed(false);
+  CHECK(sendVoice(1000) == Verdict::kOk);
+  CHECK(sendVoice(1001) == Verdict::kInvalid);
+  CHECK(sendVoice(1041) == Verdict::kInvalid);
+  CHECK(sendVoice(1042) == Verdict::kInvalid);
+  CHECK(sendVoice(1043) == Verdict::kInvalid);
+  CHECK(sendVoice(100001) == Verdict::kInvalid);
+  CHECK(sendVoice(1100000) == Verdict::kInvalid);
+
+  // When Practice commands are allowed, 1001..1043 and 100001..1100000 are accepted.
+  gms::check::SetPracticeCommandsAllowed(true);
+  CHECK(sendVoice(1000) == Verdict::kOk);
+  CHECK(sendVoice(1001) == Verdict::kOk);
+  CHECK(sendVoice(1020) == Verdict::kOk);
+  CHECK(sendVoice(1021) == Verdict::kOk);
+  CHECK(sendVoice(1040) == Verdict::kOk);
+  CHECK(sendVoice(1041) == Verdict::kOk);
+  CHECK(sendVoice(1042) == Verdict::kOk);
+  CHECK(sendVoice(1043) == Verdict::kOk);
+  CHECK(sendVoice(1044) == Verdict::kInvalid);
+  CHECK(sendVoice(100000) == Verdict::kInvalid);
+  CHECK(sendVoice(100001) == Verdict::kOk);
+  CHECK(sendVoice(1100000) == Verdict::kOk);
+  CHECK(sendVoice(1100001) == Verdict::kInvalid);
+  gms::check::SetPracticeCommandsAllowed(false);
+}

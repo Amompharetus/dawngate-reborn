@@ -903,6 +903,22 @@ void ShaperSelect::Close(ConnId conn) {
   if (Player* p = ByConn(conn)) p->open = false;
 }
 
+bool ShaperSelect::UpdatePerkPage(uint8_t gameplayIndex, uint32_t pageId, uint32_t version,
+                                  std::vector<LoadoutAttribute> attributes, std::vector<uint32_t> modifiers) {
+  auto it = players_.find(gameplayIndex);
+  if (it == players_.end()) return false;
+  Player& p = it->second;
+  for (PerkPage& pg : p.content.pages) {
+    if (pg.id != pageId) continue;
+    pg.version = version;
+    pg.attributes = std::move(attributes);
+    pg.modifiers = std::move(modifiers);
+    if (p.rec.page == pageId) p.pageVersion = version;
+    return true;
+  }
+  return false;
+}
+
 std::vector<ShaperPick> ShaperSelect::Picks() const {
   std::vector<ShaperPick> out;
   for (const auto& kv : players_) {

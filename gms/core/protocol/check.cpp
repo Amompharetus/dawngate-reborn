@@ -1,6 +1,7 @@
 #include "core/protocol/check.h"
 
 #include <algorithm>
+#include <atomic>
 #include <cmath>
 #include <cstdarg>
 #include <cstdio>
@@ -16,6 +17,8 @@
 namespace gms::check {
 
 namespace {
+
+std::atomic<bool> g_practiceAllowed{false};
 
 // ActiveItems_SM_Map_V5.ItemSet (re/out/assetdata/ItemSet.json, 106 items) without the two debug consumables.
 const char* const kShopItemNames[] = {
@@ -123,6 +126,8 @@ Result CheckActionCommand(const uint8_t* body, size_t n, const Bounds& b) {
       if (c.value > 4) return Bad(Verdict::kInvalid, "ping type %u (0-4)", c.value);
       return Result();
     case kCmdVoiceLine:
+      if (c.value == kVoicePracticeProbe) return Result();
+      if (PracticeCommandsAllowed() && IsPracticeVoiceCommand(c.value)) return Result();
       if (!FindVoiceLine(c.value)) return Bad(Verdict::kInvalid, "voice line %u (0-5, 8-13)", c.value);
       return Result();
     default:  // 2 stop moving (its data is never written), 5 dance, 6 taunt, 8 stop, 11 hold
@@ -480,5 +485,9 @@ Stats Guard::TakeWindow() {
   std::swap(s, window_);
   return s;
 }
+
+void SetPracticeCommandsAllowed(bool allowed) { g_practiceAllowed.store(allowed, std::memory_order_relaxed); }
+
+bool PracticeCommandsAllowed() { return g_practiceAllowed.load(std::memory_order_relaxed); }
 
 }  // namespace gms::check

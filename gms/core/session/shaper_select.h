@@ -253,6 +253,9 @@ class ShaperSelect {
   void Tick(int64_t serverMs, ISender& out);
   // C0 01 went to this connection: its shaper select is gone; nothing more is sent to it.
   void Close(ConnId conn);
+  // Updates an existing perk page's version, attributes, and modifiers in place during Shaper Select.
+  bool UpdatePerkPage(uint8_t gameplayIndex, uint32_t pageId, uint32_t version,
+                      std::vector<LoadoutAttribute> attributes, std::vector<uint32_t> modifiers);
 
   int Phase() const { return phase_; }  // 0 until the first C8 02, then 1-4
   uint64_t PhaseEnd() const { return phaseEnd_; }

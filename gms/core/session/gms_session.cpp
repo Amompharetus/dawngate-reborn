@@ -1254,9 +1254,15 @@ bool GmsSession::Screen(Conn& c, uint8_t b, const uint8_t* body, size_t nb) {
     // HOSTHARD: pings and emotes have a rate; over it they are answered like a stale command (no kick: not a bad message)
     ActionCommand cmd;
     std::string error;
-    if (ParseActionCommand(body, nb, &cmd, &error) && !commRate_.Allow(c.slot.gameplayIndex, cmd.type, nowMs)) {
-      r.verdict = check::Verdict::kStale;
-      r.reason = std::string(ActionCommandName(cmd.type)) + " over the player's rate";
+    if (ParseActionCommand(body, nb, &cmd, &error)) {
+      const bool practiceCmd =
+          cmd.type == kCmdVoiceLine &&
+          (cmd.value == check::kVoicePracticeProbe ||
+           (check::PracticeCommandsAllowed() && check::IsPracticeVoiceCommand(cmd.value)));
+      if (!practiceCmd && !commRate_.Allow(c.slot.gameplayIndex, cmd.type, nowMs)) {
+        r.verdict = check::Verdict::kStale;
+        r.reason = std::string(ActionCommandName(cmd.type)) + " over the player's rate";
+      }
     }
   }
   const bool kick = guard_.Note(c.id, b, r.verdict, nowMs);

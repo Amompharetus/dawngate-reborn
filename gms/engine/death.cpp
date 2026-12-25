@@ -2025,6 +2025,17 @@ void AfterScheduler() {
   WatchRespawned();
 }
 
+bool InstantRespawn(int playerIndex) {
+  bool found = false;
+  for (Respawn& r : g_respawns) {
+    if (r.index == playerIndex) {
+      r.respawnMs = 0;
+      found = true;
+    }
+  }
+  return found;
+}
+
 bool GrantGold(int playerIndex, float amount, int luaSource, bool hide, std::uint32_t target, std::uint32_t killer) {
   if (!g_installed || !Ours() || amount <= 0.f) return false;
   PlayerView raw[10];

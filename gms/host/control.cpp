@@ -207,6 +207,18 @@ std::vector<dggms::control::HelloVerdict> TakeVerdicts() {
   return g_ctl->TakeVerdicts();
 }
 
+std::vector<dggms::control::SetPause> TakePauses() {
+  if (!g_ctl) return std::vector<dggms::control::SetPause>();
+  Locked lock;
+  return g_ctl->TakePauses();
+}
+
+std::vector<dggms::control::SetPerk> TakePerks() {
+  if (!g_ctl) return std::vector<dggms::control::SetPerk>();
+  Locked lock;
+  return g_ctl->TakePerks();
+}
+
 std::vector<Kick> TakeKicks() {
   std::vector<Kick> out;
   out.swap(g_kicks);

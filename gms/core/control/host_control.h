@@ -97,6 +97,9 @@ class HostControl {
   // SEATAUTH: asks dgserver who is behind a GMS connection (verifyHello); the answers, since the last call.
   void SendVerifyHello(const std::string& addr, int64_t user);
   std::vector<HelloVerdict> TakeVerdicts();
+  // Custom/Practice pause toggles and live Shaper Select perk page updates since the last call.
+  std::vector<SetPause> TakePauses();
+  std::vector<SetPerk> TakePerks();
 
   void Ready(int64_t port);
   void PlayerAdded(int64_t user, int64_t index);
@@ -157,6 +160,8 @@ class HostControl {
   std::vector<RemovePlayer> removed_;
   std::vector<PlayerRewards> rewards_;
   std::vector<HelloVerdict> verdicts_;
+  std::vector<SetPause> pauses_;
+  std::vector<SetPerk> perks_;
   std::string phase_ = kPhaseLoading;
   std::vector<int64_t> players_;
   std::map<int64_t, int64_t> shapers_;  // SHOPGUIDES: user -> locked-in Shaper Noun

@@ -187,6 +187,11 @@ struct Encoder {
     o.Set("user", Json::Int(m.user)).Set("reason", Json::Str(m.reason));
   }
   void operator()(const AbortGame& m) { o.Set("reason", Json::Str(m.reason)); }
+  void operator()(const SetPause& m) { o.Set("paused", Json::Bool(m.paused)); }
+  void operator()(const SetPerk& m) {
+    o.Set("i", Json::Int(m.index)).Set("p", Json::Int(m.page)).Set("v", Json::Int(m.version));
+    o.Set("a", Json::Str(m.attrs)).Set("m", Json::Str(m.mods));
+  }
   void operator()(const VerifyHello& m) { o.Set("addr", Json::Str(m.addr)).Set("user", Json::Int(m.user)); }  // SEATAUTH
   void operator()(const HelloVerdict& m) {
     o.Set("addr", Json::Str(m.addr)).Set("user", Json::Int(m.user)).Set("ok", Json::Bool(m.ok));
@@ -299,6 +304,8 @@ struct Namer {
   const char* operator()(const PlayerKarma&) { return "playerKarma"; }
   const char* operator()(const UpdateRoster&) { return "updateRoster"; }
   const char* operator()(const StartGame&) { return "startGame"; }
+  const char* operator()(const SetPause&) { return "setPause"; }
+  const char* operator()(const SetPerk&) { return "setPerk"; }
   const char* operator()(const SeatStats&) { return "seatStats"; }
   const char* operator()(const MatchTimeline&) { return "matchTimeline"; }
   const char* operator()(const VerifyHello&) { return "verifyHello"; }
@@ -774,6 +781,18 @@ bool Decode(std::string_view line, Message& out, std::string* err) {
   } else if (type == "abortGame") {
     AbortGame m;
     f.Str("reason", m.reason);
+    out = std::move(m);
+  } else if (type == "setPause") {
+    SetPause m;
+    f.Bool("paused", m.paused);
+    out = m;
+  } else if (type == "setPerk") {
+    SetPerk m;
+    f.Int("i", m.index);
+    f.Int("p", m.page);
+    f.Int("v", m.version);
+    f.Str("a", m.attrs);
+    f.Str("m", m.mods);
     out = std::move(m);
   } else if (type == "verifyHello") {  // SEATAUTH
     VerifyHello m;

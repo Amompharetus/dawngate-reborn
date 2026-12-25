@@ -78,6 +78,20 @@ unsigned LevelDataGeneration();
 // The two debug consumables of every ItemSet, which no shop offers (the table leaves them out too).
 bool IsDebugItemName(const std::string& name);
 
+// Practice mode chat commands encoded as kCmdVoiceLine values:
+//   1000            : silent practice-mode probe (always accepted so Custom/PvP clients are never flagged)
+//   1001..1020      : /level <1-20> (self)
+//   1021..1040      : /level bots <1-20>
+//   1041            : /respawn
+//   1042 / 1043     : /cooldownsoff and /cooldownson
+//   100001..1100000 : /vim <1-1000000>
+constexpr uint32_t kVoicePracticeProbe = 1000;
+inline bool IsPracticeVoiceCommand(uint32_t v) {
+  return (v >= 1001 && v <= 1043) || (v >= 100001 && v <= 1100000);
+}
+void SetPracticeCommandsAllowed(bool allowed);
+bool PracticeCommandsAllowed();
+
 // The status bits a client reports in PlayerStatusUpdate: 0x1 (with 0x400),
 // 0x80 clock synchronised, 0x400 level loaded, 0x10000/0x20000 match accepted/declined, 0x40000 left the game, 0x80000
 // ready for the karma vote. 0x4, 0x8, 0x10, 0x20 and 0x100 are the GMS's own (gone, skip shaper select, observer,

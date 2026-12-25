@@ -53,6 +53,9 @@ std::string StartPick();
 // SEATAUTH: verifyHello {addr, user}; the verdicts since the last call, for the session (GmsHostPoll).
 void VerifyHello(const std::string& addr, std::int64_t user);
 std::vector<dggms::control::HelloVerdict> TakeVerdicts();
+// Pause toggles and live Shaper Select perk page updates since the last call (GmsHostPoll).
+std::vector<dggms::control::SetPause> TakePauses();
+std::vector<dggms::control::SetPerk> TakePerks();
 // SEATAUTH: removePlayer with a kick's reason (PLAYER_KICKED): the session closes the user's connections, and in a started
 // game refuses its later HelloReqs (`bar`; in a custom game's lobby a kicked player may be let in again by a later roster).
 struct Kick {

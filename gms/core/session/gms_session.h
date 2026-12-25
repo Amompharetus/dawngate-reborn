@@ -201,6 +201,7 @@ class GmsSession final : public ISender {
   std::string State(ConnId conn) const;
   // The match's shaper select (D3-core); nullptr until the first HelloReq, or without one.
   const ShaperSelect* Shapers() const { return ss_.get(); }
+  ShaperSelect* ShapersMut() { return ss_.get(); }
 
   // G3a: the bookkeeping of which players a client has (its simulator's players). HelloPlayer names the client itself
   // and the players without a connection; PlayerJoined (0x86) adds one, PlayerDeparted (0x87) removes one. G3 decides

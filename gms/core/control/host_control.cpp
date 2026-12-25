@@ -111,6 +111,10 @@ void HostControl::Poll(int64_t nowMs) {
       rewards_.push_back(*pr);
     } else if (auto* hv = std::get_if<HelloVerdict>(&m)) {
       verdicts_.push_back(*hv);
+    } else if (auto* sp = std::get_if<SetPause>(&m)) {
+      pauses_.push_back(*sp);
+    } else if (auto* sk = std::get_if<SetPerk>(&m)) {
+      perks_.push_back(*sk);
     } else if (auto* ab = std::get_if<AbortGame>(&m)) {
       if (!abort_) {
         abort_ = true;
@@ -158,6 +162,18 @@ void HostControl::SendVerifyHello(const std::string& addr, int64_t user) {
 std::vector<HelloVerdict> HostControl::TakeVerdicts() {
   std::vector<HelloVerdict> out;
   out.swap(verdicts_);
+  return out;
+}
+
+std::vector<SetPause> HostControl::TakePauses() {
+  std::vector<SetPause> out;
+  out.swap(pauses_);
+  return out;
+}
+
+std::vector<SetPerk> HostControl::TakePerks() {
+  std::vector<SetPerk> out;
+  out.swap(perks_);
   return out;
 }
 

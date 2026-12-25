@@ -1,0 +1,97 @@
+name: build-dgsim
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'gms/**'
+      - 'docs/data/**'
+      - '.github/workflows/build-dgsim.yml'
+  pull_request:
+    branches: [main]
+    paths:
+      - 'gms/**'
+      - 'docs/data/**'
+      - '.github/workflows/build-dgsim.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: build-dgsim-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  RAKNET_COMMIT: 1a169895a900c9fc4841c556e16514182b75faf8
+  RAKNET_SHA256: 60b53557aa084fb5455c8e2e7efe309738dabe7f9db5c0bc103cf41c8f97c0e0
+
+jobs:
+  build-dgsim:
+    runs-on: windows-2022
+    timeout-minutes: 45
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+
+      - name: RakNet 4.081 (cache)
+        id: raknet-cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+        with:
+          path: tools/raknet/RakNet
+          key: raknet-${{ env.RAKNET_COMMIT }}
+
+      - name: RakNet 4.081 (download and verify)
+        if: steps.raknet-cache.outputs.cache-hit != 'true'
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          $zip = Join-Path $env:RUNNER_TEMP 'raknet.zip'
+          Invoke-WebRequest "https://github.com/facebookarchive/RakNet/archive/$env:RAKNET_COMMIT.zip" -OutFile $zip
+          $got = (Get-FileHash $zip -Algorithm SHA256).Hash.ToLower()
+          if ($got -ne $env:RAKNET_SHA256) { throw "RakNet archive SHA-256 $got, expected $env:RAKNET_SHA256" }
+          $tmp = Join-Path $env:RUNNER_TEMP 'raknet'
+          Expand-Archive $zip -DestinationPath $tmp
+          New-Item -ItemType Directory -Force tools/raknet | Out-Null
+          Move-Item (Join-Path $tmp "RakNet-$env:RAKNET_COMMIT") tools/raknet/RakNet
+
+      - name: Configure and build dgsim.dll (MSVC Win32)
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          cmake -S gms -B gms/build -G "Visual Studio 17 2022" -A Win32 "-DRAKNET_ROOT=$env:GITHUB_WORKSPACE/tools/raknet/RakNet"
+          cmake --build gms/build --config Release
+
+      - name: Run match host tests
+        run: |
+          gms/build/Release/gms_tests.exe
+          if ($LASTEXITCODE -ne 0) {
+            Write-Output '::warning title=gms_tests::gms_tests failed once, retrying once'
+            gms/build/Release/gms_tests.exe
+            if ($LASTEXITCODE -ne 0) { throw 'gms_tests failed twice' }
+          }
+          $PSNativeCommandUseErrorActionPreference = $true
+          gms/build/core/control/Release/dg_control_tests.exe
+
+      - name: Summarize build output
+        run: |
+          $dll = 'gms/build/Release/dgsim.dll'
+          $hash = (Get-FileHash $dll -Algorithm SHA256).Hash.ToLower()
+          $size = (Get-Item $dll).Length
+          @(
+            "### dgsim.dll (Win32 Release)",
+            "- Commit: ``$env:GITHUB_SHA``",
+            "- Size: ``$size`` bytes",
+            "- SHA-256: ``$hash``"
+          ) -join "`n" >> $env:GITHUB_STEP_SUMMARY
+          Write-Output "dgsim.dll: $size bytes, sha256=$hash"
+
+      - name: Upload dgsim.dll artifact
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: dgsim-dll
+          path: |
+            gms/build/Release/dgsim.dll
+            gms/build/Release/dgsim.dll.stamp
+          if-no-files-found: error
+          retention-days: 30

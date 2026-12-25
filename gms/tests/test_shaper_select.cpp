@@ -1900,3 +1900,40 @@ GMS_TEST(ShaperSelectSkinIdleEndsThePhase) {
   SkinPhaseEnd(6000, {5000}, &sent);
   CHECK(std::find(sent.begin(), sent.end(), "c801983a00000000000003000000") != sent.end());
 }
+
+GMS_TEST(ShaperSelectUpdatePerkPageInPlace) {
+  QuietLog log;
+  gms::ShaperSelectConfig cfg;
+  cfg.timers = Timers(30000, 30000, 30000, 16);
+  gms::ShaperSelectPlayer me;
+  me.gameplayIndex = 0;
+  me.team = 1;
+  me.content.list = {Entry(kGunman, 0x20)};
+  gms::PerkPage pg;
+  pg.id = 5;
+  pg.version = 1;
+  pg.attributes.push_back({0, 1, 10.0f});
+  me.content.pages.push_back(pg);
+  cfg.players.push_back(me);
+
+  gms::ShaperSelect ss(cfg);
+  const gms::ConnId human = 91;
+  ss.AddHuman(human, 0, 1);
+  RecordingSender out;
+  ss.OnReady(human, 1000, out);
+  Msg(ss, human, Req(gms::kShaperPerkPage, 5), 1100, out);
+
+  // Live edit updates page 5 to version 2 with new attributes and modifiers.
+  CHECK(ss.UpdatePerkPage(0, 5, 2, {{2, 1, 55.0f}}, {0xAABBCCDDu}));
+  CHECK(!ss.UpdatePerkPage(0, 99, 2, {}, {}));
+  CHECK(!ss.UpdatePerkPage(7, 5, 2, {}, {}));
+
+  const auto picks = ss.Picks();
+  CHECK_EQ(picks.size(), size_t{1});
+  CHECK_EQ(picks[0].page, uint32_t{5});
+  CHECK_EQ(picks[0].pageVersion, uint32_t{2});
+  CHECK_EQ(picks[0].loadout.size(), size_t{1});
+  CHECK_EQ(picks[0].loadout[0].attribute, uint8_t{2});
+  CHECK_EQ(picks[0].modifiers.size(), size_t{1});
+  CHECK_EQ(picks[0].modifiers[0], uint32_t{0xAABBCCDDu});
+}

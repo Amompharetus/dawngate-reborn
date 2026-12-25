@@ -719,6 +719,27 @@ constexpr std::uintptr_t kItemPath = 0x1C;
 using SetAvailableGoldFn = void(__thiscall*)(void* player, float gold);
 inline SetAvailableGoldFn SetAvailableGold = At<SetAvailableGoldFn>(0x009111C0);
 constexpr unsigned char kSetAvailableGoldBytes[] = {0xF3, 0x0F, 0x10, 0x44, 0x24, 0x04, 0x0F, 0x2F};
+// Live Vim cap sites in LabsPlayer_AddGold inner (0x00912583) and LabsPlayer_SetAvailableGold (0x009111C6):
+// both execute `comiss xmm0, dword ptr [0x011BBB48]` (7 bytes) right before storing mAvailableGold.
+constexpr std::uintptr_t kAddGoldCapSite = 0x00912583;
+constexpr std::uintptr_t kSetGoldCapSite = 0x009111C6;
+constexpr unsigned char kGoldCapSiteBytes[] = {0x0F, 0x2F, 0x05, 0x48, 0xBB, 0x1B, 0x01};
+// GameSimulator_SetSimTimePaused (0x008F9AE0, cdecl (sim, paused)): pauses or resumes simulation time.
+using SetSimTimePausedFn = void(__cdecl*)(void* sim, bool paused);
+inline SetSimTimePausedFn SetSimTimePaused = At<SetSimTimePausedFn>(0x008F9AE0);
+// Practice command helpers (match host Dawngate.exe fixed VAs):
+using GetLevelUpTuningFn = void*(__cdecl*)();
+inline GetLevelUpTuningFn GetLevelUpTuning = At<GetLevelUpTuningFn>(0x009106D0);
+using MaxAbilityRankForLevelFn = std::uint32_t(__cdecl*)(void* player, int slot);
+inline MaxAbilityRankForLevelFn MaxAbilityRankForLevel = At<MaxAbilityRankForLevelFn>(0x009136A0);
+using GetAbilitySlotFn = std::int32_t(__cdecl*)(void* player, std::uint32_t abilityId);
+inline GetAbilitySlotFn GetAbilitySlot = At<GetAbilitySlotFn>(0x00911CE0);
+using SetAbilityRankFn = void(__cdecl*)(std::uint32_t creatureId, std::uint32_t guid, std::uint32_t rank);
+inline SetAbilityRankFn SetAbilityRank = At<SetAbilityRankFn>(0x00907B20);
+using SetCooldownRemainingFn = void(__thiscall*)(void* abilityMgr, std::uint32_t abilityId, std::int32_t ms);
+inline SetCooldownRemainingFn SetCooldownRemaining = At<SetCooldownRemainingFn>(0x00909230);
+using RecalcAttributesFn = void(__thiscall*)(void* attributeData);
+inline RecalcAttributesFn RecalcAttributes = At<RecalcAttributesFn>(0x008D9840);
 namespace itemdata {
 constexpr std::uintptr_t kCheatItem = 0xB4;
 }  // namespace itemdata

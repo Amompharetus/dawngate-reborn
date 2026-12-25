@@ -107,6 +107,8 @@ void OnDeath(void* victim, void* killer, std::uint32_t killerId, void* snapshot,
 // After each GearsLua_TickThreads (server simulator bound): the due instance ends, then the due respawns (D1g) and the
 // respawned creatures' follow-up log.
 void AfterScheduler();
+// Practice mode /respawn: marks any pending respawn for `playerIndex` due immediately (next AfterScheduler revives it).
+bool InstantRespawn(int playerIndex);
 
 // Gold through LabsPlayer_GrantGold (so OnGrantGold runs): `luaSource` is nGoldSourceType's value.
 bool GrantGold(int playerIndex, float amount, int luaSource, bool hide, std::uint32_t target, std::uint32_t killer);

@@ -1577,6 +1577,40 @@ static void TestFeaturesWithout(const std::string& examplesPath) {
   CHECK(Encode(none).find("features") == std::string::npos);
 }
 
+static void TestSetPauseAndSetPerk() {
+  // SetPause encode/decode round-trip matching Go gmshost.SetPause JSON.
+  {
+    const std::string line = Encode(SetPause{true});
+    CHECK_STR(line, "{\"t\":\"setPause\",\"paused\":true}\n");
+    Message m;
+    std::string err;
+    CHECK(Decode(line, m, &err));
+    const auto* sp = std::get_if<SetPause>(&m);
+    CHECK(sp != nullptr && sp->paused);
+    CHECK_STR(TypeName(m), "setPause");
+  }
+  {
+    Message m;
+    std::string err;
+    CHECK(Decode("{\"t\":\"setPause\",\"paused\":false}\n", m, &err));
+    const auto* sp = std::get_if<SetPause>(&m);
+    CHECK(sp != nullptr && !sp->paused);
+  }
+  // SetPerk encode/decode round-trip matching Go gmshost.SetPerk JSON (i, p, v, a, m).
+  {
+    SetPerk orig{2, 7, 11, "000100000000803f", "78563412"};
+    const std::string line = Encode(orig);
+    CHECK_STR(line, "{\"t\":\"setPerk\",\"i\":2,\"p\":7,\"v\":11,\"a\":\"000100000000803f\",\"m\":\"78563412\"}\n");
+    Message m;
+    std::string err;
+    CHECK(Decode(line, m, &err));
+    const auto* sk = std::get_if<SetPerk>(&m);
+    CHECK(sk != nullptr && sk->index == 2 && sk->page == 7 && sk->version == 11 && sk->attrs == orig.attrs &&
+          sk->mods == orig.mods);
+    CHECK_STR(TypeName(m), "setPerk");
+  }
+}
+
 int main(int argc, char** argv) {
   std::string examples = argc > 1 ? argv[1] : DG_CONTROL_EXAMPLES;
   TestJsonParse();
@@ -1598,6 +1632,7 @@ int main(int argc, char** argv) {
   TestFeaturesWithout(examples);         // MAPRULES8
   TestHostControlMapRules2(examples);    // WINBIND-B
   TestHostControlLongLines(examples);    // CTLLINE
+  TestSetPauseAndSetPerk();
   std::printf("%d checks, %d failed\n", g_checks, g_failed);
   return g_failed == 0 ? 0 : 1;
 }

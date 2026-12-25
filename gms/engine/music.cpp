@@ -101,11 +101,11 @@ bool SehReadSeat(void* sim, int seat, SeatSnapshot* out) {
     out->present = true;
     out->team = static_cast<int>(Field<unsigned char>(p, player::kTeam));
     out->kills = static_cast<int>(Field<unsigned>(p, player::kKills));
-    const std::uint32_t cid = Field<std::uint32_t>(p, player::kCreatureId);
-    void* obj = cid ? FindObject(sim, cid) : nullptr;
+    const std::uint32_t cid = Field<std::uint32_t>(p, player::kCurrentCreature);
+    void* obj = cid ? GetObjectById(cid) : nullptr;
     if (obj) {
       void* cd = Field<void*>(obj, gobj::kCombatant);
-      const float hp = cd ? Field<float>(cd, combatant::kHp) : 0.f;
+      const float hp = cd ? Field<float>(cd, combatant::kHitPoints) : 0.f;
       out->alive = hp > 0.f;
     }
     return true;
@@ -164,7 +164,7 @@ TeamState EvaluateTeamState(float advantage, TeamState current) {
 
 bool Enabled() {
   if (g_enabled < 0) {
-    g_enabled = host::OptionInt("dynamic_music", 1) != 0 ? 1 : 0;
+    g_enabled = HostOptionInt("dynamic_music", 1) != 0 ? 1 : 0;
     Log("music: dynamic in-game music %s ([host] dynamic_music)", g_enabled ? "enabled" : "OFF");
   }
   return g_enabled != 0;

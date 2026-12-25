@@ -80,6 +80,25 @@ namespace {
 // select. A practice group's game is a custom game to the server ("custom"), not this.
 bool SoloPractice() { return hostctl::Active() && hostctl::HasGame() && hostctl::Game().mode == "practice"; }
 
+std::vector<std::uint8_t> DecodeHexBytes(const std::string& hex) {
+  std::vector<std::uint8_t> out;
+  const std::size_t pairs = hex.size() / 2;
+  out.reserve(pairs);
+  auto nibble = [](char c) -> int {
+    if (c >= '0' && c <= '9') return c - '0';
+    if (c >= 'a' && c <= 'f') return c - 'a' + 10;
+    if (c >= 'A' && c <= 'F') return c - 'A' + 10;
+    return -1;
+  };
+  for (std::size_t i = 0; i < pairs; ++i) {
+    const int hi = nibble(hex[i * 2]);
+    const int lo = nibble(hex[i * 2 + 1]);
+    if (hi < 0 || lo < 0) return {};
+    out.push_back(static_cast<std::uint8_t>((hi << 4) | lo));
+  }
+  return out;
+}
+
 // ---------------------------------------------------------------------------------------------
 // Engine calls under SEH (functions with __try can't hold C++ objects). Each logs an exception and reports failure;
 // the session goes on. The player calls bind the server simulator first (BoundTo below): the player pool is the
@@ -1616,6 +1635,7 @@ class ServerMatch final : public gms::IMatch, public gms::check::IWorld {
     botStepMs_ = botStepMs;
     botLockMs_ = botLockMs;
   }
+  void* Sim() const { return sim_; }
   int PicksWritten() const { return picksWritten_; }
   // D8-live: the post-game's timings and rewards ([host] postgame_*, rewards), whether the world is replicated after the
   // end ([host] postgame_replicate), the session clock's zero (C1 02's server ms) and the seed of the rewards' base
@@ -4894,6 +4914,7 @@ bool GmsHostStart(void* sim, void* levelAsset, const char* levelName, unsigned s
   }
   g->tx.ep = &g->ep;  // Q3c: the session sends through the timed transport (perf's traffic and answers)
   g->tx.match = g->match.get();
+  gms::check::SetPracticeCommandsAllowed((match::Descriptors() & 0x18u) != 0);
   g->session.reset(new gms::GmsSession(g->tx, *g->match, so, g->start));
   g->session->SetServerClock([m = g->match.get()]() -> int64_t { return m->ServerClockMs(); });
   g_gms = g;
@@ -4925,6 +4946,38 @@ void GmsHostPoll() {
     for (const auto& v : hostctl::TakeVerdicts())
       g->session->OnHelloVerdict(v.addr, static_cast<std::uint64_t>(v.user), v.ok);
     for (const auto& k : hostctl::TakeKicks()) g->session->KickUser(static_cast<std::uint64_t>(k.user), k.reason, k.bar);
+    for (const auto& sp : hostctl::TakePauses()) cmds::SetPaused(g->match->Sim(), sp.paused);
+    for (const auto& sk : hostctl::TakePerks()) {
+      const std::vector<std::uint8_t> ab = DecodeHexBytes(sk.attrs);
+      const std::vector<std::uint8_t> mb = DecodeHexBytes(sk.mods);
+      std::vector<gms::LoadoutAttribute> attrs;
+      attrs.reserve(ab.size() / 8);
+      for (std::size_t off = 0; off + 8 <= ab.size(); off += 8) {
+        gms::LoadoutAttribute a;
+        a.attribute = ab[off];
+        a.op = ab[off + 1];
+        std::memcpy(&a.value, ab.data() + off + 4, 4);
+        attrs.push_back(a);
+      }
+      std::vector<std::uint32_t> mods;
+      mods.reserve(mb.size() / 4);
+      for (std::size_t off = 0; off + 4 <= mb.size(); off += 4) {
+        std::uint32_t id = 0;
+        std::memcpy(&id, mb.data() + off, 4);
+        mods.push_back(id);
+      }
+      const std::size_t nattrs = attrs.size();
+      const std::size_t nmods = mods.size();
+      bool ok = false;
+      if (sk.index >= 0 && sk.index < 10 && g->session->ShapersMut()) {
+        ok = g->session->ShapersMut()->UpdatePerkPage(
+            static_cast<std::uint8_t>(sk.index), static_cast<std::uint32_t>(sk.page),
+            static_cast<std::uint32_t>(sk.version), std::move(attrs), std::move(mods));
+      }
+      Log("control: <- setPerk idx=%u page=%u ver=%u attrs=%zu mods=%zu ok=%u",
+          static_cast<unsigned>(sk.index), static_cast<unsigned>(sk.page), static_cast<unsigned>(sk.version),
+          nattrs, nmods, ok ? 1u : 0u);
+    }
     g->packets += static_cast<unsigned>(gms::PumpEndpoint(g->ep, *g->session, g->start, timing));
     g->session->Tick();
   }

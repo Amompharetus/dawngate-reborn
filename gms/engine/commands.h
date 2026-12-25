@@ -144,4 +144,7 @@ bool GrantGoldNow(void* sim, unsigned index, float amount, const char* source);
 // object within it. Lines "items: report <label> player <i> ..."; re/scripts/item_catalog.py verify reads them.
 bool ItemReportNow(void* sim, unsigned index, const char* label, float nearRadius);
 
+// Toggles simulation pause via GameSimulator_SetSimTimePaused and broadcasts kGmsPauseMsgs to all players and spectators.
+void SetPaused(void* sim, bool paused);
+
 }  // namespace cmds

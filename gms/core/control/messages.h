@@ -313,6 +313,21 @@ struct AbortGame {
   std::string reason;
 };
 
+// server -> host: toggle simulation pause and notify all connected clients (players and spectators).
+struct SetPause {
+  bool paused = false;
+};
+
+// server -> host: update a player's perk page stats and modifiers in place during Shaper Select.
+// JSON fields (i, p, v, a, m) match server/internal/gmshost/proto.go SetPerk.
+struct SetPerk {
+  int64_t index = 0;    // gameplay index 0-9
+  int64_t page = 0;     // SUMM.PID
+  int64_t version = 0;  // SUMM.VERS
+  std::string attrs;    // hex: 8 B LE per LoadoutAttribute {u8 attr, u8 op, u16 pad, f32 val}
+  std::string mods;     // hex: 4 B LE per modifier SPID
+};
+
 // host -> server (SEATAUTH): who is behind this GMS connection? `addr` is the connection's address as the host sees it
 // ("ip:port"), `user` the id its HelloReq claims. The host holds the HelloReq until the verdict. Go: gmshost.VerifyHello.
 struct VerifyHello {
@@ -438,7 +453,8 @@ struct MatchTimeline {
 
 using Message = std::variant<Hello, CreateGame, GameReady, AddPlayer, DisconnectPlayer, GMSUpdate, PlayerFinish,
                              FinishGame, GMSError, LogoutGMS, RemovePlayer, AbortGame, PlayerRewards, PlayerKarma,
-                             UpdateRoster, StartGame, SeatStats, MatchTimeline, VerifyHello, HelloVerdict>;
+                             UpdateRoster, StartGame, SetPause, SetPerk, SeatStats, MatchTimeline, VerifyHello,
+                             HelloVerdict>;
 
 // TypeName returns a message's "t".
 const char* TypeName(const Message& m);

@@ -25,6 +25,7 @@
 #include "game.h"
 #include "hook.h"
 #include "log.h"
+#include "match.h"
 #include "matchrec.h"
 #include "matchstats.h"
 #include "perf.h"
@@ -429,6 +430,225 @@ int DecideQueuedMove(void* queue) {
 }
 
 int g_decideAnswer;  // DecideQueuedMove's answer across the stub's popad
+float g_maxLiveVim = 1000000.0f;  // Hard live Vim cap (LabsPlayer_AddGold / LabsPlayer_SetAvailableGold)
+std::uint32_t g_noCdMask = 0;     // Practice mode /cooldownsoff bitmask (bit i = player index i)
+
+bool IsPracticeMatch() { return (match::Descriptors() & 0x18u) != 0; }
+
+// Hard live Vim cap (1,000,000.0f) detours for LabsPlayer_AddGold inner (0x00912583) and
+// LabsPlayer_SetAvailableGold (0x009111C6). Clamps xmm0 to g_maxLiveVim, runs the original
+// `comiss xmm0, dword ptr [0x011BBB48]` without clobbering registers or EFLAGS, and resumes.
+__declspec(naked) void AddGoldCapStub() {
+  __asm {
+    minss xmm0, g_maxLiveVim
+    push eax
+    mov eax, 0x011BBB48
+    comiss xmm0, dword ptr [eax]
+    pop eax
+    push 0x0091258A
+    ret
+  }
+}
+
+__declspec(naked) void SetGoldCapStub() {
+  __asm {
+    minss xmm0, g_maxLiveVim
+    push eax
+    mov eax, 0x011BBB48
+    comiss xmm0, dword ptr [eax]
+    pop eax
+    push 0x009111CD
+    ret
+  }
+}
+
+bool SehSetSimPaused(void* sim, bool paused) {
+  __try {
+    SetSimTimePaused(sim, paused);
+    return true;
+  } __except (SehNote(GetExceptionInformation(), "SetSimTimePaused")) {
+    return false;
+  }
+}
+
+struct LevelChangeResult {
+  std::uint32_t oldLevel = 0;
+  std::uint32_t newLevel = 0;
+  std::uint32_t ap = 0;
+  std::uint32_t sp = 0;
+  std::uint32_t ranks[4] = {};
+};
+
+bool SehSetPlayerLevel(void* player, void* object, std::uint32_t targetLevel, LevelChangeResult* out) {
+  __try {
+    if (!player) return false;
+    void* tuningAsset = GetLevelUpTuning();
+    if (!tuningAsset) return false;
+    char* tuningData = Field<char*>(tuningAsset, asset::kData);
+    if (!tuningData) return false;
+    const std::uint32_t entryCount = Field<std::uint32_t>(tuningData, 0x04);
+    if (entryCount < 2) return false;
+    const std::uint32_t maxLevel = entryCount - 1;
+    if (targetLevel < 1) return false;
+    if (targetLevel > maxLevel) targetLevel = maxLevel;
+    const char* entries = Field<const char*>(tuningData, 0x00);
+    if (!entries) return false;
+
+    std::uint32_t totalAP = 0;
+    std::uint32_t totalSP = 0;
+    for (std::uint32_t lv = 1; lv <= targetLevel; ++lv) {
+      const char* e = entries + static_cast<std::size_t>(lv) * 12u;
+      totalAP += Field<std::uint32_t>(e, 4);
+      totalSP += Field<std::uint32_t>(e, 8);
+    }
+    const float targetXP = Field<float>(entries + static_cast<std::size_t>(targetLevel) * 12u, 0);
+
+    const std::uint32_t oldLevel = Field<std::uint32_t>(player, player::kLevel);
+    std::uint32_t oldRanks[4];
+    for (int s = 0; s < 4; ++s) {
+      oldRanks[s] = Field<std::uint32_t>(player, player::kAbilityRanks + static_cast<std::uintptr_t>(3 + s) * 4u);
+    }
+
+    Field<float>(player, player::kXp) = targetXP;
+    Field<std::uint32_t>(player, player::kLevel) = targetLevel;
+
+    for (int slot = 3; slot <= 6; ++slot) {
+      const std::uint32_t maxRank = MaxAbilityRankForLevel(player, slot);
+      std::uint32_t& rk = Field<std::uint32_t>(player, player::kAbilityRanks + static_cast<std::uintptr_t>(slot) * 4u);
+      if (rk > maxRank) rk = maxRank;
+    }
+
+    for (;;) {
+      std::uint32_t spent = 0;
+      for (int slot = 3; slot <= 6; ++slot) {
+        spent += Field<std::uint32_t>(player, player::kAbilityRanks + static_cast<std::uintptr_t>(slot) * 4u);
+      }
+      if (spent <= totalAP) {
+        Field<std::uint32_t>(player, player::kAbilityPoints) = totalAP - spent;
+        break;
+      }
+      bool trimmed = false;
+      for (int slot = 6; slot >= 3; --slot) {
+        std::uint32_t& rk =
+            Field<std::uint32_t>(player, player::kAbilityRanks + static_cast<std::uintptr_t>(slot) * 4u);
+        if (rk > 0) {
+          --rk;
+          trimmed = true;
+          break;
+        }
+      }
+      if (!trimmed) {
+        Field<std::uint32_t>(player, player::kAbilityPoints) = totalAP;
+        break;
+      }
+    }
+
+    const std::uint32_t creatureId = Field<std::uint32_t>(player, player::kCurrentCreature);
+    if (creatureId != 0) {
+      for (int s = 0; s < 4; ++s) {
+        const std::uint32_t newRank =
+            Field<std::uint32_t>(player, player::kAbilityRanks + static_cast<std::uintptr_t>(3 + s) * 4u);
+        if (newRank != oldRanks[s]) {
+          const std::uint32_t guid = GetAbilityInSlot(player, 3 + s, 0);
+          if (guid != 0) SetAbilityRank(creatureId, guid, newRank);
+        }
+      }
+    }
+
+    // Reconcile mSpellPoints: count owned spells in inventory slots 6, 7, 8 (+0x18C, stride 0x24).
+    std::uint32_t ownedSpells = 0;
+    for (int i = 0; i < 3; ++i) {
+      const char* slotPtr = static_cast<const char*>(player) + 0x18Cu + static_cast<std::size_t>(i) * 0x24u;
+      if (Field<std::uint32_t>(slotPtr, 0x00) != 0 && Field<std::int32_t>(slotPtr, 0x18) > 0) {
+        ++ownedSpells;
+      }
+    }
+    Field<std::uint32_t>(player, player::kSpellPoints) = (totalSP > ownedSpells) ? (totalSP - ownedSpells) : 0u;
+
+    if (object) {
+      void* attrData = Field<void*>(object, gobj::kAttributes);
+      if (attrData) RecalcAttributes(attrData);
+    }
+
+    if (out) {
+      out->oldLevel = oldLevel;
+      out->newLevel = Field<std::uint32_t>(player, player::kLevel);
+      out->ap = Field<std::uint32_t>(player, player::kAbilityPoints);
+      out->sp = Field<std::uint32_t>(player, player::kSpellPoints);
+      for (int s = 0; s < 4; ++s) {
+        out->ranks[s] =
+            Field<std::uint32_t>(player, player::kAbilityRanks + static_cast<std::uintptr_t>(3 + s) * 4u);
+      }
+    }
+    return true;
+  } __except (SehNote(GetExceptionInformation(), "SetPlayerLevel")) {
+    return false;
+  }
+}
+
+bool SehGrantPlayerVim(void* player, std::uint32_t requested, std::uint32_t* grantedOut) {
+  __try {
+    if (!player || requested == 0) {
+      if (grantedOut) *grantedOut = 0;
+      return false;
+    }
+    const int curVim = static_cast<int>(Field<float>(player, player::kAvailableGold));
+    if (curVim >= 1000000) {
+      if (grantedOut) *grantedOut = 0;
+      return true;
+    }
+    const std::uint32_t headroom = static_cast<std::uint32_t>(1000000 - curVim);
+    const std::uint32_t total = (requested > headroom) ? headroom : requested;
+    std::uint32_t rem = total;
+    while (rem > 0) {
+      const std::uint32_t step = (rem > 50000u) ? 50000u : rem;
+      rem -= step;
+      GrantGold(player, static_cast<float>(step), 0.f, false,
+                static_cast<unsigned>(kGoldSourceCheat) + kGoldSourceOffset, 0, 0, 0);
+    }
+    if (grantedOut) *grantedOut = total;
+    return true;
+  } __except (SehNote(GetExceptionInformation(), "GrantPlayerVim")) {
+    if (grantedOut) *grantedOut = 0;
+    return false;
+  }
+}
+
+void SehClearPlayerCooldowns(void* sim, unsigned index) {
+  __try {
+    if (!sim || index >= kMaxPlayers) return;
+    void* player = GetPlayerByIndex(sim, index);
+    if (!player) return;
+    const std::uint32_t creatureId = Field<std::uint32_t>(player, player::kCurrentCreature);
+    void* obj = creatureId ? GetObjectById(creatureId) : nullptr;
+    if (!obj) return;
+    void* abilityMgr = Field<void*>(obj, obj::kAbilityData);
+    if (!abilityMgr) return;
+    void** buckets = Field<void**>(abilityMgr, 0x134);
+    const std::uint32_t nbuckets = Field<std::uint32_t>(abilityMgr, 0x138);
+    if (!buckets || nbuckets == 0 || nbuckets > 4096) return;
+    const std::uint64_t now = GetTimeMs(sim);
+
+    std::uint32_t ids[32];
+    unsigned count = 0;
+    for (std::uint32_t b = 0; b < nbuckets && count < 32; ++b) {
+      for (void* node = buckets[b]; node && count < 32; node = Field<void*>(node, 0x28)) {
+        const std::uint64_t endTime = Field<std::uint64_t>(node, 0x10);
+        if (endTime <= now) continue;
+        const std::uint32_t abId = Field<std::uint32_t>(node, 0x00);
+        const std::int32_t slot = GetAbilitySlot(player, abId);
+        // Clear Ward, Q/W/E/R, items, and spells (slots 2..17); skip Basic Attack (0), Recall (1), passives (-1).
+        if (slot >= 2 && slot <= 17) {
+          ids[count++] = abId;
+        }
+      }
+    }
+    for (unsigned k = 0; k < count; ++k) {
+      SetCooldownRemaining(abilityMgr, ids[k], 0);
+    }
+  } __except (SehNote(GetExceptionInformation(), "ClearPlayerCooldowns")) {
+  }
+}
 
 // Jumped to from 0x0092396D (TickPlayer's queued-move step; the 16 bytes there are game.h's kQueuedMoveBranchBytes):
 // does the replaced `mov eax,[esp+27Ch]` (the queue), asks DecideQueuedMove with every register kept, then either runs
@@ -1135,6 +1355,14 @@ bool Install(const Options& options) {
                   reinterpret_cast<void*>(&MoveTakeoverStub));
   if (!takeoverPatched) Log("commands: TickPlayer's queued-move step at %08X has other bytes; D7c's takeover off",
                             static_cast<unsigned>(kQueuedMoveBranch));
+  const bool addGoldCapped = HookReplace(kAddGoldCapSite, kGoldCapSiteBytes, sizeof kGoldCapSiteBytes,
+                                         reinterpret_cast<void*>(&AddGoldCapStub));
+  const bool setGoldCapped = HookReplace(kSetGoldCapSite, kGoldCapSiteBytes, sizeof kGoldCapSiteBytes,
+                                         reinterpret_cast<void*>(&SetGoldCapStub));
+  Log("gold: live Vim cap 1000000 %s (AddGold=%d, SetAvailableGold=%d)",
+      (addGoldCapped && setGoldCapped) ? "installed" : "PARTIAL/FAILED", addGoldCapped ? 1 : 0,
+      setGoldCapped ? 1 : 0);
+  g_noCdMask = 0;
   g_installed = true;
   Log("commands: installed (send stub 0x008F9090 replaced, 0x008F0110 detoured); behavior tree %d, locomotion "
       "updates %d, FoW updates %d, item transactions %d (effect check %d), emotes and voice lines %d; D7c: queued-move "
@@ -1263,6 +1491,64 @@ bool OnClientMessage(void* sim, unsigned index, std::uint8_t wire, const std::ui
         return true;
       case gms::kCmdVoiceLine: {
         if (!g_opt.emotes) break;
+        // Silent practice-mode probe (1000): reply with {0xCA, 0x01, 0x03} in Practice only, ignore otherwise.
+        if (c.value == 1000u) {
+          if (IsPracticeMatch() && index < kMaxPlayers) {
+            Push(static_cast<std::uint16_t>(1u << index), {gms::kGmsSurrenderMsgs, 0x01, 0x03}, "practice mode ack");
+            Log("commands: player %u: practice mode ack", index);
+          }
+          return true;
+        }
+        if (IsPracticeMatch()) {
+          if (c.value >= 1001u && c.value <= 1020u) {
+            LevelChangeResult lr;
+            if (SehSetPlayerLevel(pi.player, pi.object, c.value - 1000u, &lr)) {
+              Log("commands: player %u: /level %u (was %u): ap %u, sp %u, ranks Q/W/E/R %u/%u/%u/%u", index,
+                  lr.newLevel, lr.oldLevel, lr.ap, lr.sp, lr.ranks[0], lr.ranks[1], lr.ranks[2], lr.ranks[3]);
+            }
+            return true;
+          }
+          if (c.value >= 1021u && c.value <= 1040u) {
+            const std::uint32_t targetLevel = c.value - 1020u;
+            unsigned updated = 0;
+            for (unsigned i = 0; i < kMaxPlayers; ++i) {
+              if (!bots::IsBotIndex(static_cast<int>(i))) continue;
+              PlayerInfo bi;
+              if (!SehReadPlayer(sim, i, &bi) || !bi.player || !bi.object) continue;
+              LevelChangeResult lr;
+              if (SehSetPlayerLevel(bi.player, bi.object, targetLevel, &lr)) ++updated;
+            }
+            Log("commands: player %u: /level bots %u (updated %u bots)", index, targetLevel, updated);
+            return true;
+          }
+          if (c.value == 1041u) {
+            const bool pending = death::InstantRespawn(static_cast<int>(index));
+            Log("commands: player %u: /respawn (pending=%u)", index, pending ? 1u : 0u);
+            return true;
+          }
+          if (c.value == 1042u) {
+            if (index < kMaxPlayers) {
+              g_noCdMask |= (1u << index);
+              SehClearPlayerCooldowns(sim, index);
+              Log("commands: player %u: no_cooldowns=1", index);
+            }
+            return true;
+          }
+          if (c.value == 1043u) {
+            if (index < kMaxPlayers) {
+              g_noCdMask &= ~(1u << index);
+              Log("commands: player %u: no_cooldowns=0", index);
+            }
+            return true;
+          }
+          if (c.value >= 100001u && c.value <= 1100000u) {
+            std::uint32_t granted = 0;
+            if (SehGrantPlayerVim(pi.player, c.value - 100000u, &granted) && granted > 0) {
+              Log("commands: player %u: /vim +%u", index, granted);
+            }
+            return true;
+          }
+        }
         const gms::VoiceLine* v = gms::FindVoiceLine(c.value);
         if (!v) {
           ++g_st.notConverted;
@@ -1394,6 +1680,19 @@ void Tick(void* sim) {
     if (r == 2) ++g_st.btTicks;
     TraceQueue(i, pi.creature, pi.object, "after the tick");  // D7c
   }
+  if (g_noCdMask != 0 && IsPracticeMatch()) {
+    for (unsigned i = 0; i < kMaxPlayers; ++i) {
+      if (g_noCdMask & (1u << i)) SehClearPlayerCooldowns(sim, i);
+    }
+  }
+}
+
+void SetPaused(void* sim, bool paused) {
+  if (sim) SehSetSimPaused(sim, paused);
+  const std::uint8_t flag = paused ? 1u : 0u;
+  Push(0x7FFF, {gms::kGmsPauseMsgs, 0x01, flag}, paused ? "pause (setPause)" : "unpause (setPause)");
+  Log("control: <- setPause %u (pushed CD 01 %02x to 0x7fff)", static_cast<unsigned>(flag),
+      static_cast<unsigned>(flag));
 }
 
 namespace {
