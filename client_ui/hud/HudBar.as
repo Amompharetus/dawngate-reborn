@@ -234,6 +234,8 @@ package {
                 keysStage = null;
             }
             dropCard();
+            dropMarks(0);
+            dropMarks(1);
             HudKit.gone(this);
             // the game may put the same panel back (another match): start again then, drawing everything anew
             addEventListener(Event.ADDED_TO_STAGE, onBack);
@@ -253,8 +255,6 @@ package {
             wardKey = "";
             levels = "";      // the next match may be another Shaper: ask for its guide again
             guideSpells = [];
-            markLayer = [null, null];
-            markKey = ["", ""];
             pinnedFor = "";
             suggest = false;
             nextIdx = -1;
@@ -329,6 +329,14 @@ package {
                 }
             }
         }
+        /** Takes a spell window's frames off (0 the simple picker, 1 the Spell Book). */
+        private function dropMarks(w:int):void {
+            if (markLayer[w] != null && markLayer[w].parent != null) {
+                markLayer[w].parent.removeChild(markLayer[w]);
+            }
+            markLayer[w] = null;
+            markKey[w] = "";
+        }
 
         // ---- the guide's spells ----
         private static const SPELL_CELL:Number = 58; // a cell of the game's spell lists (columnWidth, rowHeight)
@@ -340,13 +348,7 @@ package {
         // their places or the player's own spells change. Never touches the game's cells: they are used again for others.
         private function spellMarks(w:int, win:DisplayObjectContainer, lists:Array):void {
             if (win == null || win.stage == null || !win.visible) {
-                if (markLayer[w] != null) { // closed: opened again it may list other spells
-                    if (markLayer[w].parent != null) {
-                        markLayer[w].parent.removeChild(markLayer[w]);
-                    }
-                    markLayer[w] = null;
-                    markKey[w] = "";
-                }
+                dropMarks(w); // closed: opened again it may list other spells
                 return;
             }
             var spots:Object = {};
@@ -382,13 +384,8 @@ package {
             if (key == markKey[w] && (key == "" || (layer != null && layer.parent == win))) {
                 return;
             }
+            dropMarks(w);
             markKey[w] = key;
-            if (layer != null) {
-                if (layer.parent != null) {
-                    layer.parent.removeChild(layer);
-                }
-                markLayer[w] = null;
-            }
             if (key == "") {
                 return;
             }
