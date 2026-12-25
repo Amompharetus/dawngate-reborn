@@ -26,7 +26,10 @@ import "bytes"
 //          Query MonitorFromWindow(mhWnd, MONITOR_DEFAULTTONEAREST) + GetMonitorInfoA -> rcWork,
 //          and AdjustWindowRectEx(&{0,0,0,0}, mWin32Style, FALSE, mWin32ExStyle) -> exact window chrome.
 //          Compute available client area: availW = workW - chromeW, availH = workH - chromeH.
-//          If width > availW || height > availH:
+//          In the lobby, width and height both within 16 pixels of (availW, availH) or past it: the rect becomes
+//          rcMonitor. The lobby has no full screen of its own, so this is how a player fills the screen: drag
+//          the window until it covers it. Dragging an edge back in, or a smaller saved size, leaves it again.
+//          Otherwise, if width > availW || height > availH:
 //            Scale (width, height) proportionally into 15/16 (93.75%) of (availW, availH) and
 //            center the outer window inside rcWork so the bottom chat/friends bar never hides
 //            behind the Windows taskbar.
@@ -111,6 +114,7 @@ func surroundClampCode() []byte {
 	emit("84c0")                                           // test al, al
 	short("74", "windowed")                                // je   windowed
 	queryMonitor("windowed")
+	label("fill")
 	emit("8b450489463c") // mLeft   = rcMonitor.left
 	emit("8b4508894640") // mTop    = rcMonitor.top
 	emit("8b450c894644") // mRight  = rcMonitor.right
@@ -173,6 +177,18 @@ func surroundClampCode() []byte {
 	emit("8b55202b55182b553403552c")
 	emit("81faf0000000")           // cmp  edx, 240
 	near("0f8c", "done")           // jl   done
+
+	// A lobby window that covers the work area, or all but 16 pixels of it, fills the monitor
+	emit("8d4710")                                       // lea  eax, [edi+16]
+	emit("39c8")                                         // cmp  eax, ecx
+	short("7c", "not_filling")                           // jl   not_filling
+	emit("8d4310")                                       // lea  eax, [ebx+16]
+	emit("39d0")                                         // cmp  eax, edx
+	short("7c", "not_filling")                           // jl   not_filling
+	emit("803d")
+	c = append(append(c, le32(surroundLobbyFlag)...), 0) // cmp  byte ptr [lobby], 0
+	near("0f85", "fill")                                 // jne  fill
+	label("not_filling")
 
 	// Only clamp if outer window overflows rcWork (w > availW || h > availH)
 	emit("39cf")                   // cmp  edi, ecx

@@ -409,6 +409,8 @@ type Options struct {
 	NoPracticeLobby bool
 	// NoGameOverMusic leaves out Dynamic Music Victory/Defeat stingers on GameOverState::OnGameOver
 	NoGameOverMusic bool
+	// NoResizeHold leaves out holding the renderer's resize while the lobby window's edge is dragged
+	NoResizeHold bool
 }
 
 // Error is a refusal: the exe isn't the expected build, or the options don't fit the profile (patch_client.py's
@@ -1271,6 +1273,27 @@ func Patch(orig, modulus []byte, o Options) ([]byte, string, error) {
 		}
 		summary += fmt.Sprintf("; Dynamic Music Victory/Defeat stingers on match end (cave at 0x%08x)", goVA)
 	}
+	// --- one renderer reset when a lobby window drag ends, not one for every frame of it
+	rhSites := resizeHoldSites()
+	for _, s := range rhSites {
+		if err := expect(s.va, s.orig, "the lobby window's resize hook site"); err != nil {
+			return nil, "", err
+		}
+	}
+	if !o.NoDgx && !o.NoResizeHold {
+		if img.dllChars&0x40 != 0 || img.characteristics&0x1 == 0 {
+			return nil, "", errorf("exe is relocatable (ASLR or relocations); absolute addresses in the cave would break")
+		}
+		rhCode, _ := resizeHoldCode()
+		rhVA, err := dgxPlace(data, "resizehold", rhCode)
+		if err != nil {
+			return nil, "", err
+		}
+		for _, s := range rhSites {
+			write(s.va, s.new)
+		}
+		summary += fmt.Sprintf("; the lobby window resizes once when its edge is let go (cave at 0x%08x)", rhVA)
+	}
 	return data, summary, nil
 }
 
@@ -1280,7 +1303,7 @@ func Patch(orig, modulus []byte, o Options) ([]byte, string, error) {
 type Description map[string]string
 
 // DescriptionKeys are Description's keys in patch_client.py --show's order.
-var DescriptionKeys = []string{"redirector", "bind", "appdata", "documents", "raknet_loopback", "ca_sha256", "ca_flag", "laa", "preload", "maptable", "rating", "heaplocks", "numfmt", "averages", "fade", "dgx", "draggrab", "profilereload", "pausefx", "vanqbuff", "clockfix", "wardbush", "baseskin", "attackmovecursor", "fpslimit", "chatsfx", "winrestore", "spectimers", "shopkeep", "keycam", "fowhide", "surroundclamp", "memberinvite", "clipboard", "practicelobby", "gameovermusic"}
+var DescriptionKeys = []string{"redirector", "bind", "appdata", "documents", "raknet_loopback", "ca_sha256", "ca_flag", "laa", "preload", "maptable", "rating", "heaplocks", "numfmt", "averages", "fade", "dgx", "draggrab", "profilereload", "pausefx", "vanqbuff", "clockfix", "wardbush", "baseskin", "attackmovecursor", "fpslimit", "chatsfx", "winrestore", "spectimers", "shopkeep", "keycam", "fowhide", "surroundclamp", "memberinvite", "clipboard", "practicelobby", "gameovermusic", "resizehold"}
 
 // HostKeys are what a match host's copy must carry (setup_all.py's HOST_KEYS): its sockets are the harness's.
 var HostKeys = []string{"redirector", "appdata", "documents"}
@@ -1457,6 +1480,7 @@ func Describe(data []byte) (Description, error) {
 	out["clipboard"] = describeClipboard(img, out["dgx"])
 	out["practicelobby"] = describePracticeLobby(img)
 	out["gameovermusic"] = describeGameOverMusic(img, out["dgx"])
+	out["resizehold"] = describeResizeHold(img, out["dgx"])
 	return out, nil
 }
 
