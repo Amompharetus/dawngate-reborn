@@ -935,6 +935,7 @@ package opendawngate {
         public static const MATCH_GONE_MS:int = 1200;
         private static var matchHidden:Boolean = false, menuHidden:Boolean = false;
         private static var beatsSeen:Object = {};
+        private static var hideStart:int = 0; // when matchHidden was last set
 
         // build 24 (build 23 facts: at HUD Scale 150 % the panels sat in HudInfoPing's wraps, never left the stage,
         // and every class ran on over the Home page): a front-end view on the stage means the match is over
@@ -1013,6 +1014,7 @@ package opendawngate {
                 return;
             }
             matchHidden = true;
+            hideStart = getTimer();
             hidePanels(true);
             log("HUDPROBE match: panels hidden (" + why + ")");
         }
@@ -1400,9 +1402,11 @@ package opendawngate {
         private static var cloaked:Dictionary = new Dictionary(true);
         // A cloaked panel must always come back: owed holds it until it has been seen on (ensureShown), and one whose
         // fields never come is given up after CLOAK_MAX_MS and CLOAK_MAX_CALLS frames, so the game's own panel shows
+        // (few frames: while a match loads the client runs at 2 a second, and 60 of them took half a minute)
         private static var owed:Dictionary = new Dictionary(true);
         private static var waited:Dictionary = new Dictionary(true); // panel -> {at, calls}, true once given up
-        private static const CLOAK_MAX_MS:int = 3000, CLOAK_MAX_CALLS:int = 60;
+        private static const CLOAK_MAX_MS:int = 3000, CLOAK_MAX_CALLS:int = 10;
+        private static var firstSeen:Dictionary = new Dictionary(true); // panel -> when it was first cloaked
 
         // Hide a panel at alpha 0 before its first paint so the old HUD never flashes on match join.
         public static function cloak(pd:DisplayObject):void {
@@ -1413,6 +1417,9 @@ package opendawngate {
                 return; // it had its time: the game's own panel shows until ours is ready
             }
             var now:int = getTimer();
+            if (firstSeen[pd] == null) {
+                firstSeen[pd] = now;
+            }
             var w:Object = waited[pd];
             if (w == null) {
                 w = waited[pd] = {at: now, calls: 0};
@@ -1438,24 +1445,33 @@ package opendawngate {
                 return;
             }
             delete cloaked[pd];
-            if (!matchHidden && !menuHidden && hiddenAt < 0) {
-                pd.alpha = 1;
+            if (hiddenAt < 0) {
+                pd.alpha = 1; // the panels are shown: matchHidden may still be set from the last match
                 return;
             }
             // Its layout finished while the HUD is hidden (leave popup, menu view): it stays hidden now and comes back
             // with the others. It was not in savedAlpha, so showPanels() passed it over and it stayed at alpha 0 for
-            // the whole match. hiddenAt may already be cleared (onBack shows the panels) while matchHidden is still
-            // set: showPanels() needs it set again.
+            // the whole match.
             savedAlpha[pd] = 1;
-            if (hiddenAt < 0) {
-                hiddenAt = getTimer();
+        }
+
+        // What hid the last match's panels (a menu view, Leave) must not hide the next one's. A panel first seen after
+        // that hide belongs to a new match, in the same client: the leftover state goes and everything shows.
+        private static function freshMatch(pd:DisplayObject):void {
+            if ((!matchHidden && !menuHidden) || pd == null || firstSeen[pd] == null || int(firstSeen[pd]) <= hideStart) {
+                return;
             }
+            matchHidden = false;
+            menuHidden = false;
+            menuGoneAt = 0;
+            showPanels();
+            log("HUDPROBE match: a new match's panel, shown");
         }
 
         // Every frame of a running match, for a panel whose layout is done (due): whatever kept it at alpha 0 since its
         // cloak, it shows now. Only until it has been seen on once: a later alpha of the game's own is left alone.
         private static function ensureShown(pd:DisplayObject):void {
-            if (pd == null || owed[pd] == null || cloaked[pd] != null || matchHidden || menuHidden || hiddenAt >= 0) {
+            if (pd == null || owed[pd] == null || cloaked[pd] != null || hiddenAt >= 0) {
                 return;
             }
             if (pd.alpha <= 0.01) {
@@ -1528,6 +1544,9 @@ package opendawngate {
                 if (menuView != null) {
                     menuView = null; // a panel of a new match: whatever menu was seen before is not this match's end
                     log("HUDPROBE match: new panel, menu view forgotten");
+                }
+                if (d != null) {
+                    freshMatch(d.parent);
                 }
             }
         }
