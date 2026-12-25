@@ -168,6 +168,22 @@ package {
             }
         }
 
+        private function onAbilityRollOver(idx:int):Function {
+            return function (e:MouseEvent):void {
+                hoverIdx = idx;
+                if (!cardFail && HudKit.str(cfg, "abilityCard", "1") == "1" && HudKit.str(cfg, "abilityTip", "1") != "0") {
+                    e.stopImmediatePropagation();
+                    try {
+                        var btn:Object = e.currentTarget;
+                        if (btn != null && btn["EnableReticule"] === true && btn["mRollOverId"] is String && btn["mRollOverId"] != "") {
+                            ExternalInterface.call("Global.ShowAbilityReticule", false, String(btn["mRollOverId"]));
+                        }
+                    } catch (err:Error) {
+                    }
+                }
+            };
+        }
+
         private var pluses:Array = []; // per ability: the group of mcLevelUp.mcRankN
         private var marks:Sprite = null;   // our rank marks (mock: a column of gold marks, dark when not ranked)
         private var marksKey:String = "";
@@ -386,16 +402,19 @@ package {
                 if (rk != null) {
                     rk.addEventListener(MouseEvent.ROLL_OVER, noPlusTip, false, 100);
                 }
+                var ab:EventDispatcher = host["mcAbility" + i] as EventDispatcher;
+                if (ab != null) {
+                    ab.addEventListener(MouseEvent.ROLL_OVER, onAbilityRollOver(i), false, 100);
+                    ab.addEventListener(MouseEvent.ROLL_OUT, hoverOut, false, 0, false);
+                }
             }
-            // The masks the movie's timeline drew (a mask layer masks the clips above it in its parent only while they
-            // stay there): moved with the clips they become plain shapes, the black square over D F G. The spell
-            // unlock's mask goes along with it as a mask of ours; the rank-up "+"s' mask window (mcLevelMask, above the
-            // old panel) is taken out, so the "+"s show where the layout puts them, and the old strip of four empty
-            // diamonds behind them (the unnamed shape of mcLevelUp) is hidden: each "+" has its own diamond.
+            // Reparent both timeline mask layers (mcSpellMask and mcLevelMask) out of AbilityPanel so Scaleform
+            // stops applying their clipDepth masks to the spell unlock diamonds and grouped buttons below them.
             var unlock:DisplayObject = host["mcSpellUnlock"] as DisplayObject;
-            var smask:DisplayObject = host["mcSpellMask"] as DisplayObject;
+            var smask:Object = HudKit.group(host, ["mcSpellMask"]);
             if (smask != null) {
-                smask.visible = false;
+                smask.holder.visible = false;
+                HudKit.noHit(smask.holder);
             }
             // the three diamonds are children of mcSpellUnlock, set for the old panel's spacing (build 11: they stood
             // off their slots): each is placed over its own slot, the old strip of empty diamonds behind them goes
@@ -408,7 +427,11 @@ package {
                     }
                 }
                 for (var un0:int = 0; un0 < 3; un0++) {
+                    var burst:DisplayObject = un["mcBurstSpell" + un0] as DisplayObject;
                     spellPluses.push(HudKit.group(un, ["mcSpell" + un0, "mcBurstSpell" + un0]));
+                    if (burst != null) {
+                        un["mcBurstSpell" + un0] = burst;
+                    }
                 }
             }
             // the health and resource numbers: centred on their bars (they sat low, on the bar's bottom edge) and the
@@ -443,6 +466,7 @@ package {
             var lmask:Object = HudKit.group(host, ["mcLevelMask"]);
             if (lmask != null) {
                 lmask.holder.visible = false;
+                HudKit.noHit(lmask.holder);
             }
             var luc:MovieClip = host["mcLevelUp"] as MovieClip;
             if (luc != null) {
