@@ -766,6 +766,11 @@ package {
             var chars:int = vimText.text != null ? vimText.text.length : 0;
             var slotsN:int = chars > 6 ? Math.min(9, chars) : 6; // expand smoothly for 1,000,000 without jittering under 100k
             var numW:Number = Math.round(14 * s * 0.60 * slotsN) + 6;
+            // 2026-12-25 (test copy, 2560x1440: "1000000" lost its last digit beside "+127/min"): never narrower
+            // than the number really is
+            if (vimText.textWidth > 1) {
+                numW = Math.max(numW, Math.ceil(vimText.textWidth) + 6);
+            }
             var rateW:Number = Math.round(11 * s * 0.58 * 9) + 4; // "+999/min"
             var gap:Number = Math.round(4 * s);
             var total:Number = fpx + gap + numW + (rateText.visible ? gap + rateW : 0);
@@ -773,6 +778,10 @@ package {
                 var overflow:Number = total - (w - 4);
                 rateW = Math.max(Math.round(11 * s * 4), rateW - Math.ceil(overflow * 0.45));
                 numW = Math.max(Math.round(14 * s * 3), numW - Math.ceil(overflow * 0.55));
+                if (vimText.textWidth > 1 && numW < vimText.textWidth + 6) { // the rate gives way, not the number
+                    rateW = Math.max(Math.round(11 * s * 4), rateW - Math.ceil(vimText.textWidth + 6 - numW));
+                    numW = Math.ceil(vimText.textWidth) + 6;
+                }
                 total = fpx + gap + numW + gap + rateW;
             }
             var x:Number = Math.max(2, Math.round((w - total) * 0.5));
