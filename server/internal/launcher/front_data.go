@@ -7,6 +7,7 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"strings"
 	"sync"
 	"time"
 
@@ -68,6 +69,18 @@ func (f *Front) serveData(s *frontSession, c net.Conn, br *bufio.Reader) {
 	}
 	req.Body.Close()
 	path, key := pathOf(req.URL.Path), ""
+	if root, ok := strings.CutSuffix(path, web.HomeJSONSuffix); ok {
+		f.aheadOnce(s, root)
+	}
+	kept, ask := keptKey(path, req.URL.Query())
+	if !ask {
+		if b := s.ahead.get(kept); b != nil {
+			answerData(c, http.StatusOK, "application/json; charset=utf-8", b, "no-store")
+		} else {
+			answerData(c, http.StatusNotFound, "text/plain", nil, "no-store")
+		}
+		return
+	}
 	if req.Method == http.MethodGet && web.IsPicturePath(path) {
 		if b := f.packed(s, web.PackName(path)); b != nil {
 			answerData(c, http.StatusOK, "image/png", b, "public, max-age=86400")
@@ -114,6 +127,19 @@ func (f *Front) serveData(s *frontSession, c net.Conn, br *bufio.Reader) {
 	out.WriteString("Connection: close\r\n\r\n")
 	if _, err := up.Write(out.Bytes()); err != nil {
 		answerData(c, http.StatusServiceUnavailable, "text/plain", nil, "no-store")
+		return
+	}
+	if kept != "" { // passed on as it comes, and kept when it is whole
+		var got bytes.Buffer
+		if _, err := io.Copy(c, io.TeeReader(up, &got)); err == nil {
+			if resp, err := http.ReadResponse(bufio.NewReader(&got), req); err == nil {
+				body, err := io.ReadAll(resp.Body)
+				resp.Body.Close()
+				if err == nil && resp.StatusCode == http.StatusOK {
+					s.ahead.put(kept, body)
+				}
+			}
+		}
 		return
 	}
 	if key == "" {

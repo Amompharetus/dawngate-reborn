@@ -37,6 +37,7 @@ package {
     import flash.events.MouseEvent;
     import flash.external.ExternalInterface;
     import flash.text.TextFormat;
+    import flash.geom.Matrix;
     import flash.geom.Point;
     import flash.geom.Rectangle;
     import flash.net.URLLoader;
@@ -59,6 +60,9 @@ package {
         private static const FIND_EVERY:int = 10;     // frames between look-ups of the screen by name
         private static const WALK_EVERY:int = 150;    // frames between looks through the whole component tree for it
         private static const ASK_EVERY:int = 15;      // frames between looks at the page's state
+        private static const ASK_FIRST:int = 5;       // the same until the page shows
+        private static const STEADY:int = 5;          // looks in a row with the panels at one size: they are drawn out
+        private static const STEADY_WAIT:int = 60;    // frames the page waits for that at most
         private static const GIVE_UP:int = 360;       // frames for the page's first "ok"
         private static const OFF_WAIT:int = 30;       // frames of nothing after the screen left the stage
         private static const DRAWER_WAIT:int = 30;    // frames the drawer still takes a click after the field was left
@@ -66,6 +70,8 @@ package {
         private static const LOAD_FAIL:uint = 4;      // maxis.WebView.kLoadFail
         private static var self:ProfilePage = null;   // a strong reference (the code movie is on no stage)
         private static var worked:Boolean = false;    // the page answered in this run: hide the panels at once
+        private static var last:Rectangle = null;     // the panels' area once they were drawn out, and the window it was in
+        private static var lastIn:String = "";
         private static var broken:int = 0;            // screens in a row without an answer: after two, no more tries
 
         private var common:String = null;
@@ -79,11 +85,15 @@ package {
         private var holder:Sprite = null;
         private var web:Object = null;
         private var area:Rectangle = null;            // the panels' area
+        private var next:Rectangle = null;            // another size the panels have now, and for how many looks
+        private var same:int = 0;
+        private var steady:Boolean = false;           // the area is the drawn out panels': the page may show
         private var under:Rectangle = null;           // the room between the search field and the panels, in cover units
         private var drawer:int = 0;                   // the drawer is open until this frame
         private var scale:Number = 0;
         private var player:String = null;             // the player the page was told
         private var since:int = 0;
+        private var answered:Boolean = false;         // the page said "ok" on this screen
         private var shown:Boolean = false;
         private var given:Boolean = false;            // this screen stays the game's own
         private var field:Object = null;              // the screen's search field (maxis.controls.InputField), dressed
@@ -183,8 +193,10 @@ package {
                     aim();
                     hidePanels();
                 }
-                if (tick % SEARCH_EVERY == 0) {
+                if (tick % (steady ? SEARCH_EVERY : LOOK_EVERY) == 0) {
                     settle();
+                }
+                if (tick % SEARCH_EVERY == 0) {
                     fit();
                     follow();
                     if (shown) {
@@ -192,7 +204,7 @@ package {
                         dress();
                     }
                 }
-                if (tick % ASK_EVERY == 0) {
+                if (tick % (shown ? ASK_EVERY : ASK_FIRST) == 0) {
                     ask();
                 }
                 return;
@@ -343,8 +355,10 @@ package {
             if (name == null || r == null) {
                 return; // the screen's first load still runs
             }
+            // the size they ended at the last time, so the page is made at its last size at once
+            steady = last != null && lastIn == windowNow();
             cover = new Sprite();
-            place(r);
+            place(steady ? last.clone() : r);
             holder = new Sprite();
             cover.addChild(holder);
             box.addChild(cover);
@@ -357,7 +371,7 @@ package {
             player = name;
             since = tick;
             web.loadURL(common + PAGE + "&player=" + encodeURIComponent(name) + "&field=" + fieldAt().join("_"));
-            if (worked) {
+            if (worked && steady) {
                 show();
             } else {
                 cover.alpha = 0; // under test until the page answers
@@ -421,17 +435,36 @@ package {
             }
         }
 
-        // The panels move or grow after their first frame (the screen's opening, a new window size): the page follows.
+        // The panels move or grow after their first frame (the screen's opening, a new window size). The page follows when they
+        // stay at a size, not at each step on the way: every new size of the view draws the whole page anew.
         private function settle():void {
             var r:Rectangle = panels();
             if (r == null || area == null) {
                 return;
             }
-            var n:Rectangle = room(r);
-            if (apart(r, area) || apart(n, under)) {
+            if (next == null || apart(r, next)) {
+                next = r;
+                same = 0;
+            } else {
+                same++;
+            }
+            if (same < (steady ? 1 : STEADY) && (steady || tick - since < STEADY_WAIT)) {
+                return;
+            }
+            if (apart(r, area) || apart(room(r), under)) {
                 place(r);
+                fit();
                 tellField();
             }
+            steady = true;
+            last = area.clone();
+            lastIn = windowNow();
+        }
+
+        // the window's size and the screen's place and scale in it
+        private function windowNow():String {
+            var m:Matrix = box.transform.concatenatedMatrix;
+            return [box.stage.stageWidth, box.stage.stageHeight, m.a.toFixed(4)].join(" ");
         }
 
         private static function apart(a:Rectangle, b:Rectangle):Boolean {
@@ -506,12 +539,12 @@ package {
             }
             if (state == "ok") {
                 broken = 0;
-                if (!shown) {
-                    worked = true;
+                worked = true;
+                if (!shown && steady) {
                     show();
                 }
-                since = -1;
-            } else if (state == "old" || state.indexOf("error: ") == 0 || (since >= 0 && tick - since > GIVE_UP)) {
+                answered = true;
+            } else if (state == "old" || state.indexOf("error: ") == 0 || (!answered && tick - since > GIVE_UP)) {
                 note("page", "the game's own panels: " + (state == "old" ? "no page or no profile data" : state != "" ? state :
                     "no answer (" + (r is String ? "still loading" : "the script's result is " + (r == null ? "nothing" :
                     getQualifiedClassName(r))) + ")") + ", load state " + web.loadState);
@@ -757,6 +790,9 @@ package {
             box = null;
             area = null;
             under = null;
+            next = null;
+            steady = false;
+            answered = false;
             drawer = 0;
             player = null;
             given = false;
