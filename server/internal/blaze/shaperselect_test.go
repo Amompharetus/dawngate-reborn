@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
@@ -142,7 +143,7 @@ func titleStone(c *content.Content) {
 	}
 }
 
-// SHAPERPOOL: a shaper item without a title (build 854's Weaver and WeaponMaster: no string table, no art) is in no
+// SHAPERPOOL: a shaper item without a title (build 854's WeaponMaster: no string table, no art) is in no
 // roster's list, owned or not, in the free rotation or not, and neither are its skins or a saved skin of it; content
 // without any title keeps every shaper that isn't testing-only.
 func TestShaperContentLeavesOutUntitledShapers(t *testing.T) {
@@ -210,8 +211,8 @@ func reindex(t *testing.T, c *content.Content) error {
 }
 
 // SHAPERPOOL with DG_CONTENT_FILE naming a content file made from build 854 (dgserver --make-content, e.g. the
-// setup's server\data\content.json): no roster gets Weaver or WeaponMaster, nor any shaper without a title or a
-// testing-only one, under either grant; every titled shaper that isn't testing-only is there.
+// setup's server\data\content.json): no roster gets WeaponMaster, nor any shaper without a title or a testing-only
+// one, under either grant; every titled shaper that isn't testing-only is there, Rezen (Weaver) with his skin included.
 func TestShaperContentRealContent(t *testing.T) {
 	path := os.Getenv("DG_CONTENT_FILE")
 	if path == "" {
@@ -231,10 +232,8 @@ func TestShaperContentRealContent(t *testing.T) {
 			}
 		}
 	}
-	for _, n := range []string{"Weaver.Noun", "WeaponMaster.Noun"} {
-		if it, ok := byNoun[n]; !ok || it.Title != "" || it.TestingOnly {
-			t.Fatalf("%s in the content: %+v (want an untitled shaper that isn't testing-only)", n, it)
-		}
+	if it, ok := byNoun["WeaponMaster.Noun"]; !ok || it.Title != "" || it.TestingOnly {
+		t.Fatalf("WeaponMaster in the content: %+v (want an untitled shaper that isn't testing-only)", it)
 	}
 	for _, policy := range []string{content.OwnAll, content.OwnStarter} {
 		items, _, err := c.Grant(policy)
@@ -242,7 +241,7 @@ func TestShaperContentRealContent(t *testing.T) {
 			t.Fatal(err)
 		}
 		var e gmshost.RosterEntry
-		ShaperContent(c, store.Account{Items: items}, []string{"Weaver", "WeaponMaster"}, &e)
+		ShaperContent(c, store.Account{Items: items}, []string{"WeaponMaster"}, &e)
 		if len(e.Shapers) != want {
 			t.Errorf("%s: %d shapers, want %d", policy, len(e.Shapers), want)
 		}
@@ -250,6 +249,12 @@ func TestShaperContentRealContent(t *testing.T) {
 			if it := byNoun[o.Noun]; it.Title == "" || it.TestingOnly {
 				t.Errorf("%s: %s in the list (%+v)", policy, o.Noun, it)
 			}
+		}
+		if !slices.ContainsFunc(e.Shapers, func(o gmshost.ShaperOffer) bool { return o.Noun == "Weaver.Noun" }) {
+			t.Errorf("%s: Rezen is not in the list", policy)
+		}
+		if policy == content.OwnAll && !slices.Equal(e.Skins["Weaver.Noun"], []string{"Weaver_SpiderLord.Noun"}) {
+			t.Errorf("Rezen's skins: %v", e.Skins["Weaver.Noun"])
 		}
 		for def := range e.Skins {
 			if it := byNoun[def]; it.Title == "" || it.TestingOnly {

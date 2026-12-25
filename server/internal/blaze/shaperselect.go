@@ -25,9 +25,9 @@ import (
 //
 // Shapers the client can't show are left out (SHAPERPOOL): a shaper item without a title (content.Listed: no
 // longName string, so no collection entry and no art) is offered to nobody, owned or not, nor are its skins. In
-// build 854 that is, besides the five testing-only shapers, Weaver ("Rezen") and WeaponMaster: listed, the client
-// showed no card for them, but the host's Random and its phase-1 timer draw from this list, which made a ghost
-// (no model, no animations) of a human who chose Random.
+// build 854 that is, besides the five testing-only shapers, WeaponMaster: listed, the client showed no card for it, but
+// the host's Random and its phase-1 timer draw from this list, which made a ghost (no model, no animations) of a human
+// who chose Random. Weaver ("Rezen") is offered: Reborn's client has his art, content.Load his title.
 
 // ShaperSelect is dgserver's shaper select setup (--shaper-select, --free-rotation, --shaper-timers).
 type ShaperSelect struct {
