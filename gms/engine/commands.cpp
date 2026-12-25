@@ -491,13 +491,13 @@ bool SehSetPlayerLevel(void* player, void* object, std::uint32_t targetLevel, Le
     const std::uint32_t maxLevel = entryCount - 1;
     if (targetLevel < 1) return false;
     if (targetLevel > maxLevel) targetLevel = maxLevel;
-    const char* entries = Field<const char*>(tuningData, 0x00);
+    char* entries = Field<char*>(tuningData, 0x00);
     if (!entries) return false;
 
     std::uint32_t totalAP = 0;
     std::uint32_t totalSP = 0;
     for (std::uint32_t lv = 1; lv <= targetLevel; ++lv) {
-      const char* e = entries + static_cast<std::size_t>(lv) * 12u;
+      char* e = entries + static_cast<std::size_t>(lv) * 12u;
       totalAP += Field<std::uint32_t>(e, 4);
       totalSP += Field<std::uint32_t>(e, 8);
     }
@@ -558,7 +558,7 @@ bool SehSetPlayerLevel(void* player, void* object, std::uint32_t targetLevel, Le
     // Reconcile mSpellPoints: count owned spells in inventory slots 6, 7, 8 (+0x18C, stride 0x24).
     std::uint32_t ownedSpells = 0;
     for (int i = 0; i < 3; ++i) {
-      const char* slotPtr = static_cast<const char*>(player) + 0x18Cu + static_cast<std::size_t>(i) * 0x24u;
+      char* slotPtr = static_cast<char*>(player) + 0x18Cu + static_cast<std::size_t>(i) * 0x24u;
       if (Field<std::uint32_t>(slotPtr, 0x00) != 0 && Field<std::int32_t>(slotPtr, 0x18) > 0) {
         ++ownedSpells;
       }
