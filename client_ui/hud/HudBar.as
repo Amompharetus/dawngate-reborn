@@ -155,7 +155,9 @@ package {
         private var ctrlDown:Boolean = false, cDownAt:int = 0, tapUntil:int = 0, lastTapAt:int = -100000;
         private var cDown:Boolean = false;
         private var info:TextField = null;
-        private var cdPx:Number = 23;
+        private var cdPx:Number = 18;
+        private var cdKey:Object = {};
+        private var spellBookRef:DisplayObjectContainer = null;
         private var pips:Array = [];  // per ability: {group of mcLevel1-5 in its AbilityLevel, key: its mcKey}
         private var spellPluses:Array = []; // per spell: the group of mcSpellUnlock.mcSpellN and its burst
         private var plusTipSaid:Boolean = false;
@@ -212,7 +214,7 @@ package {
             HudKit.settings(function (c:Object):void {
                 cfg = c;
                 off = !HudKit.on(c, "bar");
-                cdPx = HudKit.num(c, "cooldownPx", 23, 12, 40);
+                cdPx = HudKit.num(c, "cooldownPx", 18, 10, 36);
                 guideOn = HudKit.on(c, "guideSkills");
             });
             addEventListener(Event.ENTER_FRAME, onFrame);
@@ -242,6 +244,8 @@ package {
             HudKit.showPanels();
             bgKey = "";
             marksKey = "";
+            cdKey = {};
+            spellBookRef = null;
             wardPic = null;
             wardKey = "";
             levels = "";      // the next match may be another Shaper: ask for its guide again
@@ -259,9 +263,7 @@ package {
         private var lastS:Number = 1;
 
         private function placeSpellSelect():void {
-            // build 16: no "found" line: the window is made once and only shown, so no ADDED came. Looked for every 2 s
-            // until found (it may be made only when first opened)
-            if ((HudKit.spellSelect == null || HudKit.spellSelect.stage == null) && frames % 120 == 7 && stage != null) {
+            if ((HudKit.spellSelect == null || HudKit.spellSelect.stage == null) && frames % 30 == 7 && stage != null) {
                 var f:DisplayObjectContainer = HudKit.findByChildren(stage, ["mcSpellsLabel", "mcSpellList"], 8);
                 if (f != null) {
                     HudKit.spellSelect = f;
@@ -269,29 +271,51 @@ package {
                 }
             }
             var ss:DisplayObjectContainer = HudKit.spellSelect;
-            if (ss == null || ss.stage == null || !ss.visible || ss.parent == null) {
-                return;
-            }
-            try {
-                var a:Array = SPOTS["mcSpell0"], c:Array = SPOTS["mcSpell2"];
-                var slots:Rectangle = HudKit.at(lastPl, lastS, a[0], a[1], c[0] + c[2] - a[0], a[3]);
-                var b:Rectangle = ss.getBounds(ss.stage);
-                var gx:Number = slots.x + slots.width * 0.5 - b.width * 0.5;
-                gx = Math.max(4, Math.min(ss.stage.stageWidth - b.width - 4, gx));
-                var gy:Number = slots.y - SPELL_SELECT_GAP * lastS - b.height;
-                var dx:Number = gx - b.x, dy:Number = gy - b.y;
-                if (Math.abs(dx) > 0.5 || Math.abs(dy) > 0.5) {
-                    var p0:Point = ss.parent.globalToLocal(new Point(0, 0));
-                    var p1:Point = ss.parent.globalToLocal(new Point(dx, dy));
-                    ss.x += p1.x - p0.x;
-                    ss.y += p1.y - p0.y;
+            if (ss != null && ss.stage != null && ss.visible && ss.parent != null) {
+                try {
+                    var a:Array = SPOTS["mcSpell0"], c:Array = SPOTS["mcSpell2"];
+                    var slots:Rectangle = HudKit.at(lastPl, lastS, a[0], a[1], c[0] + c[2] - a[0], a[3]);
+                    var b:Rectangle = ss.getBounds(ss.stage);
+                    var gx:Number = slots.x + slots.width * 0.5 - b.width * 0.5;
+                    gx = Math.max(4, Math.min(ss.stage.stageWidth - b.width - 4, gx));
+                    var gy:Number = Math.max(4, lastPl.y - SPELL_SELECT_GAP * lastS - b.height);
+                    var dx:Number = gx - b.x, dy:Number = gy - b.y;
+                    if (Math.abs(dx) > 0.5 || Math.abs(dy) > 0.5) {
+                        var p0:Point = ss.parent.globalToLocal(new Point(0, 0));
+                        var p1:Point = ss.parent.globalToLocal(new Point(dx, dy));
+                        ss.x += p1.x - p0.x;
+                        ss.y += p1.y - p0.y;
+                    }
+                } catch (err:Error) {
+                    HudKit.fail("bar.spellSelect", err);
                 }
-            } catch (err:Error) {
-                HudKit.fail("bar.spellSelect", err);
+            }
+            if ((spellBookRef == null || spellBookRef.stage == null) && frames % 30 == 17 && stage != null) {
+                spellBookRef = HudKit.findByChildren(stage, ["mcSpellsLabel", "mcRespecButton"], 8);
+            }
+            var sb:DisplayObjectContainer = spellBookRef;
+            if (sb != null && sb.stage != null && sb.visible && sb.parent != null) {
+                try {
+                    var sbb:Rectangle = sb.getBounds(sb.stage);
+                    var maxBottom:Number = lastPl.y - SPELL_SELECT_GAP * lastS;
+                    if (sbb.bottom > maxBottom + 0.5) {
+                        var lift:Number = sbb.bottom - maxBottom;
+                        if (sbb.y - lift < 4) {
+                            lift = Math.max(0, sbb.y - 4);
+                        }
+                        if (lift > 0.5) {
+                            var sp0:Point = sb.parent.globalToLocal(new Point(0, 0));
+                            var sp1:Point = sb.parent.globalToLocal(new Point(0, -lift));
+                            sb.y += sp1.y - sp0.y;
+                        }
+                    }
+                } catch (err2:Error) {
+                    HudKit.fail("bar.spellBook", err2);
+                }
             }
         }
 
-        private static const SPELL_SELECT_GAP:Number = 6;
+        private static const SPELL_SELECT_GAP:Number = 10;
 
         private function onFrame(e:Event):void {
             frames++;
@@ -331,6 +355,9 @@ package {
             if (lastPl != null) {
                 placeSpellSelect();
                 regenFollow();
+                if (hooked) {
+                    bigCooldowns(lastS);
+                }
             }
             if (!hooked) {
                 if (parent == null || parent["mcAbility0"] == null) {
@@ -962,49 +989,103 @@ package {
             return hb != null ? hb["mcCurHp"] as TextField : null;
         }
 
-        // The cooldown text (CooldownIconButton.mcTimeLeft) at cdPx screen pixels, centred on its icon.
+        // Cooldown text (CooldownIconButton.mcTimeLeft) scaled to each slot's box width and digit count,
+        // then centered inside mcIcon so numbers never overflow into neighboring slots.
         private function bigCooldowns(s:Number):void {
+            if (host == null) {
+                return;
+            }
+            var sk:int = Math.round(s * 100);
             for each (var n:String in TIMED) {
                 var b:Object = host[n];
                 if (b == null || b["mcTimeLeft"] == null) {
                     continue;
                 }
                 var t:TextField = b["mcTimeLeft"] as TextField;
+                var txt:String = t.text != null ? t.text : "";
+                var k:String = txt + "|" + sk;
+                if (cdKey[n] == k) {
+                    continue;
+                }
                 var screenScale:Number = t.transform.concatenatedMatrix.a;
                 if (screenScale <= 0) {
                     continue;
                 }
-                var want:Number = Math.round(cdPx * s / screenScale);
-                var f:TextFormat = t.defaultTextFormat;
-                if (Number(f.size) == want) {
-                    continue;
+                var sp:Array = SPOTS[n] as Array;
+                var boxW:Number = sp != null ? Number(sp[2]) : 44;
+                var len:int = txt.length;
+                var frac:Number = len >= 4 ? 0.28 : (len == 3 ? 0.34 : 0.42);
+                var targetPx:Number = Math.min(cdPx * (boxW / 44), boxW * frac);
+                var want:Number = Math.max(6, Math.round(targetPx * s / screenScale));
+
+                var pic:DisplayObject = b["mcIcon"] as DisplayObject;
+                var ib:Rectangle = (pic != null && b is DisplayObject) ? pic.getBounds(b as DisplayObject) : null;
+                if (ib == null || ib.width <= 4 || ib.height <= 4) {
+                    ib = new Rectangle(0, 0, 32, 32);
                 }
-                // build 20 (Decade: the seconds looked off in colour and font): as the mock, bold white in the HP
-                // number's font, centred, with a thin dark outline (set with the size only, not per number)
+
+                var fontName:String = "";
+                var embed:Boolean = t.embedFonts;
                 var hpf:TextField = hpModel();
                 if (hpf != null) {
-                    f.font = hpf.getTextFormat().font;
-                    t.embedFonts = hpf.embedFonts;
-                    HudKit.timerFont = String(f.font);
-                    HudKit.timerEmbed = hpf.embedFonts;
+                    try {
+                        var hf:TextFormat = hpf.getTextFormat();
+                        if (hf != null && hf.font != null && hf.font != "") {
+                            fontName = String(hf.font);
+                            embed = hpf.embedFonts;
+                            HudKit.timerFont = fontName;
+                            HudKit.timerEmbed = embed;
+                        }
+                    } catch (eF:Error) {
+                    }
                 }
-                f.bold = true;
-                f.color = 0xFFFFFF;
-                f.size = want;
-                f.align = "center";
+                if (fontName == "") {
+                    var curF:TextFormat = t.defaultTextFormat;
+                    if (curF != null && curF.font != null) {
+                        fontName = String(curF.font);
+                    }
+                }
+
+                t.embedFonts = embed;
+                t.wordWrap = false;
+                t.multiline = false;
+                t.width = ib.width * 2;
+                t.height = ib.height * 2;
+                var f:TextFormat = new TextFormat(fontName != "" ? fontName : null, want, 0xFFFFFF, true, false, false, null, null, "center");
                 t.defaultTextFormat = f;
                 t.setTextFormat(f);
                 t.textColor = 0xFFFFFF;
                 t.filters = OUTLINE;
-                // the field grows round its centre so the bigger number fits (the game's field was cut to its old
-                // size, and a line taller than its field is not drawn at all: Q showed dark with no seconds)
-                var cx:Number = t.x + t.width * 0.5, cy:Number = t.y + t.height * 0.5;
-                t.wordWrap = false;
-                t.multiline = false;
-                t.width = Math.max(t.width, want * 3);
-                t.height = Math.max(t.height, want * 1.45);
-                t.x = cx - t.width * 0.5;
-                t.y = cy - t.height * 0.5;
+
+                var maxW:Number = ib.width * 0.86;
+                if (len > 0 && t.textWidth > maxW && maxW > 4) {
+                    want = Math.max(6, Math.floor(want * maxW / t.textWidth));
+                    f = new TextFormat(fontName != "" ? fontName : null, want, 0xFFFFFF, true, false, false, null, null, "center");
+                    t.defaultTextFormat = f;
+                    t.setTextFormat(f);
+                    if (t.textWidth > maxW && want > 6) {
+                        want = Math.max(6, want - 1);
+                        f = new TextFormat(fontName != "" ? fontName : null, want, 0xFFFFFF, true, false, false, null, null, "center");
+                        t.defaultTextFormat = f;
+                        t.setTextFormat(f);
+                    }
+                }
+
+                if (len > 0 && t.textWidth > 1) {
+                    var tw:Number = Math.min(ib.width, t.textWidth + 6);
+                    var th:Number = Math.min(ib.height, Math.max(t.textHeight + 6, want * 1.35));
+                    t.width = tw;
+                    t.height = th;
+                    t.x = ib.x + (ib.width - tw) * 0.5;
+                    t.y = ib.y + (ib.height - th) * 0.5;
+                } else {
+                    var eh:Number = Math.min(ib.height, Math.max(ib.height * 0.65, want * 1.45));
+                    t.width = ib.width;
+                    t.height = eh;
+                    t.x = ib.x;
+                    t.y = ib.y + (ib.height - eh) * 0.5;
+                }
+                cdKey[n] = k;
             }
         }
 
