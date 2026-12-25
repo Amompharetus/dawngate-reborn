@@ -264,6 +264,21 @@ package {
             }
         }
 
+        // The engine's picture is stretched to the width the map clip has on the panel when the engine asks for it, its
+        // scale included. Asked for after we had scaled the clip (a slow start), it was scaled twice: at 2560x1440 the
+        // map stood 1.33 times too large, out of its frame. In the clip it is always MAP_PX units.
+        private function fitPicture(mm:DisplayObject):void {
+            var ld:DisplayObject = "loader" in mm ? mm["loader"] as DisplayObject : null;
+            if (ld == null || ld.width < 1 || (Math.abs(ld.width - MAP_PX) < 0.5 && Math.abs(ld.height - MAP_PX) < 0.5)) {
+                return;
+            }
+            HudKit.log("HUDPROBE map picture " + Math.round(ld.width) + " units, set to " + MAP_PX);
+            ld.width = MAP_PX;
+            ld.height = MAP_PX;
+            ld.x = 0;
+            ld.y = 0;
+        }
+
         private var treeLogged:Boolean = false;
 
         private static function treeOf(c:DisplayObjectContainer, depth:int):String {
@@ -431,6 +446,7 @@ package {
             mapNow = inner;
             letThrough();
             smoothMap(mm as DisplayObjectContainer);
+            fitPicture(mm);
             if (inner.width < 20 || inner.height < 20) {
                 return;
             }
