@@ -2109,9 +2109,9 @@ package {
             var ld:Loader = new Loader();
             noHit(ld);
             ld.contentLoaderInfo.addEventListener(Event.COMPLETE, function (e:Event):void {
-                ld.width = size;
-                ld.height = size;
+                fitLoader(ld, size, size, path);
             });
+            ld.contentLoaderInfo.addEventListener(IOErrorEvent.IO_ERROR, function (e:Event):void {});
             try {
                 ld.load(new URLRequest("img://" + path));
             } catch (err:Error) {
@@ -2122,6 +2122,44 @@ package {
             return s;
         }
 
+
+        // Sizes a loaded picture to w x h. The client can report a picture as loaded while its size still reads 0 (a
+        // texture no other screen has loaded yet: the guide's spells, which the shop itself never shows). Setting the
+        // width then does nothing and the cell shows the picture's dark top left corner, black. So: scale from the
+        // content's own size once it reads, trying again for up to 2 s; a spell picture is 256 x 256 (all 12 in
+        // UI_Icons.snap), so it is scaled from that at once.
+        public static function fitLoader(ld:Loader, w:Number, h:Number, path:String):void {
+            var spell:Boolean = path.indexOf("/Spell_") >= 0;
+            if (spell) {
+                ld.scaleX = w / SPELL_PX;
+                ld.scaleY = h / SPELL_PX;
+            }
+            var tries:int = 0;
+            var fit:Function = function (e:Event = null):Boolean {
+                var c:DisplayObject = null;
+                try {
+                    c = ld.content;
+                } catch (err:Error) {
+                }
+                if (c != null && c.width > 0 && c.height > 0) {
+                    ld.scaleX = w / c.width;
+                    ld.scaleY = h / c.height;
+                    return true;
+                }
+                return false;
+            };
+            if (fit()) {
+                return;
+            }
+            var again:Function = function (e:Event):void {
+                if (fit() || ++tries > 120) {
+                    ld.removeEventListener(Event.ENTER_FRAME, again);
+                }
+            };
+            ld.addEventListener(Event.ENTER_FRAME, again);
+        }
+
+        private static const SPELL_PX:Number = 256;
 
         private static function priceTag(s:String, ok:Boolean, size:Number):Sprite {
             var p:Sprite = new Sprite();

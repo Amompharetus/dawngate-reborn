@@ -2431,12 +2431,16 @@ package opendawngate {
             var ld:Loader = null;
             if (free != null && free.length > 0) {
                 ld = free.pop();
+                want[ld.tabIndex] = [w, h];
                 size(ld, w, h);
             } else {
                 ld = new Loader();
                 ld.name = path;
                 ld.contentLoaderInfo.addEventListener(Event.COMPLETE, function (e:Event):void {
                     size(ld, want[ld.tabIndex][0], want[ld.tabIndex][1]);
+                    if (!picReady(ld)) {
+                        later(ld); // loaded but its size doesn't read yet: try again on the next frames
+                    }
                 });
                 ld.contentLoaderInfo.addEventListener(IOErrorEvent.IO_ERROR, function (e:Event):void {});
                 ld.tabIndex = want.length;
@@ -2455,11 +2459,42 @@ package opendawngate {
 
         private var want:Array = []; // a Loader's number (its tabIndex) -> the size it is drawn at
 
+        // Sizes from the picture's own size: the client can report a picture as loaded while its size still reads 0
+        // (a texture no other screen has loaded yet, such as a spell's), and setting the width then does nothing, so
+        // only its dark top left corner shows. A spell picture is 256 x 256 (all 12 in UI_Icons.snap): scaled from that
+        // until its size reads.
         private static function size(ld:Loader, w:Number, h:Number):void {
-            if (ld.content != null) {
-                ld.width = w;
-                ld.height = h;
+            var c:DisplayObject = null;
+            try {
+                c = ld.content;
+            } catch (err:Error) {
             }
+            if (c != null && c.width > 0 && c.height > 0) {
+                ld.scaleX = w / c.width;
+                ld.scaleY = h / c.height;
+            } else if (ld.name.indexOf("/Spell_") >= 0) {
+                ld.scaleX = w / 256;
+                ld.scaleY = h / 256;
+            }
+        }
+
+        private static function picReady(ld:Loader):Boolean {
+            try {
+                return ld.content != null && ld.content.width > 0;
+            } catch (err:Error) {
+            }
+            return false;
+        }
+
+        private function later(ld:Loader):void {
+            var tries:int = 0;
+            var again:Function = function (e:Event):void {
+                if (picReady(ld) || ++tries > 120) {
+                    ld.removeEventListener(Event.ENTER_FRAME, again);
+                    size(ld, want[ld.tabIndex][0], want[ld.tabIndex][1]);
+                }
+            };
+            ld.addEventListener(Event.ENTER_FRAME, again);
         }
 
         // an item's picture in its tier's frame; the sprite's 0,0 is inside the frame
