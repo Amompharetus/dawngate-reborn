@@ -63,4 +63,10 @@ void FormatPools(char* buf, std::size_t size);
 // False when the type or its pool isn't there (or before SetSim).
 bool PoolCount(const char* typeName, int* live, int* highWater, int* capacity);
 
+// ULTPROBE ([host] ult_probe 1, off by default): logs the caster's cooldown tables at each ability start
+// (commands.cpp's send stub, ActionCommandResponse kind 1) and 1, 5 and 20 s later (ProbeTick from the match's tick),
+// to map the ult cooldown for the HUD's enemy ult timers. Read-only, every read guarded.
+void ProbeAbilityStarted(void* sim, unsigned player, unsigned guid);
+void ProbeTick(void* sim, double t);
+
 }  // namespace components
