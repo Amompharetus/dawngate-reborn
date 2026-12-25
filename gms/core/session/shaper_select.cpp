@@ -90,7 +90,8 @@ ShaperSelect::ShaperSelect(const ShaperSelectConfig& config)
       draftGraceMs_(config.draftGraceMs),
       lockAtOnceAnswer_(config.lockAtOnceAnswer),
       lockAtOnceMinMs_(config.lockAtOnceMinMs),
-      teamDuplicates_(config.teamDuplicates) {
+      teamDuplicates_(config.teamDuplicates),
+      skinIdleMs_(config.skinIdleMs) {
   if (teamDuplicates_)
     Logf("%s    shaper select: team duplicates allowed (MODES0): a teammate's shaper is never refused or skipped",
          Clock().c_str());
@@ -417,12 +418,29 @@ void ShaperSelect::Enter(int phase, int64_t at, int64_t now, ISender& out) {
   phase_ = phase;
   phaseStart_ = static_cast<uint64_t>(at);
   phaseEnd_ = phaseStart_ + timers_.ForPhase(phase);
+  if (phase == 3 && skinIdleMs_ > 0) {  // FASTPRACTICE
+    skinCap_ = phaseEnd_;
+    phaseEnd_ = std::min(skinCap_, phaseStart_ + static_cast<uint64_t>(skinIdleMs_));
+  }
   for (const auto& kv : players_)
     if (kv.second.TakesPhase(phase, guard_)) SendPhase(kv.second.conn, false, out);
   for (const auto& kv : observers_)
     if (kv.second.Receives()) SendPhase(kv.first, false, out);
   nextRepeat_ = now + 1000;
   if (phase == 2) AnnounceFollowerRoles(out);
+}
+
+// FASTPRACTICE: a human chose something in phase 3: the phase stays open skinIdleMs from now, up to its whole time.
+void ShaperSelect::KeepSkinPhaseOpen(int64_t now, ISender& out) {
+  if (phase_ != 3 || skinIdleMs_ <= 0) return;
+  const uint64_t end = std::min(skinCap_, static_cast<uint64_t>(now) + static_cast<uint64_t>(skinIdleMs_));
+  if (end <= phaseEnd_) return;
+  phaseEnd_ = end;
+  for (const auto& kv : players_)
+    if (kv.second.TakesPhase(phase_, guard_)) SendPhase(kv.second.conn, false, out);
+  for (const auto& kv : observers_)
+    if (kv.second.Receives()) SendPhase(kv.first, false, out);
+  nextRepeat_ = now + 1000;
 }
 
 // Phase 3 -> 4: every skin settled (last C8 0C/0D, else the saved skin if owned, else the default), C8 01 ... 04 to
@@ -855,6 +873,7 @@ void ShaperSelect::OnMessage(ConnId conn, const uint8_t* body, size_t n, int64_t
         p.rec.skin = r.id;
         SendRecord(index, out);
       }
+      KeepSkinPhaseOpen(serverMs, out);
       break;
     }
     case kShaperSelectVanity: {
@@ -866,6 +885,7 @@ void ShaperSelect::OnMessage(ConnId conn, const uint8_t* body, size_t n, int64_t
       (r.kind == kVanityWard ? p.ward : p.announcer) = r.id;
       out.Send(conn, BuildVanity(r.kind, r.id),
                std::string("shaper select: ") + (r.kind == kVanityWard ? "ward " : "announcer ") + NounText(r.id));
+      KeepSkinPhaseOpen(serverMs, out);
       break;
     }
     default:
