@@ -1495,8 +1495,10 @@ package {
                         + " vis=" + b.visible + " frame=" + (o["mcFrame"] != null ? o["mcFrame"].currentFrame : "-"));
                 }
                 if (nm != "" && b.visible && !isNaN(hp)) {
+                    var was:Object = foeSeen[nm.toLowerCase()];
                     foeSeen[nm.toLowerCase()] = {hp: hp, res: res, hasRes: hasRes, at: getTimer(),
-                        lvl: Str.keep(HudKit.textIn(o["txtLevel"]), Str.DIGITS)};
+                        lvl: Str.keep(HudKit.textIn(o["txtLevel"]), Str.DIGITS),
+                        dead: was != null && was.dead == true}; // a corpse's last bar keeps the death (foeStats)
                 }
             }
         }
@@ -1570,6 +1572,33 @@ package {
             // starts the match. After that the last seen values stay until our side sees them again
             if (seen == null && nm != "") {
                 seen = {hp: 1, res: 1, hasRes: true, lvl: "", at: -99999, start: true};
+            }
+            // Decade (2026-12-25 test match: "the death of a shaper still showed their last hp bar ... And it didn't
+            // reset back to full when they respawn"): death and respawn are shown to everyone (the portrait's respawn
+            // seconds), so the bars go empty while the enemy is dead and full when the timer runs out, seen or not.
+            // Everything else keeps the fog rule: after the respawn the full bars stay until our side sees them again
+            var pl0:Object = row != null ? row["mcPlayer"] : null;
+            var tl0:TextField = pl0 != null ? pl0["mcTimeLeft"] as TextField : null;
+            var tt0:String = tl0 != null && tl0.visible ? tl0.text : "";
+            if (Str.keep(tt0, Str.DIGITS) == "") {
+                tt0 = foeTimes[i];
+            }
+            var deadNow:Boolean = Str.keep(tt0, Str.DIGITS) != "";
+            if (nm != "") {
+                if (deadNow) {
+                    if (seen == null || seen.start) {
+                        seen = {hp: 0, res: 0, hasRes: true, lvl: seen != null ? seen.lvl : "", at: -99999, start: false};
+                        foeSeen[nm.toLowerCase()] = seen;
+                    }
+                    seen.hp = 0;
+                    seen.res = 0;
+                    seen.dead = true;
+                } else if (seen != null && seen.dead == true) {
+                    seen.dead = false;
+                    seen.hp = 1; // respawned at full, as every Shaper does
+                    seen.res = 1;
+                    HudKit.log("HUDPROBE enemy " + nm + " respawned: bars full");
+                }
             }
             if (seen != null && seen.lvl != "") {
                 lvl = seen.lvl; // the bar over the Shaper is live; the row only as fresh as the last Tab
