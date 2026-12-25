@@ -285,7 +285,7 @@
   var DASH = "-", DOT = String.fromCharCode(160, 160, 160), X = String.fromCharCode(215);
   var MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
   var ROLES = ["", "Gladiator", "Tactician", "Hunter", "Predator"];
-  var MODES = [["all", "All Modes"], ["standard", "Standard"], ["draft", "Draft"], ["custom", "Custom"], ["practice", "Practice"]];
+  var MODES = [["all", "All Modes"], ["custom", "Custom"], ["standard", "Standard"], ["draft", "Draft"], ["practice", "Practice"]];
   var TYPES = { standard: "Standard", draft: "Draft", custom: "Custom", practice: "Practice" };
   var TABS = [["overview", "Overview", 88], ["history", "Matches", 84], ["shapers", "Shapers", 77], ["career", "Career", 72]]; // with their widths
   var MTABS = [["score", "Scoreboard"], ["over", "Timeline"], ["stats", "Stats"]];
@@ -967,7 +967,7 @@
     var multi = [["doubleKills", "double"], ["tripleKills", "triple"], ["tetraKills", "tetra"], ["omniKills", "omni"]];
     for (i = 0; i < 4; i++) { x = sum(t, multi[i][0]); many += x; if (x) { text.push(x + " " + multi[i][1]); } }
     var hueCard = ["97683c", "bd3829", "c98a2e", "6f92bc"], sums = [[t.wins, t.wins == 1 ? "Win" : "Wins", t.streak + " in a row at best", "big_wins"], [sum(t, "kills"), "Kills", (t.stats.bestStreak ? t.stats.bestStreak.best : 0) + " in one life at best", "big_kills"],
-      [sum(t, "assists"), "Assists", one(mean(t, "assists")) + " a match", "big_assists"], [many, "Multikills", text.join(", ") || "None yet", "i_level"]];
+      [sum(t, "assists"), "Assists", one(mean(t, "assists")) + " a match", "big_assists"], [many, "Multikills", (text.join(", ") || "None yet") + "\nTwo or more kills, each within\n10 seconds of the last", "i_level"]];
     for (i = 0; i < 4; i++) { x = tip(at(add(p, "div", "abs sum"), i * 354, 264 - CUT, 348), sums[i][2]); x.appendChild(icon(sums[i][3], i < 3 ? 54 : 42)); add(x, "span", "mb hi", num(sums[i][0])); add(x, "span", "lb", sums[i][1]); wash(x, hueCard[i], 0.3, 100); }
 
     chances(p, d);

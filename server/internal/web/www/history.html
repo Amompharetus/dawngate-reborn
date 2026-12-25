@@ -572,11 +572,11 @@
             serverTime: 0, gotAt: 0, type: "all", result: "all", shaper: "" };
 
   // The mode tabs (the user's request of 2026-11-12): games.json's type= filters on the server, so every page is full.
-  // A custom game's type comes from its rules (none: Standard, the draft preset: Draft, any other: Custom); a custom
-  // game its admin made Unrated is in no list.
+  // Standard is the queue's games; a custom game is Draft with the draft preset, else Custom; a custom game its admin made
+  // Unrated is in no list.
   var MODE_TABS = [["practice", "Practice"], ["standard", "Standard"], ["draft", "Draft"], ["custom", "Custom"],
                    ["all", "All Modes"]];
-  var TYPE_NAMES = { standard: "Standard", draft: "Draft", custom: "Custom" };
+  var TYPE_NAMES = { draft: "Draft" }; // what a custom game's own name doesn't say
 
   function loadList(reset) {
     if (L.loading) { return; }

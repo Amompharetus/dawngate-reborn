@@ -31,8 +31,8 @@ type profileGame struct {
 	at          int64 // Unix time of its end
 }
 
-// profileGames: two practice games (one a practice group's), PvP and a custom game without rules (standard), a draft
-// game, a draft game its admin made Unrated, and a custom game with other rules.
+// profileGames: two practice games (one a practice group's), PvP (standard), a custom game without rules (custom), a draft
+// game, a draft game its admin made Unrated, and a custom game with other rules (custom).
 var profileGames = []profileGame{
 	{matchKindPractice, "", false, "ember_frost", 1, true, 3, testTime},
 	{matchKindPracticeGroup, "", false, "stone", 3, false, 1, b7dNow},
@@ -72,8 +72,8 @@ func insertProfileGames(t *testing.T, st *store.Store, persona, user, other int6
 }
 
 // The profile's numbers per mode are made from the stored matches of that type (GameType) without the Unrated ones,
-// the player's own seat only: practice counts the practice group's game, standard PvP and the custom game without
-// rules, draft only the rated draft game, custom the game with other rules. Each is what applyGame would have stored.
+// the player's own seat only: practice counts the practice group's game, standard PvP, draft only the
+// rated draft game, custom the other custom games, with rules or without. Each is what applyGame would have stored.
 func TestProfileOf(t *testing.T) {
 	c := loadFixtureContent(t)
 	st := store.New()
@@ -85,9 +85,9 @@ func TestProfileOf(t *testing.T) {
 	ember, stone := uint32(0x10000001), uint32(0x10000002)
 	for mode, w := range map[string]want{
 		ProfilePractice: {"2", "1", "4", map[uint32]store.GamesWon{ember: {Games: 1, Wins: 1}, stone: {Games: 1}}},
-		rating.Standard: {"2", "2", "7", map[uint32]store.GamesWon{ember: {Games: 1, Wins: 1}, stone: {Games: 1, Wins: 1}}},
+		rating.Standard: {"1", "1", "5", map[uint32]store.GamesWon{ember: {Games: 1, Wins: 1}}},
 		rating.Draft:    {"1", "0", "4", map[uint32]store.GamesWon{ember: {Games: 1}}},
-		rating.Custom:   {"1", "1", "7", map[uint32]store.GamesWon{stone: {Games: 1, Wins: 1}}},
+		rating.Custom:   {"2", "2", "9", map[uint32]store.GamesWon{stone: {Games: 2, Wins: 2}}},
 	} {
 		ms, err := st.PlayedMatches(2000000001, func(m store.Match) bool { return !m.Unrated && GameType(m) == mode })
 		if err != nil {
@@ -215,17 +215,17 @@ func TestProfileStatsByMode(t *testing.T) {
 		}
 	}
 
-	// another player's profile in the viewer's mode (custom): the other persona's custom game, its seat only
+	// another player's profile in the viewer's mode (custom): the other persona's custom games, its seat only
 	ask(other, progress.PlayerStats)
 	ps.expectPayload(7, NotifyStatsGetStatsAsync, fire.Notification, 0, StatsAsyncNotification(progress.PlayerStats, 1,
-		other, values(map[string]string{"PLAYED": "1", "WINS": "0", "KILLS": "50", "KILLSINGAME": "50", "ASSISTS": "0",
+		other, values(map[string]string{"PLAYED": "2", "WINS": "0", "KILLS": "100", "KILLSINGAME": "50", "ASSISTS": "0",
 			"ASSISTSINGAME": "0", "STREAKINGAME": "0", "DOUBLEKILLS": "0", "TRIPLEKILLS": "0", "TETRAKILLS": "0",
 			"OMNIKILLS": "0"})))
 	log := ps.close()
 	for _, want := range []string{
 		"profile: persona " + itoa(me) + "'s stats for persona " + itoa(me) + " in mode practice (2 games)",
 		"profile: persona " + itoa(me) + "'s stats for persona " + itoa(me) + " in mode draft (1 games)",
-		"profile: persona " + itoa(other) + "'s stats for persona " + itoa(me) + " in mode custom (1 games)",
+		"profile: persona " + itoa(other) + "'s stats for persona " + itoa(me) + " in mode custom (2 games)",
 	} {
 		if !strings.Contains(log, want) {
 			t.Errorf("log lacks %q", want)

@@ -159,9 +159,9 @@ func TestLeftGameCountsAsLoss(t *testing.T) {
 	}
 	// the Profile's game types count it as All Modes does (PROFILE2's numbers from the stored matches)
 	acct, _ := hg.s.Store.Account(alpha.userID)
-	pm, games, err := hg.s.profileIn(alpha.p.ID, acct, "standard")
+	pm, games, err := hg.s.profileIn(alpha.p.ID, acct, "custom")
 	if err != nil || games != 1 || pm.Stats[progress.PlayerStats]["PLAYED"] != "1" || pm.Stats[progress.PlayerStats]["WINS"] != "0" {
-		t.Errorf("standard tab: %d games, %v, %v", games, pm.Stats[progress.PlayerStats], err)
+		t.Errorf("custom tab: %d games, %v, %v", games, pm.Stats[progress.PlayerStats], err)
 	}
 }
 

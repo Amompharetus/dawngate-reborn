@@ -14,7 +14,7 @@
     "started": 1793120400,
     "ended": 1793120700,
     "durationSec": 300,
-    "type": "standard",
+    "type": "custom",
     "seats": [
       {
         "seat": 0,

@@ -133,7 +133,7 @@ func TestHistorySeed(t *testing.T) {
 		if m.Kind != k.kind || m.Rules != k.rules || m.Unrated != k.unrated {
 			t.Errorf("match %d: %s %q unrated %v, want %+v", id, m.Kind, m.Rules, m.Unrated, k)
 		}
-		if want := []string{"standard", "practice", "standard", "standard", "practice", "draft", "custom", "draft"}[(id-1)%8]; historyType(m) != want {
+		if want := []string{"standard", "practice", "custom", "standard", "practice", "draft", "custom", "draft"}[(id-1)%8]; historyType(m) != want {
 			t.Errorf("match %d: type %s, want %s", id, historyType(m), want)
 		}
 		if basic {

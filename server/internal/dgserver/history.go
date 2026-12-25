@@ -194,8 +194,8 @@ var historyKinds = map[string]string{"pvp": "PvP match", "custom": "Custom game"
 	"practice": "Practice match"}
 
 // The game types of games.json's type= and of a match's "type" (PROFILE1, the user's request of 2026-11-12): practice
-// (a practice match or a practice group's), and for the others MMR1's rating type (rating.ModeOf): standard (PvP, or
-// a custom game with the default rules), draft (exactly the draft preset), custom (any other rules). historyTypeAll
+// (a practice match or a practice group's), standard (a game from the queue), draft (a custom game with exactly the draft
+// preset), custom (any other custom game, the default rules too): blaze.GameType. historyTypeAll
 // (also an empty or missing type=) is every type.
 const (
 	historyTypeAll      = "all"
