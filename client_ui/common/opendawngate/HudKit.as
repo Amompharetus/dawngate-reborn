@@ -885,6 +885,9 @@ package opendawngate {
                 return false;
             }
             watchWraps(st);
+            if (who is DisplayObject) {
+                ensureShown((who as DisplayObject).parent);
+            }
             var size:Number = st.stageWidth * 10000 + st.stageHeight + scaleNow / 10;
             var k:Object = who != null ? who : st; // each class sees a resize at once
             if (sizeSeen[k] != size) {
@@ -1395,15 +1398,35 @@ package opendawngate {
         private static var hiddenAt:int = -1;
         private static var savedAlpha:Dictionary = new Dictionary(true);
         private static var cloaked:Dictionary = new Dictionary(true);
+        // A cloaked panel must always come back: owed holds it until it has been seen on (ensureShown), and one whose
+        // fields never come is given up after CLOAK_MAX_MS and CLOAK_MAX_CALLS frames, so the game's own panel shows
+        private static var owed:Dictionary = new Dictionary(true);
+        private static var waited:Dictionary = new Dictionary(true); // panel -> {at, calls}, true once given up
+        private static const CLOAK_MAX_MS:int = 3000, CLOAK_MAX_CALLS:int = 60;
 
         // Hide a panel at alpha 0 before its first paint so the old HUD never flashes on match join.
         public static function cloak(pd:DisplayObject):void {
             if (pd == null) {
                 return;
             }
+            if (waited[pd] === true) {
+                return; // it had its time: the game's own panel shows until ours is ready
+            }
+            var now:int = getTimer();
+            var w:Object = waited[pd];
+            if (w == null) {
+                w = waited[pd] = {at: now, calls: 0};
+            }
+            if (++w.calls > CLOAK_MAX_CALLS && now - w.at > CLOAK_MAX_MS) {
+                waited[pd] = true;
+                log("HUD panel not ready after " + (now - w.at) + " ms: the game's own shows");
+                uncloak(pd);
+                return;
+            }
             if (cloaked[pd] == null) {
                 cloaked[pd] = true;
             }
+            owed[pd] = true;
             if (pd.alpha != 0) {
                 pd.alpha = 0;
             }
@@ -1417,7 +1440,29 @@ package opendawngate {
             delete cloaked[pd];
             if (!matchHidden && !menuHidden && hiddenAt < 0) {
                 pd.alpha = 1;
+                return;
             }
+            // Its layout finished while the HUD is hidden (leave popup, menu view): it stays hidden now and comes back
+            // with the others. It was not in savedAlpha, so showPanels() passed it over and it stayed at alpha 0 for
+            // the whole match. hiddenAt may already be cleared (onBack shows the panels) while matchHidden is still
+            // set: showPanels() needs it set again.
+            savedAlpha[pd] = 1;
+            if (hiddenAt < 0) {
+                hiddenAt = getTimer();
+            }
+        }
+
+        // Every frame of a running match, for a panel whose layout is done (due): whatever kept it at alpha 0 since its
+        // cloak, it shows now. Only until it has been seen on once: a later alpha of the game's own is left alone.
+        private static function ensureShown(pd:DisplayObject):void {
+            if (pd == null || owed[pd] == null || cloaked[pd] != null || matchHidden || menuHidden || hiddenAt >= 0) {
+                return;
+            }
+            if (pd.alpha <= 0.01) {
+                pd.alpha = 1;
+                log("HUD panel was still hidden: shown");
+            }
+            delete owed[pd];
         }
 
         private static function hidePanels(hide:Boolean):void {

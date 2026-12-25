@@ -53,7 +53,8 @@ var dgxLayout = []dgxPiece{
 	{"gameovermusic", 0x11E0, 0x0C0},   // trigger Dynamic Music Victory/Defeat stingers in GameOverState::OnGameOver
 	{"spectimers2", 0x12A0, 0x180},     // spectator Parasite + vision-aware team jungle camp timers in Global.GetAbilityDescription
 	{"fpspacer", 0x1420, 0x180},        // high-precision QPC sub-millisecond frame pacer for OptionFrameRateLimit
-	{"surroundclamp2", 0x15A0, 0x180},  // clamp super-ultrawide (>2.44:1) & oversized widescreen lobby windows to monitor work area
+	{"surroundclamp2", 0x15A0, 0x180},  // reserved (superseded by surroundclamp3)
+	{"surroundclamp3", 0x1720, 0x200},  // clamp super-ultrawide (>2.44:1) & oversized widescreen lobby windows to monitor work area; a borderless match gets the whole monitor
 }
 
 // dgxPieceAt returns a piece's VA and room.

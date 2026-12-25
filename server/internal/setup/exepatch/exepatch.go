@@ -1196,7 +1196,7 @@ func Patch(orig, modulus []byte, o Options) ([]byte, string, error) {
 		if img.dllChars&0x40 != 0 || img.characteristics&0x1 == 0 {
 			return nil, "", errorf("exe is relocatable (ASLR or relocations); absolute addresses in the cave would break")
 		}
-		scVA, err := dgxPlace(data, "surroundclamp2", surroundClampCode())
+		scVA, err := dgxPlace(data, "surroundclamp3", surroundClampCode())
 		if err != nil {
 			return nil, "", err
 		}
