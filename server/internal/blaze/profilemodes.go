@@ -67,11 +67,15 @@ type profileChoices struct {
 }
 
 // GameType is a stored match's game type, the match history's and the Profile's (PROFILE1, PROFILE2): "practice" for a
-// practice game and a practice group's, else its rating type (rating.ModeOf: standard for PvP and a custom game
-// without rules, draft for the draft preset, custom for any other rules).
+// practice game and a practice group's, "standard" for a game from the queue, alone or as a group, and for a custom game
+// "draft" with exactly the draft preset, else "custom" whatever its rules (Decade, 2026-12-25: hosted games are looked for
+// under Custom). The skill rating keeps its own types (rating.ModeOf), where a custom game without rules is standard.
 func GameType(m store.Match) string {
-	if m.Kind == matchKindPractice || m.Kind == matchKindPracticeGroup {
+	switch {
+	case m.Kind == matchKindPractice || m.Kind == matchKindPracticeGroup:
 		return ProfilePractice
+	case m.Kind == matchKindCustom && rating.ModeOf(m) != rating.Draft:
+		return rating.Custom
 	}
 	return rating.ModeOf(m)
 }

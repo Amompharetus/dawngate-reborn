@@ -63,6 +63,9 @@ package {
         private static const ASK_FIRST:int = 5;       // the same until the page shows
         private static const STEADY:int = 5;          // looks in a row with the panels at one size: they are drawn out
         private static const STEADY_WAIT:int = 60;    // frames the page waits for that at most
+        private static const AGAIN:int = 2;           // looks in a row at a new window's size before a shown page follows
+        private static const LATE:int = 12;           // the same in an unchanged window, for panels SLIP units or more away
+        private static const SLIP:Number = 8;
         private static const GIVE_UP:int = 360;       // frames for the page's first "ok"
         private static const OFF_WAIT:int = 30;       // frames of nothing after the screen left the stage
         private static const DRAWER_WAIT:int = 30;    // frames the drawer still takes a click after the field was left
@@ -86,6 +89,7 @@ package {
         private var web:Object = null;
         private var area:Rectangle = null;            // the panels' area
         private var next:Rectangle = null;            // another size the panels have now, and for how many looks
+        private var nextIn:String = "";
         private var same:int = 0;
         private var steady:Boolean = false;           // the area is the drawn out panels': the page may show
         private var under:Rectangle = null;           // the room between the search field and the panels, in cover units
@@ -197,7 +201,6 @@ package {
                     settle();
                 }
                 if (tick % SEARCH_EVERY == 0) {
-                    fit();
                     follow();
                     if (shown) {
                         hide(); // a panel or the tab bar the game showed again
@@ -436,29 +439,38 @@ package {
         }
 
         // The panels move or grow after their first frame (the screen's opening, a new window size). The page follows when they
-        // stay at a size, not at each step on the way: every new size of the view draws the whole page anew.
+        // stay at a size and scale, not at each step on the way: every new size of the view draws the whole page anew.
+        // Once the page has its place it keeps it while the window stays the same: the panels behind it, which nobody sees,
+        // still change by some units as the game fills them and as its screens fade in and out.
         private function settle():void {
             var r:Rectangle = panels();
             if (r == null || area == null) {
                 return;
             }
-            if (next == null || apart(r, next)) {
+            var now:String = windowNow();
+            if (next == null || now != nextIn || apart(r, next, 1)) {
                 next = r;
+                nextIn = now;
                 same = 0;
             } else {
                 same++;
             }
-            if (same < (steady ? 1 : STEADY) && (steady || tick - since < STEADY_WAIT)) {
+            if (steady) {
+                var moved:Boolean = now != lastIn;
+                if (same < (moved ? AGAIN : LATE) || (!moved && !apart(r, area, SLIP))) {
+                    return;
+                }
+            } else if (same < STEADY && tick - since < STEADY_WAIT) {
                 return;
             }
-            if (apart(r, area) || apart(room(r), under)) {
+            if (now != lastIn || apart(r, area, 1) || apart(room(r), under, 1)) {
                 place(r);
                 fit();
                 tellField();
             }
             steady = true;
             last = area.clone();
-            lastIn = windowNow();
+            lastIn = now;
         }
 
         // the window's size and the screen's place and scale in it
@@ -467,9 +479,9 @@ package {
             return [box.stage.stageWidth, box.stage.stageHeight, m.a.toFixed(4)].join(" ");
         }
 
-        private static function apart(a:Rectangle, b:Rectangle):Boolean {
-            return Math.abs(a.x - b.x) > 1 || Math.abs(a.y - b.y) > 1 || Math.abs(a.width - b.width) > 1 ||
-                Math.abs(a.height - b.height) > 1;
+        private static function apart(a:Rectangle, b:Rectangle, by:Number):Boolean {
+            return Math.abs(a.x - b.x) > by || Math.abs(a.y - b.y) > by || Math.abs(a.width - b.width) > by ||
+                Math.abs(a.height - b.height) > by;
         }
 
         private function tellField():void {

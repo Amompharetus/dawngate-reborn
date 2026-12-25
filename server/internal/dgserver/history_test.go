@@ -316,7 +316,7 @@ func TestHistoryWatched(t *testing.T) {
 // game without rules: Bravo's) and five more of Alpha's: 4 a practice group, 5 a custom game with the draft preset,
 // 6 a custom game with other rules, 7 a custom game its admin made Unrated (draft rules), 8 a custom game without
 // rules, 9 a second draft game. Every type lists its games newest first, practice includes the practice group, a
-// custom game without rules is standard, the Unrated game is in no list but with unrated=1, and paging through a
+// custom game without rules is custom, the Unrated game is in no list but with unrated=1, and paging through a
 // filter gives full pages with the right more and nextBefore.
 func TestHistoryTypes(t *testing.T) {
 	s, ps := historyFixture(t)
@@ -360,15 +360,17 @@ func TestHistoryTypes(t *testing.T) {
 		{"player=Alpha&type=all", []int64{9, 8, 6, 5, 4, 2, 1}},
 		{"player=Alpha&type=", []int64{9, 8, 6, 5, 4, 2, 1}},
 		{"player=Alpha&type=practice", []int64{4, 1}},
-		{"player=Alpha&type=standard", []int64{8, 2}},
+		{"player=Alpha&type=standard", []int64{2}},
 		{"player=Alpha&type=Draft", []int64{9, 5}},
-		{"player=Alpha&type=custom", []int64{6}},
+		{"player=Alpha&type=custom", []int64{8, 6}},
 		{"player=Alpha&unrated=1", []int64{9, 8, 7, 6, 5, 4, 2, 1}},
 		{"player=Alpha&type=draft&unrated=1", []int64{9, 7, 5}},
 		{"player=Alpha&type=draft&unrated=0", []int64{9, 5}},
 		{"", []int64{9, 8, 6, 5, 4, 3, 2, 1}},
-		{"type=standard", []int64{8, 3, 2}},
-		{"player=Bravo&type=standard", []int64{3, 2}},
+		{"type=standard", []int64{2}},
+		{"type=custom", []int64{8, 6, 3}},
+		{"player=Bravo&type=standard", []int64{2}},
+		{"player=Bravo&type=custom", []int64{3}},
 		{"player=Bravo&type=draft", nil},
 	} {
 		if got, _, _, code := ids(c.query); code != 200 || !reflect.DeepEqual(got, c.want) {
@@ -376,7 +378,7 @@ func TestHistoryTypes(t *testing.T) {
 		}
 	}
 	_, types, _, _ := ids("unrated=1")
-	if want := []string{"draft", "standard", "draft", "custom", "draft", "practice", "standard", "standard", "practice"}; !reflect.DeepEqual(types, want) {
+	if want := []string{"draft", "custom", "draft", "custom", "draft", "practice", "custom", "standard", "practice"}; !reflect.DeepEqual(types, want) {
 		t.Errorf("the types %v, want %v", types, want)
 	}
 	if _, got := ask(h, web.HistoryGames, "player=Alpha&type=draft&unrated=1"); !strings.Contains(got, `"id":7,`) ||
@@ -393,10 +395,10 @@ func TestHistoryTypes(t *testing.T) {
 		more  bool
 		next  int64
 	}{
-		{"player=Alpha&type=standard&n=1", []int64{8}, true, 8},
-		{"player=Alpha&type=standard&n=1&before=8", []int64{2}, false, 0},
-		{"type=standard&n=2", []int64{8, 3}, true, 3},
-		{"type=standard&n=2&before=3", []int64{2}, false, 0},
+		{"player=Alpha&type=custom&n=1", []int64{8}, true, 8},
+		{"player=Alpha&type=custom&n=1&before=8", []int64{6}, false, 0},
+		{"type=custom&n=2", []int64{8, 6}, true, 6},
+		{"type=custom&n=2&before=6", []int64{3}, false, 0},
 		{"player=Alpha&n=3", []int64{9, 8, 6}, true, 6},
 		{"player=Alpha&n=3&before=6", []int64{5, 4, 2}, true, 2},
 		{"player=Alpha&n=3&before=2", []int64{1}, false, 0},
