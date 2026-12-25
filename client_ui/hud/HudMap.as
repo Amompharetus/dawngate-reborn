@@ -348,6 +348,91 @@ package {
         private static const SZ:Number = 18; // build 24 (picture: higher than the other icons, on the border): their size
         private var sizeTip:flash.text.TextField = null;
 
+        // The Parasite's spawn timer on the map (Decade, 2026-12-25: "Para Spawn Timer isn't centered"). UIRuntime's
+        // ParasiteTimerTip puts a 56 x 20 field at the map clip's x + 102, y + 120 with centred text: right for the
+        // game's own 260 x 260 map at scale 1, but this client ignores a field's alignment (the text starts at the
+        // field's left) and our map is scaled, so the time sat up and left of the pit. Its field is kept (it still
+        // reads the time and shows or hides it) but faded out; ours copies its text and visibility and stands centred
+        // on the map's middle, the pit, by its own width. No filter on the changing text: a dark copy 1 px under it.
+        private var paraTip:flash.text.TextField = null;
+        private var paraText:flash.text.TextField = null;
+        private var paraShade:flash.text.TextField = null;
+        private var paraSeen:Boolean = false;
+
+        private function paraField(t:flash.text.TextField, rgb:uint):flash.text.TextField {
+            t = new flash.text.TextField();
+            t.selectable = false;
+            t.mouseEnabled = false;
+            t.multiline = false;
+            t.wordWrap = false;
+            t.defaultTextFormat = new flash.text.TextFormat("$Body", 12, rgb, true, false, false, null, null, "left");
+            t.height = 22;
+            t.width = 60;
+            t.visible = false;
+            HudKit.noHit(t);
+            host.addChild(t);
+            return t;
+        }
+
+        private function paraTimer(inner:Rectangle):void {
+            try {
+                if (paraTip == null || paraTip.parent != host) {
+                    paraTip = null;
+                    for (var i:int = 0; i < host.numChildren; i++) {
+                        var t:flash.text.TextField = host.getChildAt(i) as flash.text.TextField;
+                        if (t != null && t != sizeTip && t != paraText && t != paraShade &&
+                            Math.round(t.width) == 56 && Math.round(t.height) == 20) {
+                            paraTip = t;
+                            break;
+                        }
+                    }
+                    if (paraTip == null) {
+                        if (paraText != null) {
+                            paraText.visible = paraShade.visible = false;
+                        }
+                        return;
+                    }
+                    if (!paraSeen) {
+                        paraSeen = true;
+                        HudKit.log("HUDPROBE parasite timer field found at " + Math.round(paraTip.x) + "," + Math.round(paraTip.y));
+                    }
+                }
+                if (paraTip.alpha != 0) {
+                    paraTip.alpha = 0;
+                }
+                if (paraText == null || paraText.parent != host) {
+                    paraShade = paraField(paraShade, 0x000000);
+                    paraText = paraField(paraText, 0xFFFFFF);
+                }
+                var txt:String = paraTip.visible ? paraTip.text : "";
+                if (txt == "" || inner.width < 20) {
+                    paraText.visible = paraShade.visible = false;
+                    return;
+                }
+                if (paraText.text != txt) {
+                    paraText.text = txt;
+                    paraShade.text = txt;
+                }
+                var tw:Number = paraText.textWidth > 1 ? paraText.textWidth : txt.length * 7;
+                var c:Point = host.globalToLocal(new Point(inner.x + inner.width * 0.5, inner.y + inner.height * 0.5));
+                var x:Number = Math.round(c.x - tw * 0.5 - 2);
+                var y:Number = Math.round(c.y - 2 - 0.64 * 12); // capitals' middle 2 + 0.64 x size below the top
+                paraText.x = x;
+                paraText.y = y;
+                paraShade.x = x + 1;
+                paraShade.y = y + 1;
+                paraText.alpha = paraShade.alpha = 0.9;
+                paraShade.alpha = 0.7;
+                paraText.visible = paraShade.visible = true;
+                if (host.getChildIndex(paraText) < host.numChildren - 1) {
+                    host.setChildIndex(paraShade, host.numChildren - 1);
+                    host.setChildIndex(paraText, host.numChildren - 1);
+                }
+            } catch (eP:Error) {
+                HudKit.fail("map.parasite", eP);
+            }
+        }
+
         private function sizeButton(step:int):Sprite {
             var b:Sprite = new Sprite();
             var g:flash.display.Graphics = b.graphics;
@@ -444,6 +529,7 @@ package {
                 stage.addEventListener(MouseEvent.MOUSE_DOWN, onMapDown, false, 0, true);
             }
             mapNow = inner;
+            paraTimer(inner);
             letThrough();
             smoothMap(mm as DisplayObjectContainer);
             fitPicture(mm);

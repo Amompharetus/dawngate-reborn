@@ -296,18 +296,19 @@ package {
             var sb:DisplayObjectContainer = spellBookRef;
             if (sb != null && sb.stage != null && sb.visible && sb.parent != null) {
                 try {
+                    // Decade (2026-12-25, test copy at 2560x1440: the Spell Book about 50 px above the bar): the window
+                    // is set right above the bar both ways, like the picker, not only lifted when it would cover the
+                    // bar (the game's own place for it is meant for the old, taller bar)
                     var sbb:Rectangle = sb.getBounds(sb.stage);
-                    var maxBottom:Number = lastPl.y - SPELL_SELECT_GAP * lastS;
-                    if (sbb.bottom > maxBottom + 0.5) {
-                        var lift:Number = sbb.bottom - maxBottom;
-                        if (sbb.y - lift < 4) {
-                            lift = Math.max(0, sbb.y - 4);
-                        }
-                        if (lift > 0.5) {
-                            var sp0:Point = sb.parent.globalToLocal(new Point(0, 0));
-                            var sp1:Point = sb.parent.globalToLocal(new Point(0, -lift));
-                            sb.y += sp1.y - sp0.y;
-                        }
+                    var wantBottom:Number = lastPl.y - SPELL_SELECT_GAP * lastS;
+                    var move:Number = wantBottom - sbb.bottom;
+                    if (sbb.y + move < 4) {
+                        move = 4 - sbb.y;
+                    }
+                    if (Math.abs(move) > 0.5) {
+                        var sp0:Point = sb.parent.globalToLocal(new Point(0, 0));
+                        var sp1:Point = sb.parent.globalToLocal(new Point(0, move));
+                        sb.y += sp1.y - sp0.y;
                     }
                 } catch (err2:Error) {
                     HudKit.fail("bar.spellBook", err2);
