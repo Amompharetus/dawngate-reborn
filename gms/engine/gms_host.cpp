@@ -76,6 +76,10 @@ using namespace game;
 
 namespace {
 
+// FASTPRACTICE: a solo practice game: one human and bots, so nobody else waits for or watches the choices in shaper
+// select. A practice group's game is a custom game to the server ("custom"), not this.
+bool SoloPractice() { return hostctl::Active() && hostctl::HasGame() && hostctl::Game().mode == "practice"; }
+
 // ---------------------------------------------------------------------------------------------
 // Engine calls under SEH (functions with __try can't hold C++ objects). Each logs an exception and reports failure;
 // the session goes on. The player calls bind the server simulator first (BoundTo below): the player pool is the
@@ -950,6 +954,9 @@ class ServerMatch final : public gms::IMatch, public gms::check::IWorld {
     if (!shaperSelect_) return false;
     config->timers = ShaperTimers();
     config->seed = o_.setup.seed;
+    // FASTPRACTICE: a solo practice game's skin phase ends this long after the player's last choice in it
+    // ([host] practice_skin_idle_ms, 6000; 0 = the whole SkinSelectTime, as before)
+    config->skinIdleMs = SoloPractice() ? HostOptionInt("practice_skin_idle_ms", 6000) : 0;
     // [host] shaper_phase_guard (1): no C8 01 of an earlier phase to a client that went ahead by its own lock-in or
     // role lock while others still choose (it would reopen that phase: a locked shaper switchable again); 0 = before
     config->clientPhaseGuard = HostOptionInt("shaper_phase_guard", 1) != 0;
@@ -1037,10 +1044,10 @@ class ServerMatch final : public gms::IMatch, public gms::check::IWorld {
     OtherPlayers();  // the bots are planned and created at the first accepted HelloReq (the session asks again later)
     // BOTDRAFT: the bots pick after the humans: no pick of their own now, the draft gives them theirs
     // ([host] bot_draft; bot_draft_grace_ms: how long the draft waits after the last human's lock-in for a role the
-    // human didn't tick or click)
+    // human didn't tick or click; FASTPRACTICE: 4000 in a solo practice game, else 10000)
     const bool draft = bots::BeginDraft(sim_);
     if (draft) {
-      config->draftGraceMs = HostOptionInt("bot_draft_grace_ms", 10000);
+      config->draftGraceMs = HostOptionInt("bot_draft_grace_ms", SoloPractice() ? 4000 : 10000);
       config->draft = [this](const std::vector<gms::ShaperDraftHuman>& humans,
                              const std::vector<gms::ShaperDraftBot>& draftBots) {
         (void)draftBots;  // the host's own list (bots::Players) is the same set
@@ -4601,8 +4608,13 @@ bool GmsHostStart(void* sim, void* levelAsset, const char* levelName, unsigned s
     Log("host: spectators (B15b): %s, spectator_team %d, name_spectators %d", spectators ? "served" : "refused",
         spectatorTeam, so.nameSpectators ? 1 : 0);
   }
-  g->match->SetShaperSelect(so.shaperSelect, shaperTimersGiven, HostOptionInt("shaper_bot_pick_ms", 1000),
-                            HostOptionInt("shaper_bot_step_ms", 600), HostOptionInt("shaper_bot_lock_ms", 1500));
+  // FASTPRACTICE: the player's role page can't be locked before every bot has locked its shaper, so in a solo practice
+  // game the bots pick faster (1.3 s instead of 4.9 s for a team of five)
+  const bool solo = SoloPractice();
+  const int botPickMs = HostOptionInt("shaper_bot_pick_ms", solo ? 300 : 1000);
+  const int botStepMs = HostOptionInt("shaper_bot_step_ms", solo ? 150 : 600);
+  const int botLockMs = HostOptionInt("shaper_bot_lock_ms", solo ? 400 : 1500);
+  g->match->SetShaperSelect(so.shaperSelect, shaperTimersGiven, botPickMs, botStepMs, botLockMs);
   if (so.shaperSelect) {
     std::string list;
     for (const gms::ShaperListEntry& e : mo.shapers.list) {
@@ -4615,8 +4627,7 @@ bool GmsHostStart(void* sim, void* levelAsset, const char* levelName, unsigned s
         shaperOption > 0 ? "[host] shaper_select=1" : "createGame's shaperSelect",
         list.empty() ? " alpha.Noun owned (default; createGame's roster may give a human its own)" : list.c_str(),
         mo.shapers.skins.size(),
-        shaperTimersGiven ? "[host] shaper_timers" : "createGame's or the mode's", HostOptionInt("shaper_bot_pick_ms", 1000),
-        HostOptionInt("shaper_bot_step_ms", 600), HostOptionInt("shaper_bot_lock_ms", 1500));
+        shaperTimersGiven ? "[host] shaper_timers" : "createGame's or the mode's", botPickMs, botStepMs, botLockMs);
   }
   {
     // D3-perks: the perk pages' server-side effect (engine/perks.h) and the bots' default loadout

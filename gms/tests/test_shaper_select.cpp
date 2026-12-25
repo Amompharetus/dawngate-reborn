@@ -3,6 +3,7 @@
 // ShaperSelect driven with a synthetic server clock and a recording sender: script B byte for byte (O2's exact part),
 // invalid requests (O3), the timers with a silent client (O4), two teams (O5). The session over RakNet with the test
 // client model (O2, O4 on loopback) is in test_session.cpp.
+#include <algorithm>
 #include <cstdio>
 #include <map>
 #include <set>
@@ -1846,4 +1847,56 @@ GMS_TEST(ShaperSelectPresetRoleFromStartGame) {
   CHECK_EQ(gms::ShaperRoleFromRoster(e), 3);
   e.role = "support";
   CHECK_EQ(gms::ShaperRoleFromRoster(e), -1);
+}
+
+// FASTPRACTICE: the skin phase ends skinIdleMs after it began or after the human's last choice in it, never after the
+// whole skin time; a choice that moves the end sends the new end at once, in the same phase.
+namespace {
+int64_t SkinPhaseEnd(int skinIdleMs, const std::vector<int64_t>& clicks, std::vector<std::string>* phases = nullptr) {
+  gms::ShaperSelectConfig cfg;
+  cfg.timers = gms::ShaperTimersPractice();
+  cfg.skinIdleMs = skinIdleMs;
+  gms::ShaperSelectPlayer me;
+  me.gameplayIndex = 0;
+  me.team = 1;
+  me.content.list = {Entry(kGunman, 0x20)};
+  cfg.players.push_back(me);
+  gms::ShaperSelect ss(cfg);
+  const gms::ConnId human = 81;
+  ss.AddHuman(human, 0, 1);
+  RecordingSender out;
+  ss.OnReady(human, 1000, out);
+  Msg(ss, human, Req(gms::kShaperRequest, kGunman), 2000, out);
+  Msg(ss, human, Req(gms::kShaperLockIn, kGunman), 3000, out);
+  Msg(ss, human, Req(gms::kShaperLockRole, 0, 1), 4000, out);
+  if (ss.Phase() != 3) return -1;
+  const size_t mark = out.sent.size();
+  size_t next = 0;
+  for (int64_t t = 0; t <= 20000; t += 10) {
+    if (next < clicks.size() && t >= clicks[next]) {
+      Msg(ss, human, Req(gms::kShaperSelectSkin, kGunman), 4000 + t, out);
+      ++next;
+    }
+    ss.Tick(4000 + t, out);
+    if (ss.Revealed()) {
+      if (phases) *phases = out.To(human, mark);
+      return t;
+    }
+  }
+  return -2;
+}
+}  // namespace
+
+GMS_TEST(ShaperSelectSkinIdleEndsThePhase) {
+  QuietLog log;
+  CHECK_EQ(SkinPhaseEnd(0, {}), int64_t{15500});  // off: the whole time, choices or not
+  CHECK_EQ(SkinPhaseEnd(0, {5000}), int64_t{15500});
+  CHECK_EQ(SkinPhaseEnd(6000, {}), int64_t{6000});
+  CHECK_EQ(SkinPhaseEnd(6000, {5000}), int64_t{11000});
+  CHECK_EQ(SkinPhaseEnd(6000, {5000, 10000, 15000}), int64_t{15500});  // never over the whole time
+  CHECK_EQ(SkinPhaseEnd(30000, {}), int64_t{15500});
+  // the choice at 5000 (server ms 9000) sends phase 3 again with its new end 15000
+  std::vector<std::string> sent;
+  SkinPhaseEnd(6000, {5000}, &sent);
+  CHECK(std::find(sent.begin(), sent.end(), "c801983a00000000000003000000") != sent.end());
 }

@@ -12,7 +12,8 @@
 //                            each such human (no C8 05: it didn't ask).
 //   phase 2 (role, perks) ends when every record has its role locked, or at the timer. Scripted players (and humans
 //                            without a connection) lock their role once every connected human has locked its own.
-//   phase 3 (skin)        ends when every connected human has sent C8 0D, or at the timer: a player's skin is then its
+//   phase 3 (skin)        ends when every connected human has sent C8 0D, or at the timer (with skinIdleMs: that long
+//                            after the last choice, if that is earlier): a player's skin is then its
 //                            last C8 0C/0D, else its saved skin (if owned), else the shaper's default skin.
 //   phase 4 (reveal)      at once: C8 01 ... 04 to all, then each client gets the other team's records. Revealed();
 //                            the picks are final. Done() after RevealTime.
@@ -168,6 +169,12 @@ struct ShaperSelectConfig {
   // it (the client greys out a teammate's shaper itself, 0x0051A872); with this the host doesn't either refuse a click
   // on a teammate's shaper (C8 04 "a teammate holds it"), skip it in a lock's free entries or move a lock off it.
   bool teamDuplicates = false;
+  // FASTPRACTICE: the client has no button to end the skin phase (only a hidden debug button sends C8 0D), so it always
+  // ran for the whole timers.skinMs. With this it ends skinIdleMs after it began or after a human's last skin, ward or
+  // announcer choice in it (C8 0C, 0E), at timers.skinMs at the latest; each choice that moves the end sends C8 01 with
+  // the new one (ShaperSelect_HandleGmsMessage 0x00521B50 stores the end before it compares the phase, so the same phase
+  // again only moves the countdown). 0 = the whole timers.skinMs.
+  int skinIdleMs = 0;
 };
 constexpr int kLockAtOnceWaitMs = 3000;
 
@@ -356,6 +363,9 @@ class ShaperSelect {
   bool lockAtOnceAnswer_ = true;  // RULES3
   int lockAtOnceMinMs_ = 2000;     // DRAFT3
   bool teamDuplicates_ = false;    // MODES0
+  int skinIdleMs_ = 0;             // FASTPRACTICE
+  uint64_t skinCap_ = 0;           // FASTPRACTICE: phase 3's latest end
+  void KeepSkinPhaseOpen(int64_t now, ISender& out);
   void LockAtOnce(int64_t now, ISender& out);
 };
 
