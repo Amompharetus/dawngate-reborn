@@ -31,13 +31,15 @@ func TestSurroundClamp(t *testing.T) {
 	}
 }
 
-// The rect compare that leaves a borderless match alone comes right after GetMonitorInfoA's result check, before the
-// work-area clamp.
-func TestSurroundClampLeavesTheWholeMonitor(t *testing.T) {
+// A borderless match takes the monitor's whole rect before either clamp can shrink it, so it fills any monitor,
+// 32:9 and Surround included.
+func TestSurroundClampBorderlessMatchFillsTheMonitor(t *testing.T) {
 	code := surroundClampCode()
-	monitor := bytes.Index(code, mustHex("8b463c3b4504"))
+	lobby := bytes.Index(code, append(mustHex("803d"), le32(surroundLobbyFlag)...))
+	fill := bytes.Index(code, mustHex("8b450489463c"+"8b4508894640"+"8b450c894644"+"8b4510894648"+"e9"))
+	aspect := bytes.Index(code, mustHex("6bcf09"+"6bd316"))
 	clamp := bytes.Index(code, mustHex("8b4d1c2b4d14"))
-	if monitor < 0 || clamp < 0 || monitor > clamp {
-		t.Fatalf("whole-monitor check at %d, work-area clamp at %d", monitor, clamp)
+	if lobby < 0 || lobby > fill || fill > aspect || aspect > clamp {
+		t.Fatalf("lobby check at %d, fill at %d, aspect clamp at %d, work-area clamp at %d", lobby, fill, aspect, clamp)
 	}
 }

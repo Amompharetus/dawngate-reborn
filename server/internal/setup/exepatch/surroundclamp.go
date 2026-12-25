@@ -8,14 +8,17 @@ import "bytes"
 //
 // In Win32Window::UpdateWindowSizeAndPosition (0x00764170):
 //   - At 0x007641B5, mFullscreen ([esi+0x0c]) is already checked: a fullscreen match returns early
-//     before reaching 0x007641E1. A borderless match can still get here with the whole monitor as
-//     its rect (a player's 1920x1080 match came out as 1719x967 at 100,32: 15/16 of the area above
-//     a 48 px taskbar), so a rect that is exactly the monitor's is left alone (see 2).
+//     before reaching 0x007641E1. A borderless match does not always: when the renderer resets a
+//     match that is borderless already, it drops mFullscreen, sizes the window to the monitor at the
+//     window's present left/top, and does not go borderless again (0x0096C9AB only does on a change).
+//     The work-area clamp then left a 1920x1080 match as 1719x967 at 100,32.
 //   - At 0x007641E1 (9 bytes: 8b 56 40 8b 46 44 8b 4e 3c):
 //       mov edx, dword ptr [esi + 0x40]  ; mTop
 //       mov eax, dword ptr [esi + 0x44]  ; mRight
 //       mov ecx, dword ptr [esi + 0x3c]  ; mLeft
 //   - Hook 0x007641E1 into .dgx's surroundclamp3 cave:
+//       0) Borderless match: in a match (lobby flag 0x0144BC2C is 0) with the borderless setting on,
+//          the rect becomes rcMonitor, whatever the monitor's size or shape, and 1) and 2) are skipped.
 //       1) Super-ultrawide aspect clamp:
 //          if width*9 > height*22 (aspect > 2.444, strictly wider than 21:9):
 //            newWidth = (height * 16) / 9; center horizontally within [mLeft, mRight].
@@ -23,7 +26,6 @@ import "bytes"
 //          Query MonitorFromWindow(mhWnd, MONITOR_DEFAULTTONEAREST) + GetMonitorInfoA -> rcWork,
 //          and AdjustWindowRectEx(&{0,0,0,0}, mWin32Style, FALSE, mWin32ExStyle) -> exact window chrome.
 //          Compute available client area: availW = workW - chromeW, availH = workH - chromeH.
-//          If the rect is exactly rcMonitor (borderless): leave it.
 //          If width > availW || height > availH:
 //            Scale (width, height) proportionally into 15/16 (93.75%) of (availW, availH) and
 //            center the outer window inside rcWork so the bottom chat/friends bar never hides
@@ -37,6 +39,9 @@ const (
 	surroundMonitorFromWindowIAT = 0x011AC848 // USER32.dll!MonitorFromWindow
 	surroundGetMonitorInfoAIAT   = 0x011AC7C0 // USER32.dll!GetMonitorInfoA
 	surroundAdjustWindowRectIAT  = 0x011AC83C // USER32.dll!AdjustWindowRectEx
+	surroundLobbyFlag            = 0x0144BC2C // byte: 1 in the lobby (its value at start-up), 0 in a match
+	surroundPreferences          = 0x01BA411C // the settings object, null until it is made
+	surroundIsBorderless         = 0x0096A2E0 // bool(): the borderless setting (property 0xD22E16E2)
 )
 
 var surroundClampOrig = mustHex("8b5640" + "8b4644" + "8b4e3c")
@@ -73,6 +78,20 @@ func surroundClampCode() []byte {
 		c = append(c, le32(iat)...)
 	}
 	label := func(name string) { labels[name] = len(c) }
+	// queryMonitor fills mi for the window's monitor, or jumps to fail
+	queryMonitor := func(fail string) {
+		emit("6a02")         // push 2 (MONITOR_DEFAULTTONEAREST)
+		emit("ffb68c000000") // push dword ptr [esi+0x8c]  ; mhWnd
+		callIAT(surroundMonitorFromWindowIAT)
+		emit("85c0")           // test eax, eax
+		near("0f84", fail)     // jz   fail
+		emit("c7450028000000") // mov  dword ptr [ebp+0x00], 0x28 ; mi.cbSize
+		emit("55")             // push ebp                   ; &mi
+		emit("50")             // push eax                   ; hMon
+		callIAT(surroundGetMonitorInfoAIAT)
+		emit("85c0")       // test eax, eax
+		near("0f84", fail) // jz   fail
+	}
 
 	// Prologue: preserve ebx, edi, ebp and allocate 0x38 bytes on stack (ebp = frame base):
 	//   [ebp+0x00..0x27] = MONITORINFO mi (cbSize=0x28, rcMonitor at +0x04..+0x10, rcWork at +0x14..+0x20)
@@ -81,6 +100,24 @@ func surroundClampCode() []byte {
 	emit("83ec38")         // sub  esp, 0x38
 	emit("89e5")           // mov  ebp, esp
 
+	// Part 0: a borderless match fills its monitor
+	emit("803d")
+	c = append(append(c, le32(surroundLobbyFlag)...), 0) // cmp  byte ptr [lobby], 0
+	short("75", "windowed")                              // jne  windowed
+	emit("833d")
+	c = append(append(c, le32(surroundPreferences)...), 0) // cmp  dword ptr [preferences], 0
+	short("74", "windowed")                                // je   windowed
+	to("e8", surroundIsBorderless)                         // call IsBorderless (keeps esi, edi, ebx, ebp)
+	emit("84c0")                                           // test al, al
+	short("74", "windowed")                                // je   windowed
+	queryMonitor("windowed")
+	emit("8b450489463c") // mLeft   = rcMonitor.left
+	emit("8b4508894640") // mTop    = rcMonitor.top
+	emit("8b450c894644") // mRight  = rcMonitor.right
+	emit("8b4510894648") // mBottom = rcMonitor.bottom
+	near("e9", "done")   // jmp  done
+
+	label("windowed")
 	// edi = w = mRight - mLeft; ebx = h = mBottom - mTop
 	emit("8b4644")         // mov  eax, dword ptr [esi+0x44]
 	emit("2b463c")         // sub  eax, dword ptr [esi+0x3c]
@@ -113,29 +150,8 @@ func surroundClampCode() []byte {
 
 	// Part 2: Monitor work-area clamp (fits oversized 21:9 / high-DPI lobby windows cleanly above taskbar)
 	label("check_workarea")
-	emit("6a02")                   // push 2 (MONITOR_DEFAULTTONEAREST)
-	emit("ffb68c000000")           // push dword ptr [esi+0x8c]  ; mhWnd
-	callIAT(surroundMonitorFromWindowIAT)
-	emit("85c0")                   // test eax, eax
-	near("0f84", "done")           // jz   done
-	emit("c7450028000000")         // mov  dword ptr [ebp+0x00], 0x28 ; mi.cbSize
-	emit("55")                     // push ebp                   ; &mi
-	emit("50")                     // push eax                   ; hMon
-	callIAT(surroundGetMonitorInfoAIAT)
-	emit("85c0")                   // test eax, eax
-	near("0f84", "done")           // jz   done
+	queryMonitor("done")
 
-	// A window whose rect is exactly the monitor's (borderless in a match) stays as it is
-	emit("8b463c3b4504")           // mov  eax, [esi+0x3c]; cmp eax, [ebp+0x04] ; mLeft == rcMonitor.left
-	short("75", "not_monitor")     // jne  not_monitor
-	emit("8b46403b4508")           // mov  eax, [esi+0x40]; cmp eax, [ebp+0x08] ; mTop == rcMonitor.top
-	short("75", "not_monitor")     // jne  not_monitor
-	emit("8b46443b450c")           // mov  eax, [esi+0x44]; cmp eax, [ebp+0x0c] ; mRight == rcMonitor.right
-	short("75", "not_monitor")     // jne  not_monitor
-	emit("8b46483b4510")           // mov  eax, [esi+0x48]; cmp eax, [ebp+0x10] ; mBottom == rcMonitor.bottom
-	near("0f84", "done")           // je   done
-
-	label("not_monitor")
 	// Measure exact outer window chrome via AdjustWindowRectEx(&{0,0,0,0}, mWin32Style, FALSE, mWin32ExStyle)
 	emit("31c0")                   // xor  eax, eax
 	emit("89452889452c894530894534") // chrome = {0,0,0,0}

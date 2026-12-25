@@ -14,7 +14,7 @@ import (
 // bytes; and .dgx's layout.
 const (
 	synthSHA256      = "dd09b6f7f68f131f284580be43a4f6e7f8c3d745d1c1dc4c18293c2d6cafc5fb"
-	synthDgxSHA256   = "04f38cac72a798a520deeb3278cc49280e1083f392eb8f5f3bbbcc93bd29ac83"
+	synthDgxSHA256   = "7752ee4d98802519886bcf545129289fc035859b053ef8620138ab10c271515d"
 	synthNoDgxSHA256 = "62922bb8b62bee6746d204dc652d3898f0eb6cb1fb09de43a257b812f55efb29"
 	synthOpt         = 0x80 + 4 + 20
 	dgxHeaderAt      = synthOpt + 0xE0 + 5*40
