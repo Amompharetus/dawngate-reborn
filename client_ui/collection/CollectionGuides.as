@@ -86,7 +86,7 @@ package {
         private var tidied:Boolean = false; // the Attributes tab's recommended items are laid out
         private var lookBridge:Object = null; // the game's bridge whose list of looks we complete
         private var lookView:Object = null;   // the details view the three below belong to
-        private var lookCard:Object = null;   // its Shaper's own card, null while it has only shown a skin's
+        private var lookCard:Object = null;   // the card it opened with, a Shaper's or a skin's
         private var look:uint = 0;            // the look chosen in it: the card it opened with, then the player's picks
 
         public function CollectionGuides() {
@@ -338,8 +338,8 @@ package {
 
         // A Shaper's card opens on the Shaper's own look (Decade, 2026-12-22). The game's list of looks holds the skins
         // alone and starts on one of them. The Shaper itself goes in front of them, chosen: the tab then draws it as it
-        // draws every skin, and the game shows its model, name and state by its id. A skin's own card carries the skin's
-        // name and stays as it is.
+        // draws every skin, and the game shows its model, name and state by its id. A skin's own card opens on that
+        // skin: where the game's list lacks it, the game would show the Shaper's look, so the skin is added at the end.
         // The tab asks for this list again after every pick, so the answer must name the look picked last: with the
         // Shaper's own look named each time, every skin went back to it at once (reported 2026-12-25). The game's own
         // skinIdx can't be used alone, it is 0 for the Shaper's look when the list lacks it, and for the first skin too.
@@ -381,12 +381,9 @@ package {
                 lookCard = null;
                 look = uint(card.id);
             }
-            if (isShaper(String(card.title))) { // the game can put a skin's card in the open view later
+            if (lookCard == null || lookCard.id == uint(card.id)) { // the game can put another look's card in the view later
                 lookCard = {id: uint(card.id), index: uint(0), icon: String(card.image), label: String(card.title),
                     isLocked: Boolean(card.isLocked), isSale: Boolean(card.isSale)};
-            }
-            if (lookCard == null) {
-                return;
             }
             var s:Object;
             var has:Boolean = false;
@@ -394,12 +391,11 @@ package {
                 has = has || uint(s.id) == lookCard.id;
             }
             if (!has) {
-                var all:Array = [lookCard];
-                for each (s in list) {
-                    s.index = uint(all.length);
-                    all.push(s);
+                list = isShaper(lookCard.label) ? [lookCard].concat(list) : list.concat(lookCard);
+                for (var i:int = 0; i < list.length; i++) {
+                    list[i].index = uint(i);
                 }
-                d.skinList = list = all;
+                d.skinList = list;
                 d.skinIdx = uint(0);
             }
             for each (s in list) {
