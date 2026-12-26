@@ -864,7 +864,11 @@ package {
                 return;
             }
 
-            if (isOnScreen(itemShop) && hitRect(itemShop, sx, sy)) {
+            // A click that landed on the HUD bar beside the open shop is the bar's: its buttons carry mRollOverId like the
+            // shop's items, so an ability came out as "Can purchase Shadoweave"
+            var onBar:Boolean = isDescendantOf(e.target as DisplayObject, abilityPanel) ||
+                isDescendantOf(e.target as DisplayObject, shaperPanel);
+            if (!onBar && isOnScreen(itemShop) && hitRect(itemShop, sx, sy)) {
                 handled = handleItemShopClick(e.target as DisplayObject, sx, sy);
             }
             if (!handled && isOnScreen(abilityPanel)) {
