@@ -220,6 +220,9 @@ bool SehQueue(unsigned index, void* player, const gms::ActionCommand& c, int* ra
       Field<std::uint32_t>(cmd, scmd::kKeepAttacking) = c.keepAttacking;
       Field<int>(cmd, scmd::kRank) = *rank = GetAbilityRank(player, c.slot);  // as the auto-attack does [assumed]
       Field<std::uint8_t>(cmd, scmd::kWaitUntilFree) = 0;  // [unclear; the server decides the walk-up itself]
+    } else if (c.type == gms::kCmdDance) {
+      // the emote ability: without it the queue looks for ability 0 and refuses the dance
+      ServerCommandSetGuid(cmd, static_cast<int>(c.guid));
     }
     QueueCommand(index, cmd, 1);
     return true;
