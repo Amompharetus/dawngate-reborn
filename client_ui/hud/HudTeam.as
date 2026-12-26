@@ -1263,8 +1263,10 @@ package {
                     if (cell == null || !cell.sp.visible) {
                         continue;
                     }
-                    var r:Rectangle = (cell.sp as Sprite).getBounds(pingStage);
-                    if (e.stageX < r.x || e.stageX > r.right || e.stageY < r.y || e.stageY > r.bottom) {
+                    // the cell's own size, never its bounds: its frame is a masked cut of an atlas, and bounds count the
+                    // whole atlas, so Alt+click on the ground far below the portraits sent "enemy alive" (2026-12-26)
+                    var at:Point = (cell.sp as Sprite).globalToLocal(new Point(e.stageX, e.stageY));
+                    if (!(at.x >= 0 && at.x <= cell.pw && at.y >= 0 && at.y <= cell.ph)) {
                         continue;
                     }
                     swallowUntil = getTimer() + 350;
