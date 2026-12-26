@@ -859,6 +859,10 @@ package {
             if (!modHeld) {
                 return;
             }
+            // An enemy portrait of our own row (HudTeam): its own listener, right after this one, sends the ping
+            if (e.target is DisplayObject && DisplayObject(e.target).name == "__dgFoe") {
+                return;
+            }
 
             if (isOnScreen(itemShop) && hitRect(itemShop, sx, sy)) {
                 handled = handleItemShopClick(e.target as DisplayObject, sx, sy);
@@ -1864,17 +1868,20 @@ package {
             var pingTf:DisplayObject = getProp(scorePanel, "Ping") as DisplayObject;
             var pingLbl:DisplayObject = getProp(scorePanel, "PingLabel") as DisplayObject;
             var rs:DisplayObjectContainer = getProp(scorePanel, "mcRightSide") as DisplayObjectContainer;
-            var hitPing:Boolean = (pingTf != null && hitRectPad(pingTf, sx, sy, 6)) ||
-                (pingLbl != null && hitRectPad(pingLbl, sx, sy, 6));
+            var hitPing:Boolean = (isOnScreen(pingTf) && hitRectPad(pingTf, sx, sy, 6)) ||
+                (isOnScreen(pingLbl) && hitRectPad(pingLbl, sx, sy, 6));
             var netMs:int = -1;
             if (!hitPing && rs != null && rs.stage != null && rs.visible) {
-                // HudScore hides mcPing/mcPingLabel and draws "48ms 144fps" in the right box of mcRightSide.mcBg2
+                // HudScore hides mcPing/mcPingLabel and draws "48ms 144fps" in the right box of mcRightSide.mcBg2. Measured
+                // in the strip's own units, as HudScore places that text: in stage pixels the box came out over the fifth
+                // enemy portrait at HUD Scale 150 %
+                var rp:Point = rs.globalToLocal(new Point(sx, sy));
                 var bg2:DisplayObject = getProp(rs, "mcBg2") as DisplayObject;
                 if (bg2 != null && bg2.stage != null) {
-                    var br:Rectangle = bg2.getBounds(stageRef);
+                    var br:Rectangle = bg2.getBounds(rs);
                     if (br.width > 20 && br.height > 8 &&
-                        sx >= br.x + br.width * 0.72 && sx <= br.x + br.width + 6 &&
-                        sy >= br.y - 4 && sy <= br.y + br.height + 4) {
+                        rp.x >= br.x + br.width * 0.72 && rp.x <= br.x + br.width + 2 &&
+                        rp.y >= br.y - 2 && rp.y <= br.y + br.height) {
                         hitPing = true;
                     }
                 }
@@ -1883,7 +1890,8 @@ package {
                     if (rch is TextField && rch.visible) {
                         var rt:String = TextField(rch).text;
                         if (rt != null && rt.indexOf("ms") >= 0) {
-                            if (hitRectPad(rch, sx, sy, 6)) {
+                            if (rp.x >= rch.x - 4 && rp.x <= rch.x + rch.width + 4 &&
+                                rp.y >= rch.y - 4 && rp.y <= rch.y + rch.height + 4) {
                                 hitPing = true;
                             }
                             if (netMs < 0) {
