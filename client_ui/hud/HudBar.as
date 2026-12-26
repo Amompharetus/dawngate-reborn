@@ -2706,8 +2706,8 @@ package {
             hoverIdx = -1;
         }
 
-        // guides.match {shaper, pinned, guides}, the shop's list. With none pinned the shop shows its first guide as the
-        // pinned one (ShopGuides.pinId), until the player unpins it: the spell windows mark that guide's spells then
+        // guides.match {shaper, pinned, guides}, the shop's list. With none pinned its first guide stands in (the shop's
+        // next buy follows it too, ShopGuides.publishNext), until the player unpins one: its spells are marked then
         private function onMatch(d:Object):void {
             if (hasPin || unpinned || d == null || !(d.guides is Array)) {
                 return;
@@ -2744,7 +2744,7 @@ package {
             unpinned = !hasPin && (unpinned || !asked); // a push without a guide: the shop's Unpin
             guideSpells = spellsOf(d.guide);
             if (!hasPin && !unpinned) {
-                HudKit.call("guides.match", {shaper: pinnedFor}); // the shop shows a guide as pinned all the same: onMatch
+                HudKit.call("guides.match", {shaper: pinnedFor}); // the list's first guide stands in: onMatch
             }
             if (d.guide == null) {
                 // nothing pinned: the server sends the Shaper's top public guide order (Decade: every level up
