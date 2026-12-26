@@ -1132,6 +1132,7 @@ package {
                     }
                     // the cell's own opaque frame is its hit box: a click on an enemy portrait stays on the HUD (no
                     // move order under it) and the Ctrl/Alt ping is sure to reach the stage listener
+                    (cell.sp as Sprite).name = "__dgFoe"; // HudInfoPing leaves a click on it to onPingDown
                     (cell.sp as Sprite).mouseEnabled = true;
                     (cell.sp as Sprite).mouseChildren = false;
                     // build 18: the frame art's face is opaque, so it went over the portrait: the frame first, then
@@ -1263,8 +1264,10 @@ package {
                     if (cell == null || !cell.sp.visible) {
                         continue;
                     }
-                    var r:Rectangle = (cell.sp as Sprite).getBounds(pingStage);
-                    if (e.stageX < r.x || e.stageX > r.right || e.stageY < r.y || e.stageY > r.bottom) {
+                    // the cell's own size, never its bounds: its frame is a masked cut of an atlas, and bounds count the
+                    // whole atlas, so Alt+click on the ground far below the portraits sent "enemy alive" (2026-12-26)
+                    var at:Point = (cell.sp as Sprite).globalToLocal(new Point(e.stageX, e.stageY));
+                    if (!(at.x >= 0 && at.x <= cell.pw && at.y >= 0 && at.y <= cell.ph)) {
                         continue;
                     }
                     swallowUntil = getTimer() + 350;
@@ -1356,6 +1359,11 @@ package {
             var side:Number = Math.round(pw * fa[2]);
             var inset:Number = flip ? Math.round(pw - pw * fa[0] - side) : Math.round(pw * fa[0]);
             var top:Number = Math.round(ph * fa[1]);
+            // the whole cell takes the click, also the frame and the bars' strip (their art takes none), so an Alt+click
+            // there doesn't ping the ground behind
+            g.beginFill(0, 0.01);
+            g.drawRect(0, 0, pw, ph);
+            g.endFill();
             g.beginFill(HudKit.SLOT_FILL_RGB);
             g.drawRect(inset, top, side, Math.round(ph * fa[3]));
             g.endFill();
