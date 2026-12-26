@@ -240,7 +240,7 @@ GMS_TEST(CommandsVoiceLines) {
   CHECK_EQ(std::string(laugh->feedbackDef), std::string("PlayerCommLaugh.ClientFeedbackDef"));
   const gms::VoiceLine* missing = gms::FindVoiceLine(6);  // the client's emote enum: 6 mia, 13 dance
   CHECK(missing && missing->team);
-  CHECK_EQ(std::string(missing->feedbackDef), std::string("PlayerCommMissing.ClientFeedbackDef"));
+  CHECK_EQ(std::string(missing->feedbackDef), std::string("Ping_Missing.ClientFeedbackDef"));
   const gms::VoiceLine* dance = gms::FindVoiceLine(gms::kVoiceLineDance);
   CHECK(dance && !dance->team);
   CHECK_EQ(std::string(dance->feedbackDef), std::string(gms::kFeedbackDance));

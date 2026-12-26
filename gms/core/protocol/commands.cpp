@@ -51,7 +51,7 @@ const VoiceLine kVoiceLines[] = {
     {3, "sorry", "PlayerCommSorry.ClientFeedbackDef", true},
     {4, "thank you", "PlayerCommThankYou.ClientFeedbackDef", true},
     {5, "yes", "PlayerCommYes.ClientFeedbackDef", true},
-    {6, "missing", "PlayerCommMissing.ClientFeedbackDef", true},
+    {6, "missing", kFeedbackMissing, true},
     {8, "compliment", "PlayerCommCompliment.ClientFeedbackDef", false},
     {9, "laugh", "PlayerCommLaugh.ClientFeedbackDef", false},
     {10, "taunt", "PlayerCommTaunt.ClientFeedbackDef", false},

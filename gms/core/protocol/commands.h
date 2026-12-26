@@ -135,6 +135,8 @@ struct VoiceLine {
 const VoiceLine* FindVoiceLine(uint32_t id);  // null for an unknown id
 constexpr uint32_t kVoiceLineDance = 13;      // /dance, /d and the Dance key: the client never sends type 5 for them
 constexpr const char* kFeedbackDance = "PlayerCommDance.ClientFeedbackDef";  // type 5: the "highemote" VO
+// Line 6 (/mia) plays the missing ping's line: every shaper has a recording of it, PlayerCommMissing's only PC_Weaver
+constexpr const char* kFeedbackMissing = "Ping_Missing.ClientFeedbackDef";
 constexpr const char* kFeedbackTaunt = "PlayerCommTaunt.ClientFeedbackDef";  // type 6: the "taunt" VO
 constexpr uint32_t kVoiceLineVariants = 3;
 // The dance's voice line (type 10, line 13) as the dance command (type 5) with the same sequence and caster; any other
