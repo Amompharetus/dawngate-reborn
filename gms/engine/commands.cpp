@@ -1396,6 +1396,7 @@ bool OnClientMessage(void* sim, unsigned index, std::uint8_t wire, const std::ui
     if (c.type < 12) ++g_st.byType[c.type];
     matchrec::OnAction(index, source, c);  // MATCHREC: every command as received
     const std::string what = gms::DescribeActionCommand(c);
+    c = gms::AsDance(c);  // the chat's /dance and the Dance key come as voice line 13
     if (!g_installed || !havePlayer) {
       ++g_st.notConverted;
       Log("commands: %s player %u: %s; not converted (%s)", source, index, what.c_str(),
@@ -1465,11 +1466,9 @@ bool OnClientMessage(void* sim, unsigned index, std::uint8_t wire, const std::ui
         gms::ActionCommand e = c;
         e.slot = -1;
         e.guid = SehEmoteAbility(pi.player);
+        if (!e.guid) e.guid = gms::kGuidDance;  // PC_Planeswalker names none, but has the "highemote" state it plays
         int rank = 0;
-        if (!e.guid) {
-          ++g_st.notConverted;
-          Log("commands: %s player %u: %s; the shaper has no emoteAbility", source, index, what.c_str());
-        } else if (SehQueue(index, pi.player, e, &rank)) {
+        if (SehQueue(index, pi.player, e, &rank)) {
           ++g_st.queued;
           ++g_st.dances;
           NoteIntake(index, gms::timing::kCmdKindAbility, e.seq);
