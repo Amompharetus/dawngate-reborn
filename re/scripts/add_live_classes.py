@@ -122,7 +122,7 @@ def solid_windows(raw):
     return raw[:8] + plm.zlib_stored(body)
 
 
-def build(data_dir, sets, skip=NAME):
+def build(data_dir, sets, skip=NAME, ping_cuts=None):
     """The archive's bytes, and a line per movie."""
     classes = {}
     for k in sets:
@@ -171,8 +171,10 @@ def build(data_dir, sets, skip=NAME):
         files.extend(camp_dots.build({p: raw for p, (_, raw) in found.items()}))
         notes.append("minimap: the buff camps' dots in their buff's color")
     if "pings" in sets:
-        files.append((ping_voices.PATH, ping_voices.build()))
-        notes.append(f"{ping_voices.PATH}: {len(ping_voices.VOICES)} pings get a voice line")
+        cuts = ping_voices.read_cuts(ping_cuts) if ping_cuts else {}
+        files.append((ping_voices.PATH, ping_voices.build(cuts)))
+        notes.append(f"{ping_voices.PATH}: {len(ping_voices.VOICES)} pings get a voice line, "
+                     f"{sum(map(len, cuts.values()))} lines of our own on top (--ping-cuts)")
     return plm.pack_bytes(files), notes
 
 
@@ -182,6 +184,7 @@ def main(argv):
     ap.add_argument("sets", nargs="*", help="what to add: " + ", ".join(SETS))
     ap.add_argument("--list", action="store_true", help="only say which archive shows each movie, and its classes of ours")
     ap.add_argument("--out", default=NAME, help=f"the file to write (default {NAME}, in the data folder)")
+    ap.add_argument("--ping-cuts", metavar="FOLDER", help="wavs of our own for the set pings (see ping_voices.py)")
     a = ap.parse_args(argv)
     if any(s not in SETS for s in a.sets) or not (a.list or a.sets):
         ap.error("name one or more of " + ", ".join(SETS) + ", or --list")
@@ -196,7 +199,7 @@ def main(argv):
                     line += ", ids from 2000 on: " + (", ".join(map(str, sorted(i for i in ids if 2000 <= i < 2100))) or "none")
                 print(line)
             return 0
-        data, notes = build(a.data, a.sets, os.path.basename(out))
+        data, notes = build(a.data, a.sets, os.path.basename(out), a.ping_cuts)
         later = [n for n in os.listdir(a.data) if n.lower().endswith(".snap") and n.lower() > os.path.basename(out).lower()]
         if later:
             print("note: these archives still sort after it:", ", ".join(sorted(later)))

@@ -8,15 +8,20 @@ This makes one small bank with those events. Each plays one of the Shaper's own 
 settings of the Shapers' other pings. At its start the client loads every bank below Audio_Wwise/, so a new name is
 enough: no bank of the game is replaced, and without the file all is as before.
 
-The bank holds no sound: a line is the number of its recording, which stays in the Shaper's own bank (<Shaper>_VO.bnk,
-loaded in a match). So nothing of the game is in this repository.
+A line of the table is the number of its recording, which stays in the Shaper's own bank (<Shaper>_VO.bnk, loaded in a
+match). So nothing of the game is in this repository.
 
-    python -I re/scripts/ping_voices.py check "<client>/game/Data"    # are all recordings where the table says?
-    python -I re/scripts/ping_voices.py write <file.bnk>              # the bank alone
+A ping can get lines of our own on top: a folder with <class>_<ping>.wav or <class>_<ping>_<anything>.wav, such as
+HighHuntress_Ping_omw_story.wav (16 bit, mono, 22050 Hz, as the game's own uncompressed lines). Those sounds go into the
+bank itself. The folder stays out of the repository too; without it the pings have the lines of the table alone.
+
+    python -I re/scripts/ping_voices.py check "<client>/game/Data"           # are all recordings where the table says?
+    python -I re/scripts/ping_voices.py write <file.bnk> [<folder of wavs>]  # the bank alone
 """
 import os
 import struct
 import sys
+import wave
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import snap  # noqa: E402
@@ -25,6 +30,8 @@ BANK = "Dawngate_Pings"
 PATH = f"Audio_Wwise/{BANK}.bnk"
 VERSION = 0x38  # the format of the game's banks
 SOUND, ACTION, EVENT, CONTAINER = 2, 3, 4, 5
+PCM = 0x00010001  # the codec number of uncompressed sound
+RATE = 22050
 
 # the Shaper's class, the ping, the bus its voice plays on, its lines (codec, recording, its bank, its place there, size)
 VOICES = (
@@ -143,11 +150,48 @@ def sound_id(name):
     return h
 
 
-def objects():
+def read_cuts(folder):
+    """{(class, ping): [(number, sound file as the engine wants it)]} of a folder of wavs. A file that fits no ping stops it."""
+    out = {}
+    for name in sorted(n for n in os.listdir(folder) if n.lower().endswith(".wav")):
+        stem = name[:-4]
+        key = next(((s, p) for s, p, _, _ in VOICES if stem == f"{s}_{p}" or stem.startswith(f"{s}_{p}_")), None)
+        if not key:
+            raise ValueError(f"{name}: no ping of the table has this name")
+        with wave.open(os.path.join(folder, name), "rb") as w:
+            if (w.getnchannels(), w.getsampwidth(), w.getframerate()) != (1, 2, RATE):
+                raise ValueError(f"{name}: has to be 16 bit, mono, {RATE} Hz")
+            pcm = w.readframes(w.getnframes())
+        head = struct.pack("<HHIIHHHHI", 0xFFFE, 1, RATE, RATE * 2, 2, 16, 6, 16, 4)
+        body = b"WAVE" + chunk(b"fmt ", head) + chunk(b"data", pcm)
+        out.setdefault(key, []).append((sound_id(f"{BANK}_{stem}"), chunk(b"RIFF", body)))
+    return out
+
+
+def layout(cuts):
+    """(the bank's head up to its first sound, its sounds, {number: (place in the file, size)})"""
+    head = chunk(b"BKHD", struct.pack("<5I", VERSION, sound_id(BANK), 0, 0, 0))
+    sounds = [s for key in sorted(cuts) for s in cuts[key]]
+    if not sounds:
+        return head, b"", {}
+    index, data, at = b"", b"", {}
+    for number, raw in sounds:
+        data += bytes(-len(data) % 16)
+        index += struct.pack("<3I", number, len(data), len(raw))
+        at[number] = (len(data), len(raw))
+        data += raw
+    pad = -(len(head) + 8 + len(index) + 8) % 16  # the sounds start at a multiple of 16
+    head = chunk(b"BKHD", head[8:] + bytes(pad)) + chunk(b"DIDX", index)
+    return head, chunk(b"DATA", data), {n: (len(head) + 8 + place, size) for n, (place, size) in at.items()}
+
+
+def objects(cuts=None):
     """[(kind, number, body)]: per ping its sounds, the container that picks one, the action that plays it, the event."""
-    out = []
+    out, cuts = [], cuts or {}
+    places = layout(cuts)[2]
     for shaper, ping, bus, lines in VOICES:
         event = f"Play_PC_{shaper}_VO_{ping}"
+        lines = lines + tuple((PCM, n, sound_id(BANK), *places[n]) for n, _ in cuts.get((shaper, ping), ()))
         box, action = sound_id(f"{BANK}_{event}_box"), sound_id(f"{BANK}_{event}_play")
         ids = [sound_id(f"{BANK}_{event}_line{i}") for i in range(len(lines))]
         for number, (codec, recording, bank, place, size) in zip(ids, lines):
@@ -169,12 +213,13 @@ def chunk(tag, body):
     return tag + struct.pack("<I", len(body)) + body
 
 
-def build():
+def build(cuts=None):
     """The bank's bytes."""
-    body = b"".join(struct.pack("<BII", kind, len(b) + 4, number) + b for kind, number, b in objects())
+    found = objects(cuts)
+    head, data, _ = layout(cuts or {})
+    body = b"".join(struct.pack("<BII", kind, len(b) + 4, number) + b for kind, number, b in found)
     name = BANK.encode()
-    return (chunk(b"BKHD", struct.pack("<5I", VERSION, sound_id(BANK), 0, 0, 0)) +
-            chunk(b"HIRC", struct.pack("<I", len(objects())) + body) +
+    return (head + data + chunk(b"HIRC", struct.pack("<I", len(found)) + body) +
             chunk(b"STID", struct.pack("<3IB", 1, 1, sound_id(BANK), len(name)) + name))
 
 
@@ -234,9 +279,10 @@ def main(argv):
         wrong = check(argv[1])
         print("\n".join(wrong) or f"all {sum(len(v[3]) for v in VOICES)} recordings of {len(VOICES)} pings are there")
         return 1 if wrong else 0
-    if len(argv) == 2 and argv[0] == "write":
+    if len(argv) in (2, 3) and argv[0] == "write":
+        raw = build(read_cuts(argv[2]) if len(argv) == 3 else None)
         with open(argv[1], "wb") as f:
-            f.write(build())
+            f.write(raw)
         return 0
     print(__doc__, file=sys.stderr)
     return 2
