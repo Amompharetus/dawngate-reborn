@@ -37,6 +37,8 @@ package {
     public class HudInfoPing extends MovieClip {
         private static const START_MS:int = 5000;
         private static const WALK_MS:int = 500;
+        private static const LEAVE_MS:int = 1500;
+        private static const LEFTOVER_MS:int = 3000;
         private static const POLL_MS:int = 250;
         private static const SYNC_MIN_MS:int = 1200;
         private static const HEARTBEAT_MS:int = 25000;
@@ -157,6 +159,8 @@ package {
         private var buffHitProxy:Sprite = null;
         private var proxyAreas:Array = [];  // its click areas (Shape), kept and moved
         private var proxyUsed:int = 0;
+        private var barArea:Rectangle = null; // while the bar's buttons are gone through: the box around them so far
+        private var inBar:Boolean = false;
         private var modKeysHeld:Boolean = false;
         private var lastProxySync:int = -10000;
         private var hud2Root:DisplayObjectContainer = null;
@@ -185,6 +189,12 @@ package {
         private var hudScaleIdx:int = HUD_SCALE_DEFAULT_IDX;
         private var hudScale:Number = 1.0;
         private var hudEntries:Object = {};
+        private var wasPlaying:Boolean = false;
+        private var playingSince:int = 0;
+        private var lastPlayingAsk:int = -10000;
+        private var leftAt:int = 0;
+        private var wrappedPanels:Array = [];
+        private var leftovers:Array = [];
         private var hudOptWasOpen:Boolean = false;
         private var lastHudOptCheck:int = -10000;
         private var lastHudOptRead:int = -10000;
@@ -293,6 +303,10 @@ package {
 
             if (!listenersBound) {
                 bindStageListeners();
+            }
+
+            if (matchJustLeft(now)) {
+                return;
             }
 
             // Detect match end (previously found HUD removed from stage)
@@ -459,6 +473,129 @@ package {
             }
         }
 
+        // The game takes its panels off the stage when a match is left, but it can't take one that sits in our
+        // scale wrapper. Such a panel stayed on the stage: visible over Home, and in the next match the pings
+        // kept reading the old Shaper from it. So when the game says no match runs any more, the panels go back
+        // to their own place, the game gets LEAVE_MS to remove them, and what is still there counts as a leftover.
+        // Returns true while waiting.
+        private function matchJustLeft(now:int):Boolean {
+            if (leftAt != 0) {
+                if (now - leftAt < LEAVE_MS) {
+                    return true;
+                }
+                leftAt = 0;
+                keepLeftovers();
+                return false;
+            }
+            if (now - lastPlayingAsk < WALK_MS) {
+                return false;
+            }
+            lastPlayingAsk = now;
+            var playing:* = null;
+            try {
+                playing = ExternalInterface.call("Global.IsLocalUserPlayingGame");
+            } catch (e:Error) {
+            }
+            if (playing === true) {
+                if (!wasPlaying) {
+                    wasPlaying = true;
+                    playingSince = now;
+                }
+                if (leftovers.length > 0 && now - playingSince >= LEFTOVER_MS) {
+                    settleLeftovers();
+                }
+                return false;
+            }
+            if (playing !== false || !wasPlaying) {
+                return false; // no answer: everything works as it did before
+            }
+            wasPlaying = false;
+            resetMatchState();
+            leftAt = now;
+            return true;
+        }
+
+        // Every panel that was in a wrapper during this match. hudEntries can't tell: it is emptied as soon as the
+        // panels are hidden, which happens on Leave before the game says that the match is over.
+        private function noteWrapped(key:String, obj:DisplayObject):void {
+            if (key == "chatWinRef") {
+                return; // the only wrapped panel that outlives the match
+            }
+            for each (var w:Object in wrappedPanels) {
+                if (w.obj == obj) {
+                    return;
+                }
+            }
+            wrappedPanels.push({ key: key, obj: obj });
+        }
+
+        private function keepLeftovers():void {
+            for each (var w:Object in wrappedPanels) {
+                var o:DisplayObject = w.obj as DisplayObject;
+                if (o != null && o.stage != null && !isLeftover(o)) {
+                    leftovers.push({ key: w.key, obj: o, shown: o.visible });
+                    o.visible = false;
+                }
+            }
+            wrappedPanels = [];
+        }
+
+        // In the next match: one new panel means that the game has built its HUD anew, so all leftovers go for good.
+        // All of them, because a spectator who watches nobody has no new bar. With no new panel at all the game
+        // still uses the old ones, so they come back.
+        private function settleLeftovers():void {
+            var old:Array = leftovers;
+            var rebuilt:Boolean = false;
+            var l:Object;
+            for each (l in old) {
+                var fresh:DisplayObject = panelNamed(l.key);
+                if (fresh != null && fresh != l.obj && fresh.stage != null) {
+                    rebuilt = true;
+                }
+            }
+            leftovers = [];
+            for each (l in old) {
+                var o:DisplayObject = l.obj as DisplayObject;
+                if (o == null || o.stage == null) {
+                    continue;
+                }
+                if (!rebuilt) {
+                    o.visible = l.shown;
+                    continue;
+                }
+                try {
+                    o.parent.removeChild(o);
+                } catch (e:Error) {
+                }
+            }
+        }
+
+        private function panelNamed(key:String):DisplayObject {
+            switch (key) {
+                case "abilityPanel": return abilityPanel;
+                case "buffsPanel": return buffsPanel;
+                case "channelBarPanel": return channelBarPanel;
+                case "shaperPanel": return shaperPanel;
+                case "minimapPanel": return minimapPanel;
+                case "scorePanel": return scorePanel;
+                case "targetPanel": return targetPanel;
+                case "targetBuffsPanel": return targetBuffsPanel;
+                case "teamPanel": return teamPanel;
+                case "enemyTeamPanel": return enemyTeamPanel;
+                case "hudMessagesPanel": return hudMessagesPanel;
+            }
+            return null;
+        }
+
+        private function isLeftover(o:DisplayObject):Boolean {
+            for each (var l:Object in leftovers) {
+                if (l.obj == o) {
+                    return true;
+                }
+            }
+            return false;
+        }
+
         private function resetMatchState():void {
             wasInMatchHud = false;
             resetHudScale();
@@ -618,6 +755,13 @@ package {
         private function addProxyArea(r:Rectangle, pad:Number):int {
             if (r == null || !(r.width > 2) || !(r.height > 2) || stageRef == null) return 0;
             if (r.width > stageRef.stageHeight * 0.6 || r.height > stageRef.stageHeight * 0.15) return 0;
+            if (inBar) {
+                barArea = barArea == null ? r.clone() : barArea.union(r);
+            }
+            return placeProxyArea(r, pad);
+        }
+
+        private function placeProxyArea(r:Rectangle, pad:Number):int {
             var tl:Point = hudRoot.globalToLocal(new Point(r.x - pad, r.y - pad));
             var br:Point = hudRoot.globalToLocal(new Point(r.x + r.width + pad, r.y + r.height + pad));
             var area:Shape;
@@ -638,6 +782,38 @@ package {
             area.scaleY = (br.y - tl.y) / 100;
             area.visible = true;
             return 1;
+        }
+
+        /**
+         * The bare parts of the HUD bar between and below its buttons (the rank marks beside Q W E R, the frame): the box
+         * around the bar's own buttons, down to the screen's bottom edge. A click there sends nothing and pings nothing.
+         */
+        private function addBarArea():int {
+            var b:Rectangle = barArea;
+            barArea = null;
+            inBar = false;
+            if (b == null) return 0;
+            var sh:Number = stageRef.stageHeight;
+            if (sh - b.bottom > 0 && sh - b.bottom < sh * 0.03) {
+                b.bottom = sh;
+            }
+            if (b.width > sh * 1.2 || b.height > sh * 0.18 || b.y < sh * 0.75) return 0;
+            return placeProxyArea(b, 2);
+        }
+
+        /** The "48ms 144fps" text HudScore draws in the top right strip, which takes no clicks itself. */
+        private function addNetTextArea():int {
+            var rs:DisplayObjectContainer = getProp(scorePanel, "mcRightSide") as DisplayObjectContainer;
+            if (rs == null || !isOnScreen(rs)) return 0;
+            for (var i:int = 0; i < rs.numChildren; i++) {
+                var t:TextField = rs.getChildAt(i) as TextField;
+                if (t != null && t.visible && t.text != null && t.text.indexOf("ms") >= 0) {
+                    var a:Point = rs.localToGlobal(new Point(t.x, t.y));
+                    var c:Point = rs.localToGlobal(new Point(t.x + t.width, t.y + t.height));
+                    return addProxyArea(new Rectangle(a.x, a.y, c.x - a.x, c.y - a.y), 0);
+                }
+            }
+            return 0;
         }
 
         private function drawBuffProxyPanel(panel:DisplayObjectContainer):int {
@@ -704,6 +880,8 @@ package {
                 hudRoot.setChildIndex(buffHitProxy, hudRoot.numChildren - 1);
             }
             proxyUsed = 0;
+            barArea = null;
+            inBar = false;
             var drew:int = 0;
             if (isOnScreen(buffsPanel)) {
                 drew += drawBuffProxyPanel(buffsPanel);
@@ -711,6 +889,7 @@ package {
             if (isOnScreen(targetBuffsPanel)) {
                 drew += drawBuffProxyPanel(targetBuffsPanel);
             }
+            inBar = true;
             if (isOnScreen(abilityPanel)) {
                 var i:int;
                 drew += drawProxyObj(unwrapHudBtn(abilityPanel, "mcPassive"), 2, true);
@@ -742,6 +921,7 @@ package {
                 drew += drawProxyObj(unwrapHudBtn(shaperPanel, "mcRole"), 3, false);
                 drew += drawProxyObj(unwrapHudBtn(shaperPanel, "mcPerk"), 3, false);
                 drew += drawProxyObj(getProp(shaperPanel, "mcXpEmpty"), 3, false);
+                inBar = false; // the shop button and the stats can stand outside the bar
                 drew += drawProxyObj(unwrapHudBtn(shaperPanel, "mcShopBtn"), 2, false);
                 var hudBus:Object = stageRef != null ? stageRef.getChildByName("__dgHudBus") : null;
                 var cells:Array = (hudBus != null && hudBus.hasOwnProperty("statCells")) ? (hudBus["statCells"] as Array) : null;
@@ -761,6 +941,9 @@ package {
                     }
                 }
             }
+            inBar = false;
+            drew += addBarArea();
+            drew += addNetTextArea();
             if (isOnScreen(minimapPanel)) {
                 drew += drawProxyObj(unwrapHudBtn(minimapPanel, "mcReturnToBase"), 4, false);
             }
@@ -2892,7 +3075,7 @@ package {
                     var cur:DisplayObjectContainer = q[qi] as DisplayObjectContainer;
                     var d:int = dq[qi];
                     qi++;
-                    if (cur == null) continue;
+                    if (cur == null || isLeftover(cur)) continue;
                     if (cur.getChildByName("mcB0") != null && cur.getChildByName("mcB1") != null) {
                         var cs:String = String(cur);
                         var isTB:Boolean = (cs.indexOf("TargetBuffs") >= 0);
@@ -3123,7 +3306,7 @@ package {
                 var cur:DisplayObjectContainer = q[qi] as DisplayObjectContainer;
                 var d:int = dq[qi];
                 qi++;
-                if (cur == null) continue;
+                if (cur == null || isLeftover(cur)) continue;
                 if (cur.getChildByName(c1) != null && cur.getChildByName(c2) != null) {
                     return cur;
                 }
@@ -3151,7 +3334,7 @@ package {
                 var cur:DisplayObjectContainer = q[qi] as DisplayObjectContainer;
                 var d:int = dq[qi];
                 qi++;
-                if (cur == null) continue;
+                if (cur == null || isLeftover(cur)) continue;
                 if ((abilityPanel == null || abilityPanel.stage == null) && cur.getChildByName("mcAbility0") != null && cur.getChildByName("mcHpResource") != null) {
                     abilityPanel = cur;
                 } else if ((shaperPanel == null || shaperPanel.stage == null) && cur.getChildByName("mcCoins") != null && cur.getChildByName("mcItem0") != null) {
@@ -3884,10 +4067,10 @@ package {
                     hudBusScale["scoreScale"] = 1.0;
                 }
             }
-            var hudMapOwns:Boolean = (!isSpectating && hudBusScale != null && hudBusScale.hasOwnProperty("hudMapActive") && hudBusScale["hudMapActive"] === true);
-            var hudTeamOwns:Boolean = (!isSpectating && hudBusScale != null && hudBusScale.hasOwnProperty("hudTeamActive") && hudBusScale["hudTeamActive"] === true);
+            var hudMapOwns:Boolean = (hudBusScale != null && hudBusScale.hasOwnProperty("hudMapActive") && hudBusScale["hudMapActive"] === true);
+            var hudTeamOwns:Boolean = (hudBusScale != null && hudBusScale.hasOwnProperty("hudTeamActive") && hudBusScale["hudTeamActive"] === true);
 
-            // If HudMap or HudTeam owns its panel for players, unwrap any stale wrapper so it scales cleanly with zero flicker
+            // If HudMap or HudTeam owns its panel (they say so on the bus, spectating or not), unwrap any stale wrapper so it scales cleanly with zero flicker
             if (hudMapOwns) {
                 unwrapHudEntry("minimapPanel");
             }
@@ -4066,6 +4249,7 @@ package {
                 w.addChild(obj);
                 e = { obj: obj, wrap: w, parent: p, ax: ax };
                 hudEntries[key] = e;
+                noteWrapped(key, obj);
                 if (isScorePanel) {
                     buildScoreRightGroup(e, obj, sw);
                 }
