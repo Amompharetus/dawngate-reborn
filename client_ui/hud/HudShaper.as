@@ -970,14 +970,15 @@ package {
             var bus:Object = HudKit.shared(stage);
             if (bus != null) {
                 var bv:Number = Number(sd == "mcRed" ? bus["flameRed"] : bus["flameBlue"]);
-                if (!isNaN(bv)) {
+                if (!isNaN(bv) && bv >= 0 && bv < 9000) {
                     return bv;
                 }
             }
             var f:TextField = HudKit.flameFields[sd] as TextField;
             if (f != null && f.text != "") {
-                var n1:Number = Number(Str.keep(f.text, Str.DIGITS + "."));
-                if (!isNaN(n1)) {
+                var k1:String = Str.keep(f.text, Str.DIGITS + ".");
+                var n1:Number = k1 != "" ? Number(k1) : NaN;
+                if (!isNaN(n1) && n1 >= 0 && n1 < 9000) {
                     return n1;
                 }
             }
@@ -985,7 +986,11 @@ package {
             if (scoreRef != null) {
                 var sf:TextField = scoreRef[sd == "mcRed" ? "mcRedPotential" : "mcBluePotential"] as TextField;
                 if (sf != null && sf.text != "") {
-                    return Number(Str.keep(sf.text, Str.DIGITS + "."));
+                    var k2:String = Str.keep(sf.text, Str.DIGITS + ".");
+                    var n2:Number = k2 != "" ? Number(k2) : NaN;
+                    if (!isNaN(n2) && n2 >= 0 && n2 < 9000) {
+                        return n2;
+                    }
                 }
             }
             return NaN;

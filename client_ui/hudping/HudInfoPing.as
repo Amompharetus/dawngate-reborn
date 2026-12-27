@@ -355,6 +355,7 @@ package {
                     resetMatchState();
                 } else {
                     resetHudScale();
+                    keepChatOnScreen(stageRef.stageWidth, stageRef.stageHeight);
                     clearJungleCampTimers();
                     clearPauseBanner();
                     if (bus != null && (bus["pauseText"] != "" || int(bus["pauseExpireAt"]) != 0)) {
@@ -3041,7 +3042,11 @@ package {
 
             if (scoreboard == null || scoreboard.stage == null) ensureScoreboardFound();
             if (itemShop == null || itemShop.stage == null) ensureItemShopFound();
-            if (chatWinRef == null || chatWinRef.stage == null) chatWinRef = findGameChatOnStage(stageRef);
+            if (chatWinRef != null && (chatWinRef.stage == null || !isRealGameChatWindow(chatWinRef))) {
+                unwrapHudEntry("chatWinRef");
+                chatWinRef = null;
+            }
+            if (chatWinRef == null) chatWinRef = findGameChatOnStage(stageRef);
 
             if (scoreboard != null && scoreboard.stage != null && !scoreboardHitEnabled) {
                 enableScoreboardRowHits();
@@ -3460,7 +3465,195 @@ package {
             }
         }
 
+        private function getChatManager():Object {
+            try {
+                var cmCls:Object = getDefinitionByName("maxis.chat.manager.ChatManager");
+                if (cmCls != null) {
+                    return cmCls["GetChatManager"]();
+                }
+            } catch (e:Error) {
+            }
+            return null;
+        }
+
+        private function isRealGameChatWindow(obj:Object):Boolean {
+            if (obj == null) return false;
+            try {
+                if (obj is DisplayObject) {
+                    var nm:String = DisplayObject(obj).name;
+                    if (nm == "m_postGameChat" || nm == "m_customGameChat" || nm == "m_practiceGameChat" ||
+                        nm == "m_shaperSelectChat" || nm == "m_pvpLobbyChat") {
+                        return false;
+                    }
+                    if (nm == "m_inGameChat") {
+                        return true;
+                    }
+                }
+                var qn:String = getQualifiedClassName(obj);
+                if (qn != null) {
+                    if (qn.indexOf("PostGame") >= 0 || qn.indexOf("LobbyChat") >= 0 ||
+                        qn.indexOf("ShaperSelect") >= 0 || qn.indexOf("CustomGame") >= 0 ||
+                        qn.indexOf("Practice") >= 0 || qn.indexOf("PvP") >= 0) {
+                        return false;
+                    }
+                    if (qn == "Chat_GameChatWindow" || qn == "maxis.chat.windows::GameChatWindow" ||
+                        (qn.length >= 16 && qn.substr(qn.length - 16) == "::GameChatWindow")) {
+                        return true;
+                    }
+                }
+                if (obj.hasOwnProperty("showWithoutFocus")) {
+                    return true;
+                }
+            } catch (e:Error) {
+            }
+            return false;
+        }
+
+        private function isInGameChatContext():Boolean {
+            try {
+                var cm:Object = getChatManager();
+                if (cm != null && cm.hasOwnProperty("GetContext")) {
+                    return int(cm["GetContext"]()) == 5;
+                }
+            } catch (e:Error) {
+            }
+            return true;
+        }
+
+        private function unwrapContainerWraps(container:DisplayObjectContainer):void {
+            if (container == null) return;
+            for (var i:int = container.numChildren - 1; i >= 0; i--) {
+                var ch:DisplayObject = container.getChildAt(i);
+                if (ch is Sprite && ch.name != null && ch.name.indexOf("__dgHudWrap_") == 0) {
+                    var sp:Sprite = Sprite(ch);
+                    var insertAt:int = i;
+                    while (sp.numChildren > 0) {
+                        var inner:DisplayObject = sp.getChildAt(0);
+                        container.addChildAt(inner, insertAt);
+                        insertAt++;
+                    }
+                    if (sp.parent == container) {
+                        container.removeChild(sp);
+                    }
+                }
+            }
+        }
+
+        private function unwrapOrphanedChatWraps():void {
+            try {
+                var cm:Object = getChatManager();
+                if (cm != null) {
+                    var clip:DisplayObjectContainer = null;
+                    if (cm.hasOwnProperty("GetClip")) {
+                        clip = cm["GetClip"]() as DisplayObjectContainer;
+                    }
+                    if (clip != null) {
+                        unwrapContainerWraps(clip);
+                    }
+                }
+                if (chatWinRef != null && chatWinRef.parent != null && chatWinRef.parent.parent != null &&
+                    chatWinRef.parent.name != null && chatWinRef.parent.name.indexOf("__dgHudWrap_") == 0) {
+                    unwrapContainerWraps(chatWinRef.parent.parent);
+                }
+            } catch (e:Error) {
+            }
+        }
+
+        private function clampChatWindowToStage(win:DisplayObject, sw:Number, sh:Number, allowNativeReposition:Boolean, cm:Object):void {
+            if (win == null || win.stage == null || !win.visible || win.parent == null || sw < 200 || sh < 200) {
+                return;
+            }
+            try {
+                if (Math.abs(win.scaleX - 1.0) > 0.005 || Math.abs(win.scaleY - 1.0) > 0.005) {
+                    win.scaleX = 1.0;
+                    win.scaleY = 1.0;
+                }
+                var b:Rectangle = win.getBounds(stageRef);
+                if (b == null || b.width < 20 || b.height < 20) {
+                    return;
+                }
+                var offScreen:Boolean = (b.left < -12 || b.right > sw + 12 || b.top < -12 || b.bottom > sh + 12);
+                if (!offScreen) {
+                    return;
+                }
+                if (allowNativeReposition && cm != null && cm.hasOwnProperty("UpdateGameChatPosition")) {
+                    try {
+                        cm["UpdateGameChatPosition"]();
+                    } catch (eu:Error) {
+                    }
+                    b = win.getBounds(stageRef);
+                    if (b == null || (b.left >= -12 && b.right <= sw + 12 && b.top >= -12 && b.bottom <= sh + 12)) {
+                        return;
+                    }
+                }
+                var dx:Number = 0;
+                var dy:Number = 0;
+                if (b.left < 0) {
+                    dx = -b.left;
+                } else if (b.right > sw) {
+                    dx = sw - b.right;
+                }
+                if (b.top < 0) {
+                    dy = -b.top;
+                } else if (b.bottom > sh) {
+                    dy = sh - b.bottom;
+                }
+                if (Math.abs(dx) > 0.5 || Math.abs(dy) > 0.5) {
+                    var p0:Point = win.parent.globalToLocal(new Point(0, 0));
+                    var p1:Point = win.parent.globalToLocal(new Point(dx, dy));
+                    win.x += (p1.x - p0.x);
+                    win.y += (p1.y - p0.y);
+                }
+            } catch (ec:Error) {
+            }
+        }
+
+        private function keepChatOnScreen(sw:Number, sh:Number):void {
+            unwrapOrphanedChatWraps();
+            if (stageRef == null || sw < 200 || sh < 200) {
+                return;
+            }
+            try {
+                var cm:Object = getChatManager();
+                if (cm != null) {
+                    var clip:DisplayObjectContainer = cm.hasOwnProperty("GetClip") ? (cm["GetClip"]() as DisplayObjectContainer) : null;
+                    var ig:DisplayObject = getProp(cm, "m_inGameChat") as DisplayObject;
+                    if (ig == null && clip != null) ig = clip.getChildByName("m_inGameChat");
+                    clampChatWindowToStage(ig, sw, sh, true, cm);
+
+                    var pg:DisplayObject = getProp(cm, "m_postGameChat") as DisplayObject;
+                    if (pg == null && clip != null) pg = clip.getChildByName("m_postGameChat");
+                    clampChatWindowToStage(pg, sw, sh, false, cm);
+                } else if (chatWinRef != null) {
+                    clampChatWindowToStage(chatWinRef, sw, sh, false, null);
+                }
+            } catch (e:Error) {
+            }
+        }
+
         private function findGameChatOnStage(root:DisplayObjectContainer):DisplayObjectContainer {
+            var cm:Object = getChatManager();
+            if (cm != null) {
+                var direct:DisplayObjectContainer = getProp(cm, "m_inGameChat") as DisplayObjectContainer;
+                if (direct == null && cm.hasOwnProperty("GetClip")) {
+                    var clip:DisplayObjectContainer = cm["GetClip"]() as DisplayObjectContainer;
+                    if (clip != null) {
+                        direct = clip.getChildByName("m_inGameChat") as DisplayObjectContainer;
+                    }
+                }
+                if (direct != null && direct.stage != null) {
+                    return direct;
+                }
+            }
+            if (stageRef != null) {
+                var bus:Object = PingChatFmt.getBus(stageRef);
+                if (bus != null && bus["chatWin"] is DisplayObjectContainer) {
+                    var bw:DisplayObjectContainer = DisplayObjectContainer(bus["chatWin"]);
+                    if (bw.stage != null && isRealGameChatWindow(bw)) {
+                        return bw;
+                    }
+                }
+            }
             var q:Array = [root];
             var dq:Array = [0];
             var qi:int = 0;
@@ -3470,7 +3663,7 @@ package {
                 var d:int = dq[qi];
                 qi++;
                 if (cur == null) continue;
-                if (cur.hasOwnProperty("m_chatText") && cur.hasOwnProperty("m_textInput") && cur.hasOwnProperty("OnTeamMessage")) {
+                if (cur.hasOwnProperty("m_chatText") && cur.hasOwnProperty("m_textInput") && isRealGameChatWindow(cur)) {
                     return cur;
                 }
                 if (d < 6) {
@@ -4040,6 +4233,7 @@ package {
                 }
             }
             hudEntries = {};
+            unwrapOrphanedChatWraps();
             lastMmX = -1;
             lastMmY = -1;
             lastMmW = -1;
@@ -4087,7 +4281,7 @@ package {
 
             // Detect stage dimension change missed by RESIZE listener
             if (hudLastSW > 0 && (Math.abs(sw - hudLastSW) > 1 || Math.abs(sh - hudLastSH) > 1)) {
-                hudEntries = {};
+                resetHudScale();
                 hudRebaseFrames = 2;
                 lastMmX = -1;
                 lastMmY = -1;
@@ -4129,6 +4323,7 @@ package {
             var allHudHidden:Boolean = !isOnScreen(abilityPanel) && !isOnScreen(minimapPanel) && !isOnScreen(scorePanel);
             if (allHudHidden) {
                 resetHudScale();
+                keepChatOnScreen(sw, sh);
                 return;
             }
 
@@ -4173,7 +4368,12 @@ package {
                 scaleHudPanel("enemyTeamPanel", enemyTeamPanel, 1.0, 0.0, false, false, false, sw, sh, s);
             }
             scaleHudPanel("hudMessagesPanel", hudMessagesPanel, 0.5, 0.0, true, false, false, sw, sh, s);
-            scaleHudPanel("chatWinRef", chatWinRef, 0.0, 1.0, false, false, false, sw, sh, s);
+            if (chatWinRef != null && isRealGameChatWindow(chatWinRef) && isInGameChatContext()) {
+                scaleHudPanel("chatWinRef", chatWinRef, 0.0, 1.0, false, false, false, sw, sh, s);
+            } else {
+                unwrapHudEntry("chatWinRef");
+                unwrapOrphanedChatWraps();
+            }
         }
 
         private function unwrapHudEntry(key:String):void {

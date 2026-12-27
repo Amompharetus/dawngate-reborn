@@ -253,19 +253,7 @@ package {
         private var railOpen:Array = [0, 0, 0]; // Classic's filter column: which of Offense, Utility, Defense is open
         private var drawn:String = "";
         private var heldSig:String = "";
-        private var affordSig:int = 0;
-
-        // how many of the priced items the vim covers now
-        private function affordable():int {
-            var vim:int = vimNow();
-            var n:int = 0;
-            for each (var c:Object in prices) {
-                if (c.p >= 0 && vim >= c.p) {
-                    n++;
-                }
-            }
-            return n;
-        }
+        private var liveItems:Array = []; // visible cards, classic rows, and grid icons refreshed in place as vim changes
         // parts
         private var layer:Sprite = null;         // everything of ours
         private var tabsBox:Sprite = null, strip:Sprite = null, rail:Sprite = null, railBody:Sprite = null;
@@ -491,9 +479,6 @@ package {
                 return;
             }
             var nx:Object = bus.next;
-            if (frames % 30 == 0) {
-                affordSig = affordable(); // red prices turn back when the vim comes in: a redraw only then
-            }
             if (own != "") {
                 if (sel == "" || sel == ownSel || sel == own) {
                     classicSel = sel; // the click on the owned item already set Classic's path
@@ -510,11 +495,12 @@ package {
                 }
             }
             var sig:String = [t, tree, view, filt, grp, query, sel, own, cpB, cpA, heldSig, nx != null ? nx.k + nx.author : "",
-                rowsCount, affordSig, railOpen.join("")].join("/");
+                rowsCount, railOpen.join("")].join("/");
             if (sig != drawn) {
                 drawn = sig;
                 draw();
             }
+            refreshLivePrices();
             fitTip();
         }
 
@@ -638,7 +624,68 @@ package {
 
         private function vimNow():int {
             var f:TextField = shop.mcAvailGold as TextField;
-            return f != null ? digits(f.text) : -1;
+            var v:int = f != null ? digits(f.text) : -1;
+            if (v >= 0) {
+                return v;
+            }
+            if (stage != null) {
+                var pbus:Object = stage.getChildByName("__dgPingBus");
+                if (pbus != null && pbus.hasOwnProperty("curVim") && int(pbus["curVim"]) >= 0) {
+                    return int(pbus["curVim"]);
+                }
+            }
+            return -1;
+        }
+
+        private static function setLabelColor(t:TextField, rgb:uint):void {
+            if (t == null) {
+                return;
+            }
+            t.textColor = rgb;
+            var fmt:TextFormat = t.defaultTextFormat;
+            if (fmt != null) {
+                fmt.color = rgb;
+                t.defaultTextFormat = fmt;
+                t.setTextFormat(fmt);
+            }
+        }
+
+        private function refreshLivePrices():void {
+            if (liveItems.length == 0) {
+                return;
+            }
+            for each (var it:Object in liveItems) {
+                var p:Object = price(String(it.k));
+                var np:int = int(p.p);
+                var cant:Boolean = !p.ok && !Boolean(it.own);
+                if (np == int(it.p) && cant == Boolean(it.cant)) {
+                    continue;
+                }
+                it.p = np;
+                it.cant = cant;
+                if (it.kind == "card") {
+                    setLabelColor(it.nm as TextField, cant ? MUTED : WHITE);
+                    var prs:Sprite = it.pr as Sprite;
+                    if (prs != null) {
+                        clear(prs);
+                        if (np >= 0) {
+                            var tag:Sprite = priceTag(String(np), !cant, 12);
+                            tag.x = Math.round((Number(it.w) - tagW) / 2);
+                            prs.addChild(tag);
+                        }
+                    }
+                } else if (it.kind == "crow") {
+                    var cpr:Sprite = it.pr as Sprite;
+                    if (cpr != null) {
+                        clear(cpr);
+                        cpr.addChild(priceTag(np >= 0 ? String(np) : "", !cant, 12.5, false));
+                    }
+                } else if (it.kind == "mini") {
+                    if (it.ic != null) {
+                        DisplayObject(it.ic).alpha = cant ? 0.45 : 1;
+                    }
+                }
+            }
         }
 
         private static function digits(s:String):int {
@@ -752,6 +799,7 @@ package {
         private function draw():void {
             iconGen++;
             freeIcons(); // every pooled picture leaves its old parent before that parent is dropped
+            liveItems = [];
             hNow = held();
             clear(tabsBox);
             clear(strip);
@@ -1571,10 +1619,12 @@ package {
             }, k);
             var p:Object = price(k);
             var own:Boolean = hNow[k] > 0;
+            var cant:Boolean = !p.ok && !own;
             var pt:Object = lastParts;
             if (pt.ic != null) {
-                DisplayObject(pt.ic).alpha = !p.ok && !own ? 0.45 : 1; // dimmed: cheaper than a colour filter
+                DisplayObject(pt.ic).alpha = cant ? 0.45 : 1; // dimmed: cheaper than a colour filter
             }
+            liveItems.push({kind: "mini", k: k, own: own, p: int(p.p), cant: cant, ic: pt.ic});
             var g:Graphics = Shape(pt.st).graphics;
             g.clear();
             if (own) {
@@ -1654,7 +1704,7 @@ package {
             var own:Boolean = hNow[k] > 0;
             var cant:Boolean = !p.ok && !own;
             var pt:Object = lastParts;
-            TextField(pt.nm).textColor = cant ? MUTED : WHITE;
+            setLabelColor(TextField(pt.nm), cant ? MUTED : WHITE);
             var prs:Sprite = Sprite(pt.pr);
             clear(prs);
             if (p.p >= 0) {
@@ -1662,6 +1712,7 @@ package {
                 tag.x = Math.round((w - tagW) / 2);
                 prs.addChild(tag);
             }
+            liveItems.push({kind: "card", k: k, w: w, own: own, p: int(p.p), cant: cant, nm: pt.nm, pr: prs});
             var g:Graphics = Shape(pt.st).graphics;
             g.clear();
             if (k == sel) {
@@ -1782,10 +1833,12 @@ package {
             ic.y = 2;
             s.addChild(ic);
             s.addChild(nm);
-            var pr:Sprite = priceTag(p.p >= 0 ? String(p.p) : "", p.ok || own, 12.5, false);
-            pr.x = 37;
-            pr.y = 16;
-            s.addChild(pr);
+            var prBox:Sprite = new Sprite();
+            prBox.x = 37;
+            prBox.y = 16;
+            prBox.addChild(priceTag(p.p >= 0 ? String(p.p) : "", p.ok || own, 12.5, false));
+            s.addChild(prBox);
+            liveItems.push({kind: "crow", k: k, own: own, p: int(p.p), cant: !p.ok && !own, pr: prBox});
             if (own) {
                 g.beginFill(0x7AD47A);
                 g.drawCircle(path ? 31 : w - 10, path ? 5 : 17, path ? 3.5 : 4);
