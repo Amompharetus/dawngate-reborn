@@ -166,6 +166,7 @@ package {
         private var vimTf:TextField = null; // the vim total as the mock writes it (1,450); the game's own field is hidden
         private var vimArt:Array = null; // the game's own vim box art, hidden
         private var barLine:TextField = null; // the bar's vim line, rewritten in place
+        private var upPrices:Array = []; // [{k, pr, p, ok}], refreshed live as vim changes
         private var codeField:TextField = null, statusText:TextField = null;
         private var listScroll:Number = 0, bodyScroll:Number = 0, listMax:Number = 0, bodyMax:Number = 0;
         private var drawn:String = "", barDrawn:String = "";
@@ -491,6 +492,9 @@ package {
             drawBar(); // cheap when unchanged (sig check); runs every frame so Sell/Refund switches without delay
             if (justOpened || frames % 3 == 0 || barDrawn == "") {
                 placeVim();
+                if (t == "guides") {
+                    refreshUpPrices();
+                }
             }
         }
 
@@ -1521,6 +1525,7 @@ package {
 
         private function drawBody(held:Object):void {
             clear(body);
+            upPrices = [];
             var g:Object = guide();
             var bb:Shape = (body.parent as Sprite).getChildByName("bar") as Shape;
             if (g == null) {
@@ -1604,14 +1609,45 @@ package {
             nm.y = 80;
             s.addChild(nm);
             var p:Object = bus.price(k);
-            if (p.p >= 0) {
+            var pr:Sprite = new Sprite();
+            pr.y = 100;
+            if (p != null && p.p >= 0) {
                 var pt:Sprite = priceTag(String(p.p), p.ok, 13);
                 pt.x = Math.round((173 - tagW) / 2);
-                pt.y = 100;
-                s.addChild(pt);
+                pr.addChild(pt);
             }
+            s.addChild(pr);
+            upPrices.push({k: k, pr: pr, p: p != null ? int(p.p) : -1, ok: p != null ? Boolean(p.ok) : false});
             tileButton(s, k, "", 173, 141);
             return s;
+        }
+
+        private function refreshUpPrices():void {
+            if (bus == null || bus.price == null || upPrices.length == 0) {
+                return;
+            }
+            for each (var u:Object in upPrices) {
+                var p:Object = bus.price(String(u.k));
+                if (p == null) {
+                    continue;
+                }
+                var np:int = int(p.p);
+                var nok:Boolean = Boolean(p.ok);
+                if (np == int(u.p) && nok == Boolean(u.ok)) {
+                    continue;
+                }
+                u.p = np;
+                u.ok = nok;
+                var holder:Sprite = u.pr as Sprite;
+                if (holder != null) {
+                    clear(holder);
+                    if (np >= 0) {
+                        var pt:Sprite = priceTag(String(np), nok, 13);
+                        pt.x = Math.round((173 - tagW) / 2);
+                        holder.addChild(pt);
+                    }
+                }
+            }
         }
 
         // a section: its title, a line, its items (repeats as xN), its tip
