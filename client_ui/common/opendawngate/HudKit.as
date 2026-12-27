@@ -1439,31 +1439,38 @@ package opendawngate {
         private static const CLOAK_MAX_MS:int = 3000, CLOAK_MAX_CALLS:int = 10;
         private static var firstSeen:Dictionary = new Dictionary(true); // panel -> when it was first cloaked
 
-        // A match left at a HUD Scale other than 100 %: the game can't take its panels off, they sit in HudInfoPing's
-        // wraps (__dgHudWrap_...), and the next match's were laid over them. A spectator watching nobody has no new
-        // bar, so the last match's stood there with its last player (real game, 2026-12-26). The game has one panel of
-        // a kind: with a new one here, any other is the last match's and goes.
+        // A match left at a HUD Scale other than 100 %: the game can't take its panels off while they sit in
+        // HudInfoPing's wraps, and HudInfoPing puts them back among the game's own once they are hidden. The next
+        // match's were laid over them. A spectator watching nobody has no new bar, so the last match's stood there
+        // with its last player (real game, 2026-12-26). The game has one panel of a kind: with a new one here, any
+        // other is the last match's and goes, in a wrap or not.
         private static var oldGone:Dictionary = new Dictionary(true);
 
         private static function dropOld(pd:DisplayObject):void {
-            var hud:DisplayObjectContainer = pd.parent;
-            if (hud == null) {
-                return;
-            }
             var kind:String = getQualifiedClassName(pd);
-            for (var i:int = hud.numChildren - 1; i >= 0; i--) {
-                var w:DisplayObjectContainer = hud.getChildAt(i) as DisplayObjectContainer;
-                if (w == null || w == pd || w.name.indexOf("__dgHudWrap_") != 0) {
+            var out:Array = [];
+            findKind(pd.stage, kind, 8, out);
+            for each (var o:DisplayObject in out) {
+                if (o == pd || o.parent == null) {
                     continue;
                 }
-                for (var j:int = w.numChildren - 1; j >= 0; j--) {
-                    var o:DisplayObject = w.getChildAt(j);
-                    if (o != pd && getQualifiedClassName(o) == kind) {
-                        o.visible = false;
-                        delete savedAlpha[o];
-                        w.removeChild(o);
-                        log("HUD: the last match's " + kind + " taken out");
-                    }
+                o.visible = false;
+                delete savedAlpha[o];
+                o.parent.removeChild(o);
+                log("HUD: the last match's " + kind + " taken out");
+            }
+        }
+
+        private static function findKind(o:DisplayObjectContainer, kind:String, depth:int, out:Array):void {
+            for (var i:int = 0; i < o.numChildren; i++) {
+                var c:DisplayObjectContainer = o.getChildAt(i) as DisplayObjectContainer;
+                if (c == null) {
+                    continue;
+                }
+                if (getQualifiedClassName(c) == kind) {
+                    out.push(c);
+                } else if (depth > 1) {
+                    findKind(c, kind, depth - 1, out);
                 }
             }
         }
@@ -1480,7 +1487,7 @@ package opendawngate {
             if (firstSeen[pd] == null) {
                 firstSeen[pd] = now;
             }
-            if (oldGone[pd] == null && pd.parent != null) { // its first cloak comes before the game has placed it
+            if (oldGone[pd] == null && pd.stage != null) { // its first cloak comes before the game has placed it
                 oldGone[pd] = true;
                 try {
                     dropOld(pd);

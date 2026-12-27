@@ -911,9 +911,17 @@ package {
         private var tLookAt:int = -100000;
 
         private function findTarget():DisplayObject {
-            if ((tPanel == null || tPanel.stage == null) && getTimer() - tLookAt >= 1000) {
+            // not on the screen: maybe the last match's, so look for one that is
+            var on:Boolean = tPanel != null && tPanel.stage != null && tPanel.visible && tPanel.alpha > 0.01;
+            if (!on && getTimer() - tLookAt >= 1000) {
                 tLookAt = getTimer();
-                tPanel = HudKit.findByChildren(stage, ["mcItem0", "mcSpell0", "mcHealthRes"], 8) as DisplayObject;
+                tPanel = null;
+                for each (var t:DisplayObject in HudKit.findAllByChildren(stage, ["mcItem0", "mcSpell0", "mcHealthRes"], 8,
+                        [], 4)) {
+                    if (tPanel == null || t.visible && t.alpha > 0.01) {
+                        tPanel = t;
+                    }
+                }
             }
             return tPanel != null && tPanel.stage != null ? tPanel : null;
         }

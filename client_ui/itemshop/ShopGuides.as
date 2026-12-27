@@ -186,10 +186,10 @@ package {
             channel.on("guides.match", onMatch);
             channel.on("guides.saved", function (d:Object):void {
                 status("Imported: it is one of your guides now.");
-                send("guides.match", matchArgs());
+                again();
             });
             channel.on("guides.votes", function (d:Object):void {
-                send("guides.match", matchArgs());
+                again();
             });
             channel.on("guides.code", function (d:Object):void {
                 linger();
@@ -228,6 +228,9 @@ package {
         private function followWatched():void {
             var hud:Object = stage != null ? stage.getChildByName("__dgHudBus") : null;
             var w:String = hud != null && hud["watched"] is String ? String(hud["watched"]) : "";
+            if (w == "" && shop != null && shop["isSpectating"] === true) {
+                w = "-"; // the HUD hasn't said yet
+            }
             if (w == watched) {
                 return;
             }
@@ -2067,6 +2070,12 @@ package {
 
         private function linger():void {
             lingerUntil = getTimer() + LINGER_MS;
+        }
+
+        private function again():void {
+            if (watched == "" || hint != "") { // a spectator watching nobody has no Shaper to ask for
+                send("guides.match", matchArgs());
+            }
         }
 
         private function matchArgs():Object {
