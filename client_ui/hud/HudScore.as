@@ -42,6 +42,7 @@ package {
 
     public class HudScore extends MovieClip {
         private static const VIM_PER_WORKER:Number = 1.5; // gms/core/wells/wells.h
+        private static const MAX_REAL_FLAME:Number = 9000; // movie placeholder is "9999" (9999/1.5 = 6666)
         private static const WELLS_OPEN_S:Number = 900;
         private static const WARN_S:Number = 60;         // the objective plate shows in the last minute
         private static const CLOCK_X:Number = 294;       // the diamond's centre in crest units (mock: wells 237 + 57)
@@ -165,6 +166,14 @@ package {
                 HudKit.here(this, letGo);
             }
             if (HudKit.standDown(parent, cfg)) {
+                if (hooked) {
+                    if (plate != null) {
+                        plate.visible = false;
+                    }
+                    for each (var swObj:Object in workers) {
+                        swObj.plate.visible = false;
+                    }
+                }
                 HudKit.uncloak(parent);
                 return; // the game's own layout for spectators
             }
@@ -249,6 +258,7 @@ package {
                     var sp:Sprite = new Sprite();
                     HudKit.noHit(sp);
                     sp.mouseEnabled = false;
+                    sp.visible = false;
                     sp.graphics.beginFill(0x000000, 0.9);
                     sp.graphics.drawRect(-1, -1, w[2] + 2, w[3] + 2);
                     sp.graphics.beginFill(WORKER_FILL);
@@ -394,17 +404,33 @@ package {
                 HudKit.flameFields["mcRed"] = rSrc;
             }
             if (hbus != null) {
-                var bf:Number = bSrc != null && bSrc.text != "" ? Number(Str.keep(bSrc.text, Str.DIGITS + ".")) : NaN;
-                var rf:Number = rSrc != null && rSrc.text != "" ? Number(Str.keep(rSrc.text, Str.DIGITS + ".")) : NaN;
-                if (!isNaN(bf)) hbus["flameBlue"] = bf;
-                if (!isNaN(rf)) hbus["flameRed"] = rf;
+                var bKept:String = bSrc != null ? Str.keep(bSrc.text, Str.DIGITS + ".") : "";
+                var rKept:String = rSrc != null ? Str.keep(rSrc.text, Str.DIGITS + ".") : "";
+                var bf:Number = bKept != "" ? Number(bKept) : NaN;
+                var rf:Number = rKept != "" ? Number(rKept) : NaN;
+                if (!isNaN(bf) && bf >= 0 && bf < MAX_REAL_FLAME) {
+                    hbus["flameBlue"] = bf;
+                } else if (Number(hbus["flameBlue"]) >= MAX_REAL_FLAME) {
+                    delete hbus["flameBlue"];
+                }
+                if (!isNaN(rf) && rf >= 0 && rf < MAX_REAL_FLAME) {
+                    hbus["flameRed"] = rf;
+                } else if (Number(hbus["flameRed"]) >= MAX_REAL_FLAME) {
+                    delete hbus["flameRed"];
+                }
                 var cs:Number = HudKit.seconds(cTxtStr);
                 if (!isNaN(cs)) hbus["clockSec"] = cs;
             }
             for each (var w:Object in workers) {
                 var src:TextField = host[w.source] as TextField;
-                var flame:Number = src != null ? Number(Str.keep(src.text, Str.DIGITS + ".")) : NaN;
-                var n:String = isNaN(flame) ? "" : String(Math.round(flame / VIM_PER_WORKER));
+                var wKept:String = src != null ? Str.keep(src.text, Str.DIGITS + ".") : "";
+                var flame:Number = wKept != "" ? Number(wKept) : NaN;
+                var valid:Boolean = !isNaN(flame) && flame >= 0 && flame < MAX_REAL_FLAME;
+                w.plate.visible = valid;
+                if (!valid) {
+                    continue;
+                }
+                var n:String = String(Math.round(flame / VIM_PER_WORKER));
                 if (w.num.text != n) {
                     w.num.text = n;
                     w.num.width = w.num.textWidth + 5;
