@@ -510,16 +510,23 @@ package {
                 return false; // no answer: everything works as it did before
             }
             wasPlaying = false;
-            wrappedPanels = [];
-            for (var key:String in hudEntries) {
-                // the chat window is the only wrapped panel that outlives the match
-                if (key != "chatWinRef" && hudEntries[key] != null) {
-                    wrappedPanels.push({ key: key, obj: hudEntries[key].obj });
-                }
-            }
             resetMatchState();
             leftAt = now;
             return true;
+        }
+
+        // Every panel that was in a wrapper during this match. hudEntries can't tell: it is emptied as soon as the
+        // panels are hidden, which happens on Leave before the game says that the match is over.
+        private function noteWrapped(key:String, obj:DisplayObject):void {
+            if (key == "chatWinRef") {
+                return; // the only wrapped panel that outlives the match
+            }
+            for each (var w:Object in wrappedPanels) {
+                if (w.obj == obj) {
+                    return;
+                }
+            }
+            wrappedPanels.push({ key: key, obj: obj });
         }
 
         private function keepLeftovers():void {
@@ -4242,6 +4249,7 @@ package {
                 w.addChild(obj);
                 e = { obj: obj, wrap: w, parent: p, ax: ax };
                 hudEntries[key] = e;
+                noteWrapped(key, obj);
                 if (isScorePanel) {
                     buildScoreRightGroup(e, obj, sw);
                 }
