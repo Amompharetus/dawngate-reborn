@@ -157,6 +157,12 @@ package {
         private var hudRoot:DisplayObjectContainer = null;
         private var lastMouseDownEvt:MouseEvent = null;
         private var buffHitProxy:Sprite = null;
+        // The top bar takes no clicks itself. Its solid parts, each as [x, y, width, height] in the units of the game's own
+        // clips: the crest (ScorePanel) and the K/D/A strip (mcRightSide)
+        private static const CREST_PARTS:Array = [[16, 0, 556, 33], [155, 33, 278, 20], [238, 53, 112, 14], [262, 67, 64, 20]];
+        private static const STRIP_PARTS:Array = [[4, 0, 408, 27]];
+        private var crestCatcher:Sprite = null;
+        private var stripCatcher:Sprite = null;
         private var proxyAreas:Array = [];  // its click areas (Shape), kept and moved
         private var proxyUsed:int = 0;
         private var barArea:Rectangle = null; // while the bar's buttons are gone through: the box around them so far
@@ -740,8 +746,70 @@ package {
             proxyUsed = 0;
         }
 
+        private function makeCatcher(parts:Array):Sprite {
+            var c:Sprite = new Sprite();
+            c.name = "__dgTopBarCatcher";
+            c.mouseChildren = false;
+            for each (var p:Array in parts) {
+                var area:Shape = new Shape(); // one shape per part, see addProxyArea
+                area.graphics.beginFill(0x000000, 0.004);
+                area.graphics.drawRect(0, 0, p[2], p[3]);
+                area.graphics.endFill();
+                area.x = p[0];
+                area.y = p[1];
+                c.addChild(area);
+            }
+            return c;
+        }
+
+        // Lays a catcher over the clip it stands for, below everything else of the HUD: a portrait or button that
+        // overlaps the bar gets its own clicks.
+        private function fitCatcher(c:Sprite, over:DisplayObject):void {
+            if (!isOnScreen(over)) {
+                dropCatcher(c);
+                return;
+            }
+            var a:Point = hudRoot.globalToLocal(over.localToGlobal(new Point(0, 0)));
+            var b:Point = hudRoot.globalToLocal(over.localToGlobal(new Point(100, 100)));
+            var k:Number = (b.x - a.x) / 100;
+            var wide:Point = hudRoot.globalToLocal(new Point(stageRef.stageHeight, 0));
+            var zero:Point = hudRoot.globalToLocal(new Point(0, 0));
+            if (!(k > 0.05) || k * 600 > wide.x - zero.x) { // a wrong size must not cover the ground
+                dropCatcher(c);
+                return;
+            }
+            c.x = a.x;
+            c.y = a.y;
+            c.scaleX = k;
+            c.scaleY = (b.y - a.y) / 100;
+            if (c.parent != hudRoot) {
+                hudRoot.addChildAt(c, 0);
+            }
+        }
+
+        private function dropCatcher(c:Sprite):void {
+            if (c != null && c.parent != null) {
+                c.parent.removeChild(c);
+            }
+        }
+
+        private function syncTopBar(show:Boolean):void {
+            if (!show) {
+                dropCatcher(crestCatcher);
+                dropCatcher(stripCatcher);
+                return;
+            }
+            if (crestCatcher == null) {
+                crestCatcher = makeCatcher(CREST_PARTS);
+                stripCatcher = makeCatcher(STRIP_PARTS);
+            }
+            fitCatcher(crestCatcher, scorePanel);
+            fitCatcher(stripCatcher, getProp(scorePanel, "mcRightSide") as DisplayObject);
+        }
+
         private function clearBuffHitProxy():void {
             modKeysHeld = false;
+            syncTopBar(false);
             disposeBuffHitProxy();
         }
 
@@ -857,6 +925,7 @@ package {
         private function syncBuffHitProxy(show:Boolean):void {
             if (!show || isSpectating || hudRoot == null || hudRoot.stage == null ||
                 isChatInputFocused() || isOnScreen(itemShop) || isOnScreen(scoreboard)) {
+                syncTopBar(false);
                 if (buffHitProxy != null) {
                     buffHitProxy.visible = false;
                     buffHitProxy.mouseEnabled = false;
@@ -942,6 +1011,7 @@ package {
                 }
             }
             inBar = false;
+            syncTopBar(true);
             drew += addBarArea();
             drew += addNetTextArea();
             if (isOnScreen(minimapPanel)) {
@@ -1047,10 +1117,12 @@ package {
                 return;
             }
 
-            // A click that landed on the HUD bar beside the open shop is the bar's: its buttons carry mRollOverId like the
-            // shop's items, so an ability came out as "Can purchase Shadoweave"
+            // A click that landed on the HUD beside the open shop is the HUD's: its buttons carry mRollOverId like the
+            // shop's items, so an ability came out as "Can purchase Shadoweave" and an ally's portrait as item "4"
             var onBar:Boolean = isDescendantOf(e.target as DisplayObject, abilityPanel) ||
-                isDescendantOf(e.target as DisplayObject, shaperPanel);
+                isDescendantOf(e.target as DisplayObject, shaperPanel) ||
+                isDescendantOf(e.target as DisplayObject, teamPanel) ||
+                isDescendantOf(e.target as DisplayObject, targetPanel);
             if (!onBar && isOnScreen(itemShop) && hitRect(itemShop, sx, sy)) {
                 handled = handleItemShopClick(e.target as DisplayObject, sx, sy);
             }
