@@ -1,4 +1,5 @@
-"""Tests of the readers and writers of the client's data files: dbpf.py, props.py, snap.py, effects.py and shaders.py.
+"""Tests of the readers and writers of the client's data files: dbpf.py, props.py, snap.py, effects.py, shaders.py and catalog.py,
+and of what the client build (add_live_classes.py) starts the HUD from.
 
 Everything is made up here, nothing comes from the game. With the game files (client/ia_Dawngate/Dawngate, or the
 folder $DAWNGATE_GAME names, the one that holds game/Data) the last class reads the real packages too, else it is skipped.
@@ -15,8 +16,11 @@ import unittest
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)  # -I drops the script folder
+import add_live_classes  # noqa: E402
+import catalog  # noqa: E402
 import dbpf  # noqa: E402
 import effects  # noqa: E402
+import patch_login_movie as plm  # noqa: E402
 import props  # noqa: E402
 import shaders  # noqa: E402
 import snap  # noqa: E402
@@ -409,6 +413,81 @@ class Shaders(TempCase):
         for bad in ((src, src, "pixel", "tintPS", "--main", new), (src, out, "pixel", "moveVS", "--main", new),
                     (src, out, "pixel", "tintPS")):
             self.assertEqual(run(shaders, "replace", *bad)[0], 1)
+
+
+def record_list(*names, value=7):
+    """A made-up catalog_153.bin: per name one entry with a source, and a tag where the name has a "+"."""
+    fixed = texts = b""
+    for n in names:
+        tag = "+" in n
+        fixed += struct.pack("<I16xIIIIIII", 1, value, 0, 1, 1 if tag else 0, 0, int(tag), 0)
+        texts += n.rstrip("+").encode() + b"\0" + b"src\0" + (struct.pack("<I", 9) + b"tag\0" if tag else b"")
+    return struct.pack("<II", 1, len(names)) + fixed + texts
+
+
+class Catalog(TempCase):
+    def folder(self, **lists):
+        for name, files in lists.items():
+            self.file(name + ".snap", snap.pack_bytes(
+                [(catalog.PATH if n == "list" else n, d) for n, d in files], stored_ext=(".ogg",)))
+        return self.dir
+
+    def test_complete(self):
+        d = self.folder(AssetData=[("list", record_list("a.Noun")), ("AssetData/Binary/a.Noun.bin", b"1")],
+                        zzz_Last=[("list", record_list("a.Noun", "B.Noun+")), ("AssetData/Binary/b.Noun.bin", b"2")])
+        code, text, _ = run(catalog, "check", d)
+        self.assertEqual(code, 0, text)
+        out = os.path.join(d, "out")
+        self.assertIn("nothing written", run(catalog, "merge", d, out)[1])
+        self.assertFalse(os.path.exists(out))
+
+    def test_merge(self):
+        last = record_list("a.Noun", "b.Noun+")
+        d = self.folder(AssetData=[("list", record_list("a.Noun"))],
+                        zz_New=[("list", record_list("a.Noun", "New.Noun+", "New2.Noun")), ("AssetData/Binary/new.Noun.bin", b"3")],
+                        zzz_Last=[("x/one.ogg", b"o" * 99), ("list", last), ("x/two.txt", b"t" * 99)])
+        code, text, _ = run(catalog, "check", d)
+        self.assertEqual(code, 1)
+        self.assertIn("MISSING    New.Noun: listed in zz_New.snap only", text)
+        self.assertEqual(run(catalog, "merge", d, os.path.join(d, "out"))[0], 0)
+        old, new = (snap.Snap(os.path.join(d, *p)) for p in (("zzz_Last.snap",), ("out", "zzz_Last.snap")))
+        self.assertEqual([(e.name, e.stored) for e in old.entries], [(e.name, e.stored) for e in new.entries])
+        self.assertEqual([new.read(e) for e in new.entries],
+                         [b"o" * 99, record_list("a.Noun", "b.Noun+", "New.Noun+", "New2.Noun"), b"t" * 99])
+
+    def test_refused(self):
+        d = self.folder(AssetData=[("list", record_list("a.Noun", value=8)), ("AssetData/Binary/c.Noun.bin", b"1")],
+                        zzz_Last=[("list", record_list("a.Noun"))])
+        code, text, _ = run(catalog, "check", d)
+        self.assertEqual(code, 1)
+        self.assertIn("DIFFERENT  a.Noun", text)
+        self.assertIn("UNLISTED   c.noun", text)
+        self.assertEqual(run(catalog, "merge", d, os.path.join(d, "out"))[0], 1)
+        good = record_list("a.Noun", "b.Noun+")
+        for n in range(len(good)):
+            with self.assertRaises(catalog.CatalogError, msg=f"cut at {n}"):
+                catalog.parse(good[:n])
+
+
+def made_up_movie(panels):
+    """A movie with an empty sprite per panel name, as the HUD's art movies have them."""
+    tags = b"".join(plm._tag(39, struct.pack("<HH", 10 + i, 1) + plm._tag(1, b"") + plm._tag(0, b"")) +
+                    plm._tag(76, struct.pack("<HH", 1, 10 + i) + n.encode() + b"\0") for i, n in enumerate(panels))
+    body = b"\0" + struct.pack("<HH", 24 << 8, 1) + tags + plm._tag(1, b"") + plm._tag(0, b"")
+    return b"CFX\x0c" + struct.pack("<I", len(body) + 8) + plm.zlib_stored(body)
+
+
+class AddLiveClasses(TempCase):
+    def test_hud_ignores_the_setups_archives(self):
+        specs = [plm.SPECS[k] for k in ("hudbar", "hudshaper", "hudscore")]
+        movies = {sp: made_up_movie(sorted({n for p in sp.parts() for n in p.into})) for sp in specs}
+        for i, sp in enumerate(specs):
+            self.file(f"art{i}.snap", plm.pack_bytes([(sp.movie_path, movies[sp])]))
+        clean, _ = add_live_classes.build(self.dir, ["hud"])
+        for sp in specs:  # what the launcher writes into a copy at every start: the same movies with the classes in them
+            self.file(os.path.basename(sp.rel), plm.pack_bytes(
+                [(sp.movie_path, plm.patch_movie(movies[sp], plm.spec_tags(sp), sp))]))
+        self.assertEqual(add_live_classes.build(self.dir, ["hud"])[0], clean)
 
 
 @unittest.skipUnless(os.path.isfile(os.path.join(DATA, "Effects.package")), "no game files")
