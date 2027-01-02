@@ -82,8 +82,8 @@ package {
         private static const NET_BOX:Array = [0.75, 0.1, 0.19, 0.65];
         private static const NET_FULL_W:Number = 412;    // mcRightSide.mcBg2, unfolded
         // K/D/A and creeps: the middle of the strip's inner box and the size of those fields' font, both in the strip's own
-        // units (measured on live pictures at 2560x1440 and 1280x720; the font is from HUD_001)
-        private static const KDA_MID:Number = 15.3;
+        // units (measured in the game at nine sizes, 2027-01-01: 15.3 stood 1 to 1.5 px low; the font is from HUD_001)
+        private static const KDA_MID:Number = 14.5;
         private static const KDA_FONT:Number = 17;
         private static const KDA_ASCENT:Number = 16.5;   // only if the client gives no line metrics
         private static const NET_HIDE:Array = ["mcPing", "mcPingLabel", "mcFPS", "mcFPSLabel", "mcPackets", "mcPacketsLabel"];
